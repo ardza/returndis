@@ -46,7 +46,7 @@ These are settled. Don't reopen them; build on them.
 - **Start-up:** the Ardza Studios intro (rocket launch, `src/intro.js`, the owner's own, with its "dark" sound) plays first; any button skips it. Then the main menu, which is a gently animated workshop scene.
 - **Options menu** instead of an aim setting: aiming is always automatic with manual override, so it needs no switch.
 - **Sound:** never chaotic, even when a room is. Few sounds at once, the important ones on top (danger to you first), many equal sounds merged into one, nothing harsh.
-  **No horns of any kind.** No metal clinking that sounds like wind chimes: metal is low, dull and short. (Real wind chimes, meant as wind chimes, are fine.) The same goes for the trailer.
+  **No horns of any kind, and no static or hiss** (no noise beds: no wind, no rain wash, no crackle). No metal clinking that sounds like wind chimes: metal is low, dull and short. (Real wind chimes, meant as wind chimes, are fine.) The same goes for the trailer.
 - **Trailer:** a short movie in "Michael Bay style", with a 3D film look and no gameplay. A story without words, about 30 to 45 seconds; music is allowed.
   It must look **realistic, like real machines in a film**; the drawings of the characters are only the basis.
   It stars Drifter and Duelist, **only in the trailer** (because they look cool): the game's own starters and brothers stay as they are. It does not have to wait for the finished game. See `docs/TRAILER.md`.
@@ -98,6 +98,7 @@ Or open `index.html` in a browser. The tools need Playwright (preinstalled in Cl
 | `map.js` | The big map: sticks, jumping, both players, not during a fight |
 | `edge-cases.js`, `chaos.js <seconds> <seed> <co-op>` | Old bugs stay fixed; a bot that tries to break the game |
 | `perf.js` | Drawing cost per part |
+| `balance.js`, `unlock-list.js` | Prices, item strength and how fast things unlock over many loops; what unlocks what |
 | `fair-fight.js <floor 0-2> <ok or weak> <seconds> <co-op 0 or 1>` | How much health normal rooms cost a simple dodging bot, with no healing |
 | `screenshots.js [floors]`, `shop-shot.js` | Pictures of real play |
 

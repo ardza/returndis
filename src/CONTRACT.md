@@ -142,6 +142,18 @@ those are shared (core ignores both now). Check with `tools/coop-fairness.js`.
 - `hud, banner, title, terminal, locker, pause, saves, death, win, cursor, promptCard`. Core builds `menu.items`; the UI sets `rect` (and `rectL` for left arrows) on each
   item so that the mouse works. Every screen has a plain fallback or is skipped if it is missing.
 
+## Big map (`core.js` drives it, `ui.js` draws it)
+`S.screen === 'map'` while it is open; the run waits. `G.ui.map(ctx, v, t)` draws it, `G.ui.mapPick(v)` gives the room nearest the middle of the view and `G.ui.mapAt(v, x, y)`
+the room under a point. `v` comes from `mapView()` in core: `minimap.rooms`, `sel`, `canTravel`, `reason`, `view { yaw, tilt, zoom, x, y }`, `players`, `keys`. `mapBlock(room)` says why you cannot jump there ('' = you can).
+
+## Arm guns (`hero.js`)
+Guns replace the forearm. `G.art.muzzleAt(id, aim, left)` is where a shot leaves the barrel (`G.art.GUN_MUZZLE` holds the lengths, `G.art.gunTip` the drawn tip); weapons must start shots there.
+`noGun: true` in the draw options leaves the arm bare (menus, story).
+
+## Boss moves
+Warnings live on the boss while it winds up. `G.bossDanger(b, x, y)` tells a bot whether a point is about to be hit. Sounds come from `G.bossSfx` in `audio.js`, which reads the move's own state:
+boss code should not play sounds itself, and `sfx('phase')` is only for a real phase change (it moves the music up a stage).
+
 ## Saving (in `core.js`)
 - `store.get/set/has/del` uses files in the desktop app (`window.loopbornDesktop`) and localStorage in a browser. Every write keeps a `.bak`.
 - Keys: `loopborn.save.v1` (progress), `loopborn.run.v1` (automatic crash backup), `loopborn.slot.1` to `.3` (manual saves).

@@ -1,7 +1,8 @@
-# Trailer: started
+# Trailer: full cut done, sharper version rendering
 
-It was on hold until the game was done. The owner then said it only needs enough of the game to make it, because it shows no gameplay.
-The characters, monsters, name and script are ready, so work has started. First a test shot to approve the look, then the full trailer.
+The first complete realistic cut exists (43 seconds, 14 shots, with sound). The owner approved the story and the sound, asked for no static, and wants
+smooth transitions between the cameras. It is separate from the game and never ships in it. Sources are in `trailer/` (Blender through Python; `edit.py` puts the film together);
+the rendered film is not in the repository.
 
 **What they want**
 - **"Michael Bay style"**: low hero angles, a camera that circles and never rests, orange sun against teal shadow, lens flares, huge explosions they don't look back at, slow motion, hard cuts, then sudden silence.
