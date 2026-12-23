@@ -201,11 +201,23 @@
       }
     }
   }
-  // The same loop without corners too close together to tell apart under a thick line.
-  function coarse(c, it, tol) {
-    let first = true, x = 0, y = 0;
-    for (let k = it.l0; k < it.l1; k++) { const v = LP[k]; if (v === CUT) { c.closePath(); first = true; continue; } const u = SX[v], w = SY[v]; if (first) { c.moveTo(x = u, y = w); first = false; } else if (abs(u - x) + abs(w - y) > tol) c.lineTo(x = u, y = w); }
-    if (!first) c.closePath();
+  // The whole-figure outline is a fill of every part grown by the line width: the same picture as thick strokes for much less work.
+  const QX = new Float64Array(64), QY = new Float64Array(64);
+  function grown(c, it, w, tol) {
+    let n = 0; for (let k = it.l0; k < it.l1 && n < 64; k++) { const v = LP[k], x = SX[v], y = SY[v]; if (!n || abs(x - QX[n - 1]) + abs(y - QY[n - 1]) > tol) { QX[n] = x; QY[n++] = y; } }
+    while (n > 2 && abs(QX[0] - QX[n - 1]) + abs(QY[0] - QY[n - 1]) <= tol) n--;
+    const sg = it.ar > 0 ? w : -w; let ex = QX[0] - QX[n - 1], ey = QY[0] - QY[n - 1], l = hypot(ex, ey) || 1, ax = ey / l, ay = -ex / l, first = true;
+    for (let i = 0; i < n; i++) {
+      const x = QX[i], y = QY[i], j = i + 1 === n ? 0 : i + 1; ex = QX[j] - x; ey = QY[j] - y; l = hypot(ex, ey) || 1; const bx = ey / l, by = -ex / l, d = ax * bx + ay * by;
+      const go = (u, v) => { if (first) { c.moveTo(x + u * sg, y + v * sg); first = false; } else c.lineTo(x + u * sg, y + v * sg); };
+      if (d > 0.55 || (ax * by - ay * bx) * sg < 0) go((ax + bx) / max(0.5, 1 + d), (ay + by) / max(0.5, 1 + d));
+      else {                                               // sharp corner: round it off
+        let mx = ax + bx, my = ay + by, q = hypot(mx, my); if (q < 0.05) { mx = -ay * sign(sg); my = ax * sign(sg); q = 1; } mx /= q; my /= q;
+        const r1 = hypot(ax + mx, ay + my) || 1, r2 = hypot(bx + mx, by + my) || 1; go(ax, ay); go((ax + mx) / r1, (ay + my) / r1); go(mx, my); go((bx + mx) / r2, (by + my) / r2); go(bx, by);
+      }
+      ax = bx; ay = by;
+    }
+    c.closePath();
   }
   function flush(ctx, ox, oy, pal, ghost) {
     let nv = 0, nl = 0, nk = 0;
@@ -233,8 +245,10 @@
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
     // whole-figure outline: a thin accent rim, then ink
     const zoom = ctx.getTransform().a, big = zoom > 4 ? 0.55 : 1;       // finer lines when enlarged (locker preview)
-    buried(); const tol = 0.45 / max(1, zoom); ctx.beginPath(); for (let i = 0; i < ni; i++) if (!items[i].fn && !items[i].in) coarse(ctx, items[i], tol);
-    ctx.strokeStyle = pal.rim; ctx.lineWidth = 3.4 * big; ctx.stroke(); ctx.strokeStyle = INK; ctx.lineWidth = 2.2 * big; ctx.stroke();
+    buried(); const tol = 0.45 / max(1, zoom);
+    for (const [w, col] of [[1.7 * big, pal.rim], [1.1 * big, INK]]) {
+      ctx.fillStyle = col; ctx.beginPath(); for (let i = 0; i < ni; i++) if (!items[i].fn && !items[i].in && items[i].one) grown(ctx, items[i], w, tol); ctx.fill();
+    }
     if (ghost) { ghost.path = new Path2D(); for (let i = 0; i < ni; i++) if (!items[i].fn) loop(ghost.path, items[i]); }
     order.length = 0; for (let i = 0; i < ni; i++) order.push(items[i]); order.sort((a, b) => a.d - b.d);
     for (const it of order) {
