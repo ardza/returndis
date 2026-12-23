@@ -4,7 +4,7 @@
  * The goal, in one sentence: beat the three guardians, bring back nine ship parts,
  * and fly the whole town of Tarry out of a Monday that keeps repeating.
  * The heroes are two brothers, the town's salvage robots, call signs ONE and TWO.
- * Their mother is TALLY, the Loop Terminal: she built them and rebuilds them every morning.
+ * Their mother is TALLY, the old machine: she built them and rebuilds them every morning in Mom's Workshop.
  * ONE is older by four minutes and never lets it go. Tally is "she"; the Recurrent is "it"
  * until the third win, when everybody finds out who it is.
  *
@@ -15,7 +15,7 @@
  *   G.story.event(name, info)            run events; decides whether anyone talks
  *   G.story.update(dt) / draw(ctx, t)    in-run radio panel, bottom-left
  *   G.story.objective(info)              short current goal (<= 48 characters)
- *   G.story.progress()                   { label, have, need } for the Loop Terminal
+ *   G.story.progress()                   { label, have, need } for Mom's Workshop
  *   G.story.nextLog(floor)               next unread log for a floor, or null
  *   G.story.collect(id) / logCard(ctx, log, a)
  *   G.story.intro, G.story.ending(depth) skippable illustrated scenes
@@ -102,7 +102,7 @@
     ODILE: { name: 'ODILE', sub: 'WINCH', col: () => '#ffb562' },
     ONE: { name: 'ONE', sub: 'LINE 1', col: () => heroCol(0) },
     TWO: { name: 'TWO', sub: 'LINE 2', col: () => heroCol(1) },
-    TALLY: { name: 'TALLY', sub: 'LOOP TERMINAL', col: () => '#a9b8ff' },
+    TALLY: { name: 'TALLY', sub: 'WORKSHOP', col: () => '#a9b8ff' },
     GARDEN: { name: 'THE GARDEN', sub: 'UNKNOWN SOURCE', col: () => '#ff7ab8' },
     MIRROR: { name: 'THE MIRRORS', sub: 'UNKNOWN SOURCE', col: () => '#ffc35a' },
     REC: { name: '???', sub: 'BELOW YOU', col: () => '#c77dff' },
@@ -263,7 +263,7 @@
       L(null, ['TALLY', 'Fault logged. There is no warranty, dear. I made you on a workbench with a butter knife.']),
       R(null, ['ODILE', 'Keep busy and it clears itself. Same as a bad mood.']),
     ],
-    log_first: [L(null, ['TALLY', "You found somebody's notes. I will keep them in the Archive, up at the Terminal."])],
+    log_first: [L(null, ['TALLY', "You found somebody's notes. I will keep them in the Archive, up in my workshop."])],
     log_half: [L(null, ['ODILE', "You're really reading all of those? Fine. Then I suppose we should talk. After."])],
     log_all: [L(null, ['TALLY', 'That is every note there is. I am very proud. I would put it on the fridge, if we had a fridge.'])],
   };
@@ -282,10 +282,10 @@
     { id: 'v4', f: 0, title: 'Notice to Residents', speaker: 'Mayor Sol Addy', face: 'MAN',
       text: "The clock in the square stopped at 6:12 last night. I've asked Penn to look at it. Until then, please guess. Also, would the mother of the two robots please stop them leaving oil on the chapel steps. Thank you.\n\nTALLY, added below: he has put this notice up 31 times. He is proud of it every time. It's a good notice. I have spoken to the boys." },
     { id: 'v5', f: 0, title: 'Hold That', speaker: 'Odile Penn, winch boss', face: 'ODILE',
-      text: "We found the Terminal at the back of the wreck, bolted to the floor and still warm. She woke up when I said hello. I asked what she did. \"I hold things,\" she said. Hold what? \"What have you got?\" Then on Monday the black water came up, with 406 people standing right there, and about a minute left. So I pointed at the clock and said: hold that." },
+      text: "We found the old machine at the back of the wreck, bolted to the floor and still warm. She woke up when I said hello. I asked what she did. \"I hold things,\" she said. Hold what? \"What have you got?\" Then on Monday the black water came up, with 406 people standing right there, and about a minute left. So I pointed at the clock and said: hold that." },
     { id: 'v6', f: 0, title: 'The Stamp', speaker: 'Harlan Voss, salvage crew', face: 'MAN',
       text: "Every repaired plate in this ship has a little stamp on it. Three lines and a half circle. I took a rubbing and showed it round at breakfast. Penn went the color of milk. She says it's a common stamp. It is not a common stamp. It's painted over her workshop door. She opened that workshop in the spring." },
-    { id: 'v7', f: 0, title: 'What Vestige Is', speaker: 'Tally, Loop Terminal', face: 'TALLY',
+    { id: 'v7', f: 0, title: 'What Vestige Is', speaker: 'Tally, old machine', face: 'TALLY',
       text: "People waste time. I mean that kindly. Four minutes looking for keys. Ten minutes at a window. Nobody misses it, so I collect it. That is vestige, and it's the only thing that stays put when the day goes back. I did ask permission. Mrs Voss said, \"Take it, love. I was only waiting for the kettle.\" Then I asked if I could have the kettle." },
     { id: 'v8', f: 0, gate: 1, title: 'Taped Inside a Cupboard', speaker: 'Not signed', face: 'NOTE',
       text: "To whoever opens this. Sorry about the landing. She flies herself, but she never learned to park. Everything you need is on board. Use the hull, the mods, the seeds, and the stubborn machine in the back. Please be nice to her. She waited a very long time. We got where we were going. It's lovely here. There are plums. Come and see." },
@@ -300,7 +300,7 @@
       text: "Fine. Here it is. The shaft isn't deep. It's long. Every rung you climb down takes you further on. The wreck is now. The glass is next year, or near it. The dark water at the bottom is so late there's nobody left to ask. I didn't tell you because I thought you'd stop going. And you found out, and you went anyway. So." },
     { id: 'g5', f: 1, title: 'It Ripples', speaker: 'Rafi Oye, engineer', face: 'MAN',
       text: "The mirror field is done! Nine thousand panes, all following the sun, all pointing at one spot, to give the ship a good hard shove. The kids call it the Leviathan, because of how it ripples. I gave it one instruction: chase the light and don't stop. Somebody should switch it off after we've gone. I'll add it to the list. It's a long list." },
-    { id: 'g6', f: 1, title: 'No Receipt', speaker: 'Tally, Loop Terminal', face: 'TALLY',
+    { id: 'g6', f: 1, title: 'No Receipt', speaker: 'Tally, old machine', face: 'TALLY',
       text: "Two asked me who ordered him. He had heard that robots get ordered. So I checked the town books. People living in Tarry: 406. Winches, one. Mayors, one, thankfully. Robots ordered: none. There is no crate, no receipt and no leaflet. He looked worried, so I told him the truth. Nobody ordered you, dear. I wanted you. Then he asked what I made him out of, and Odile said not to bring that up right before a dive." },
     { id: 'g7', f: 1, title: 'Chapel Roof', speaker: 'One, first line', face: 'ONE',
       text: "When I was nine I fell off the chapel roof and landed in the mayor's roses. I've told that story a hundred times. Today Harlan told it. Same roof. Same roses. He's got a scar on his chin and everything. Everyone laughed, and I laughed too. Then I did some thinking. I'm a robot. I was never nine. I'm not nine now. I told my brother, and he said it was him who fell off." },
@@ -317,9 +317,9 @@
       text: "You asked why it has to be two of you. It's because one of anybody always goes back to what worked last time. Same door, same foot, same trick. The thing at the bottom has seen every trick there is. But brothers argue. You bump into each other. You change the plan halfway to win a bet. Nobody can guess what you're about to do. That's my whole plan. Sorry." },
     { id: 'u5', f: 2, title: 'What It Says', speaker: 'One, first line', face: 'ONE',
       text: "I got close enough to hear it. I was expecting, I don't know, curses. It was counting. \"Four hundred and four. Four hundred and five. Four hundred and six.\" Then a stop, as if it had lost its place, and it went back to one. The thing is, I know that voice. That voice told me to wipe my feet this morning." },
-    { id: 'u6', f: 2, title: 'If Nobody Says Stop', speaker: 'Tally, Loop Terminal', face: 'TALLY',
+    { id: 'u6', f: 2, title: 'If Nobody Says Stop', speaker: 'Tally, old machine', face: 'TALLY',
       text: "One asked me what I would do if nobody ever told me to stop. I said I would carry on. That is not me being stubborn. Somebody gave me something to hold. You can't put it down just because they've gone. That's when it matters most. One was quiet for a bit, and then he hugged my cabinet. I have logged it as a stuck arm." },
-    { id: 'u7', f: 2, gate: 1, title: 'A Kettle, a Bicycle, Half a Piano', speaker: 'Tally, Loop Terminal', face: 'TALLY',
+    { id: 'u7', f: 2, gate: 1, title: 'A Kettle, a Bicycle, Half a Piano', speaker: 'Tally, old machine', face: 'TALLY',
       text: "On the first night I had 406 people, and none to spare. So I asked each of them for one spare part and one minute they remembered well. I got a kettle, a bicycle, half a piano, and the time Harlan fell off the chapel. It came to a bit too much for one boy, so I built two. One was done first, by four minutes, and has mentioned it since. They started arguing at once. I took that as a good sign." },
     { id: 'u8', f: 2, gate: 1, title: 'The List', speaker: 'Odile Penn, winch boss', face: 'ODILE',
       text: "Mend the hull, done. Fuel, done. Find Harlan, done, twice. Bring Tally. She won't come. She says somebody has to hold the door till we're all through, and she's the one with the grip. I asked what I'm supposed to tell the boys. She said, \"Tell them breakfast is in the oven.\" I said we'd come back for her. She said, \"I'm good at waiting.\" So there's one thing left on the list. Go back for Tally." },
@@ -647,7 +647,7 @@
 
   // ---------------------------------------------------------------- faces: tiny bust portraits
   function tallyFace(ctx, x, y, s, col, t, o) {
-    // two bar eyes and a pulse line: the same face at the Terminal and at the bottom of the shaft
+    // two bar eyes and a pulse line: the same face in the workshop and at the bottom of the shaft
     o = o || {};
     const blink = o.rest ? 0.12 : Math.sin(t * 0.9 + 1) > 0.985 || Math.sin(t * 2.3) > 0.996 ? 0.12 : 1;
     ctx.save();
@@ -798,27 +798,78 @@
   }
 
   // ================================================================
-  // log card
+  // workshop look (shared with the menus through G.ui, with a plain fallback for every piece)
+  // ================================================================
+  const W = { white: '#fff7ea', text: '#f1e5d3', dim: '#cdbda5', faint: '#a3968a', amber: '#ffb547', dark: '#17120e', ink: '#2b1d10', ink2: '#6b5338' };
+  const STEEL_ACC = ['#8fdc9c', '#ffc35a', '#cbb0ff', '#ff8a6a'], INK_ACC = ['#1c6b42', '#94530a', '#5f3c9e', '#a8321f'];      // floors 1-3, creatures: on steel, on paper
+  function shop(name, ...a) {
+    const f = G.ui && G.ui[name];
+    if (typeof f !== 'function') return false;
+    a[0].save();
+    try { f(...a); return true; } catch (e) { warn(e); return false; } finally { a[0].restore(); }
+  }
+  function box(ctx, x, y, w, h, r) { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h); }
+  function wall(ctx, t, o) {
+    if (shop('backdrop', ctx, t, o)) return;
+    ctx.fillStyle = vgrad(ctx, [[0, '#4a4039'], [0.35, '#3a322c'], [0.36, '#9a673a'], [0.85, '#7a4e2a'], [0.86, '#2e2722'], [1, '#231d19']]); ctx.fillRect(0, 0, VW, VH);
+  }
+  function plate(ctx, x, y, w, h, acc, o) {
+    if (shop('plate', ctx, x, y, w, h, acc, o)) return;
+    box(ctx, x, y, w, h, 8); ctx.fillStyle = '#3b3734'; ctx.fill(); ctx.strokeStyle = W.dark; ctx.lineWidth = 2; ctx.stroke();
+    if (acc) { ctx.fillStyle = acc; ctx.fillRect(x + 22, y - 2, 60, 4); }
+  }
+  // a sheet of catalogue paper: flat shadow, warm cream, a few fibres
+  function paper(ctx, x, y, w, h, o) {
+    o = o || {};
+    ctx.fillStyle = 'rgba(15,8,2,0.38)'; ctx.fillRect(x + 3, y + 6, w, h);
+    const g = ctx.createLinearGradient(x, y, x, y + h);
+    g.addColorStop(0, '#f8eed6'); g.addColorStop(1, '#ead9b6');
+    ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+    const r = rng(o.seed || 31);
+    for (let i = 0; i < 46; i++) { ctx.fillStyle = r() < 0.5 ? 'rgba(120,80,30,0.10)' : 'rgba(255,255,255,0.35)'; ctx.fillRect(x + 4 + r() * (w - 14), y + 4 + r() * (h - 8), 2 + r() * 6, 1); }
+    ctx.strokeStyle = 'rgba(70,45,18,0.55)'; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+  }
+  function screw(ctx, x, y, r, rot) {
+    if (shop('bolt', ctx, x, y, r, rot)) return;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fillStyle = '#b9b2a8'; ctx.fill(); ctx.strokeStyle = W.dark; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+  // bulldog clip holding the top of a page
+  function clip(ctx, x, y) {
+    ctx.save(); ctx.translate(x, y);
+    ctx.strokeStyle = W.dark; ctx.lineWidth = 7; ctx.beginPath(); ctx.arc(0, -13, 9, Math.PI * 0.95, Math.PI * 2.05); ctx.stroke();
+    ctx.strokeStyle = '#a39b90'; ctx.lineWidth = 3.4; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-34, -12); ctx.lineTo(34, -12); ctx.lineTo(44, 9); ctx.lineTo(-44, 9); ctx.closePath();
+    const g = ctx.createLinearGradient(0, -12, 0, 9); g.addColorStop(0, '#ffca73'); g.addColorStop(1, '#c9772a');
+    ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = W.dark; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = 'rgba(255,245,220,0.5)'; ctx.fillRect(-30, -9, 60, 2);
+    ctx.restore();
+  }
+
+  // ================================================================
+  // log card: a note on a steel clipboard
   // ================================================================
   function logCard(ctx, log, a) {
     if (!log) return;
     a = clamp(a == null ? 1 : Number(a));
     const full = LOG_BY_ID[log.id] || {}, fl = FLOOR[full.f || 0], w = 600, x = (VW - w) / 2;
-    const lines = wrap(ctx, log.text, w - 60, 18, 500);
+    const lines = wrap(ctx, log.text, w - 60, 18, 600);
     const bodyH = lines.reduce((s, l) => s + (l ? 25 : 12.5), 0);
-    const h = 108 + bodyH + 50, y = Math.round((VH - h) / 2) + (1 - ease(a)) * 14;
+    const h = 108 + bodyH + 50, y = Math.round((VH - h) / 2) + (1 - ease(a)) * 14 + 6;
     ctx.save();
     ctx.globalAlpha = a;
-    ctx.fillStyle = 'rgba(2,4,8,0.62)'; ctx.fillRect(0, 0, VW, VH);
-    light(ctx, VW / 2, y + 40, 380, fl.col, 0.1);
-    panel(ctx, x, y, w, h, fl.col, { fill: 'rgba(6,10,16,0.94)', c: 14 });
+    if (!shop('overlay', ctx, 0.7)) { ctx.fillStyle = 'rgba(30,23,17,0.7)'; ctx.fillRect(0, 0, VW, VH); }
+    ctx.globalAlpha = a;
+    const ink = INK_ACC[full.f || 0];
+    plate(ctx, x - 16, y - 16, w + 32, h + 32, null, { stripe: false });
+    paper(ctx, x, y, w, h, { seed: 7 + (full.n || 0) });
+    clip(ctx, VW / 2, y - 6);
     portrait(ctx, full.face || 'NOTE', x + 28, y + 24, 60, 0.4, 0);
-    txt(ctx, fit(ctx, log.title, w - 200, 26, 700, 0.5), x + 106, y + 52, 26, C.white, 'left', 700, 0.5);
-    txt(ctx, fit(ctx, log.speaker, w - 140, 14, 600), x + 106, y + 75, 14, fl.col, 'left', 600, 0.5);
-    if (full.n) txt(ctx, `NOTE ${full.n} / ${LOGS.length}`, x + w - 24, y + 30, 12, C.dim, 'right', 700, 2);
-    ctx.fillStyle = A(fl.col, 0.18); ctx.fillRect(x + 28, y + 98, w - 56, 1);
-    typed(ctx, lines, 1e9, x + 30, y + 126, 25, 18, C.text, 500);
-    txt(ctx, 'F, Enter, Cross or Square to close', x + w / 2, y + h - 18, 13, C.dim, 'center', 600, 1);
+    txt(ctx, fit(ctx, log.title, w - 200, 26, 700, 0.5), x + 106, y + 52, 26, W.ink, 'left', 700, 0.5);
+    txt(ctx, fit(ctx, log.speaker, w - 140, 14, 600), x + 106, y + 75, 14, ink, 'left', 700, 0.5);
+    if (full.n) txt(ctx, `NOTE ${full.n} / ${LOGS.length}`, x + w - 24, y + 30, 12, W.ink2, 'right', 700, 2);
+    ctx.fillStyle = A(ink, 0.45); ctx.fillRect(x + 28, y + 98, w - 56, 1.5);
+    typed(ctx, lines, 1e9, x + 30, y + 126, 25, 18, W.ink, 600);
+    txt(ctx, 'F, Enter, Cross or Square to close', x + w / 2, y + h - 18, 13, W.ink2, 'center', 700, 1);
     ctx.restore();
   }
 
@@ -1628,29 +1679,38 @@
         if (!panels.length) panels = getPanels();
         const p = panels[Math.min(i, panels.length - 1)];
         ctx.save();
-        ctx.fillStyle = '#000'; ctx.fillRect(0, 0, VW, VH);
-        // slow push in
+        // the drawing is pinned to the workshop wall, its caption is on a steel plate below
+        wall(ctx, total, { lamp: false });
+        const K = 0.84, AW = VW * K, AH = 420, AX = (VW - AW) / 2, AY = 30, B = 11, acc = o.col || W.amber, settle = 1 - ease(t / 0.5);
         ctx.save();
-        const z = 1.012 + Math.min(t, 14) * 0.0032;
+        ctx.translate(VW / 2, AY); ctx.rotate((i % 2 ? 0.004 : -0.004) + settle * (i % 2 ? -0.012 : 0.012)); ctx.translate(-VW / 2, -AY);
+        paper(ctx, AX - B, AY - B, AW + B * 2, AH + B * 2, { seed: 40 + i });
+        ctx.save();
+        ctx.beginPath(); ctx.rect(AX, AY, AW, AH); ctx.clip();
+        ctx.fillStyle = '#000'; ctx.fillRect(AX, AY, AW, AH);
+        ctx.translate(AX, AY); ctx.scale(K, K);
+        ctx.save();
+        const z = 1.012 + Math.min(t, 14) * 0.0032;      // slow push in
         ctx.translate(VW / 2, 250); ctx.scale(z, z); ctx.translate(-VW / 2, -250);
         const art = ART[p.art];
         try { art(ctx, t, p.o); } catch (err) { warn(err); }
         ctx.restore();
         ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.setLineDash([]);
-        vignette(ctx, 0.5);
-        const g = ctx.createLinearGradient(0, 440, 0, 540);
-        g.addColorStop(0, 'rgba(3,5,10,0)'); g.addColorStop(1, 'rgba(3,5,10,0.94)');
-        ctx.fillStyle = g; ctx.fillRect(0, 440, VW, 200);
-        ctx.fillStyle = 'rgba(0,0,0,0.05)'; for (let y = 0; y < VH; y += 3) ctx.fillRect(0, y, VW, 1);
+        vignette(ctx, 0.35);
+        ctx.restore();
+        ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.setLineDash([]);
+        if (t < 0.45 && i > 0) { ctx.fillStyle = `rgba(243,230,202,${clamp(1 - t / 0.45)})`; ctx.fillRect(AX, AY, AW, AH); }
+        ctx.strokeStyle = 'rgba(43,29,16,0.8)'; ctx.lineWidth = 1.5; ctx.strokeRect(AX, AY, AW, AH);
+        for (const e of [0, 1]) screw(ctx, AX + 6 + e * (AW - 12), AY - 3, 7, 0.4 + e * 0.7);
+        ctx.restore();
         // caption
-        const lines = wrap(ctx, p.cap, 760, 21, 600), y0 = 530 + (3 - Math.min(3, lines.length)) * 12;
-        ctx.fillStyle = A(o.col || C.p1, 0.9); ctx.fillRect(84, y0 - 18, 3, lines.length * 27 - 3);
-        ctx.shadowColor = 'rgba(0,0,0,0.9)'; ctx.shadowBlur = 6;
-        typed(ctx, lines, (t - 0.5) * CPS, 100, y0, 27, 21, '#f2f7ff', 600);
-        ctx.shadowBlur = 0;
-        for (let k = 0; k < panels.length; k++) { ctx.fillStyle = k === i ? (o.col || C.p1) : k < i ? A(o.col || C.p1, 0.5) : 'rgba(255,255,255,0.18)'; ctx.fillRect(84 + k * 24, 616, 18, 3); }
-        txt(ctx, 'ENTER  NEXT      ESC  SKIP', 876, 621, 12, C.dim, 'right', 700, 1.5);
-        const fade = Math.max(1 - t / 0.45, out / 0.45);
+        const lines = wrap(ctx, p.cap, 760, 21, 600), y0 = 520 + (3 - Math.min(3, lines.length)) * 13;
+        plate(ctx, 72, 486, 816, 138, acc);
+        ctx.fillStyle = A(acc, 0.9); ctx.fillRect(88, y0 - 18, 3, lines.length * 27 - 3);
+        typed(ctx, lines, (t - 0.5) * CPS, 102, y0, 27, 21, W.white, 600);
+        for (let k = 0; k < panels.length; k++) { ctx.fillStyle = k === i ? acc : k < i ? A(acc, 0.5) : 'rgba(255,240,220,0.2)'; ctx.fillRect(102 + k * 24, 603, 18, 3); }
+        txt(ctx, 'ENTER  NEXT      ESC  SKIP', 866, 608, 12, W.dim, 'right', 700, 1.5);
+        const fade = Math.max(i ? 0 : 1 - t / 0.45, out / 0.45);
         if (fade > 0) { ctx.fillStyle = `rgba(0,0,0,${clamp(fade)})`; ctx.fillRect(0, 0, VW, VH); }
         ctx.restore();
       }),
@@ -1663,7 +1723,7 @@
   intro.needed = guard(() => !st().intro, false);
   function ending(depth) {
     const d = Math.max(1, Math.floor(Number(depth) || wins() || 1));
-    const e = makeScene(() => endingPanels(d), { slow: 0.8, col: d >= 6 ? C.gold : d >= 3 ? C.violet : C.p1, onDone() { const s = st(); s.end = Math.max(s.end || 0, d); persist(); } });
+    const e = makeScene(() => endingPanels(d), { slow: 0.8, col: d >= 6 ? C.gold : d >= 3 ? STEEL_ACC[2] : W.amber, onDone() { const s = st(); s.end = Math.max(s.end || 0, d); persist(); } });
     e.start();
     return e;
   }
@@ -1706,51 +1766,57 @@
     }),
     draw: guard((ctx, t) => {
       t = Number(t) || 0;
-      const list = entries(cx.tab), acc = cx.tab < 3 ? FLOOR[cx.tab].col : C.danger;
+      const list = entries(cx.tab), acc = STEEL_ACC[cx.tab], ink = INK_ACC[cx.tab];
       cx.sel = Math.max(0, Math.min(cx.sel, list.length - 1));
       ctx.save();
-      ctx.fillStyle = vgrad(ctx, [[0, '#02040a'], [1, '#07131d']]); ctx.fillRect(0, 0, VW, VH);
-      light(ctx, 700, 300, 420, acc, 0.1); light(ctx, 180, 560, 300, C.p1, 0.06);
+      wall(ctx, t, { lampX: 480 });
       const s = st(), nl = LOGS.filter((l) => s.logs[l.id]).length, foes = bestiary(), nf = foes.filter((f) => s.foes[f.id]).length;
-      txt(ctx, 'ARCHIVE', 40, 58, 34, C.white, 'left', 700, 6);
-      txt(ctx, 'NOTES AND CREATURES  //  TALLY KEEPS EVERYTHING', 42, 80, 12, C.dim, 'left', 600, 2.5);
-      txt(ctx, `${nl} / ${LOGS.length} NOTES`, 920, 50, 15, C.p1, 'right', 700, 2);
-      txt(ctx, `${nf} / ${foes.length} CREATURES`, 920, 72, 15, C.danger, 'right', 700, 2);
+      txt(ctx, 'ARCHIVE', 40, 58, 34, W.white, 'left', 700, 6);
+      txt(ctx, "MOM'S PARTS CATALOG  //  NOTES AND CREATURES", 42, 80, 12, W.dim, 'left', 600, 2.5);
+      box(ctx, 742, 30, 186, 52, 7); ctx.fillStyle = 'rgba(28,21,16,0.88)'; ctx.fill(); ctx.strokeStyle = W.dark; ctx.lineWidth = 1.5; ctx.stroke();
+      txt(ctx, `${nl} / ${LOGS.length} NOTES`, 918, 51, 15, W.amber, 'right', 700, 2);
+      txt(ctx, `${nf} / ${foes.length} CREATURES`, 918, 73, 15, STEEL_ACC[3], 'right', 700, 2);
       // tabs
       cx.tabs = [];
       TABS.forEach((n, i) => {
-        const w = i === 3 ? 122 : 66, x = 40 + i * 74, y = 98, on = i === cx.tab, col = i < 3 ? FLOOR[i].col : C.danger;
-        chamfer(ctx, x, y, w, 30, 6); ctx.fillStyle = on ? A(col, 0.2) : 'rgba(6,10,16,0.7)'; ctx.fill(); ctx.strokeStyle = A(col, on ? 0.95 : 0.25); ctx.lineWidth = on ? 1.6 : 1; ctx.stroke();
-        txt(ctx, n, x + w / 2, y + 20, 14, on ? C.white : A(col, 0.75), 'center', 700, 2);
+        const w = i === 3 ? 122 : 66, x = 40 + i * 74, y = 98, on = i === cx.tab, col = STEEL_ACC[i];
+        box(ctx, x, y, w, 30, 6);      // index tabs: the open one is paper
+        ctx.fillStyle = on ? '#f5e8cb' : 'rgba(40,34,30,0.95)'; ctx.fill(); ctx.strokeStyle = on ? W.dark : A(col, 0.45); ctx.lineWidth = on ? 1.6 : 1; ctx.stroke();
+        if (on) { ctx.fillStyle = INK_ACC[i]; ctx.fillRect(x + 8, y + 25, w - 16, 2.5); }
+        txt(ctx, n, x + w / 2, y + 20, 14, on ? W.ink : col, 'center', 700, 2);
         cx.tabs.push({ x, y, w, h: 30 });
       });
       // list
       const LX = 40, LY = 138, LW = 344, LH = 448;
-      panel(ctx, LX, LY, LW, LH, acc, { c: 10 });
+      plate(ctx, LX, LY, LW, LH, acc);
       txt(ctx, cx.tab < 3 ? FLOOR[cx.tab].name : 'CREATURES', LX + 18, LY + 25, 13, acc, 'left', 700, 2.5);
       const avail = LH - 48, rh = Math.min(46, avail / list.length);
       cx.rows = list.map((e, i) => {
         const y = LY + 38 + i * rh, on = i === cx.sel, r = { x: LX + 10, y, w: LW - 20, h: rh - 4 };
-        chamfer(ctx, r.x, r.y, r.w, r.h, 6);
-        ctx.fillStyle = on ? A(acc, 0.16) : 'rgba(255,255,255,0.022)'; ctx.fill(); ctx.strokeStyle = on ? A(acc, 0.9) : 'rgba(255,255,255,0.05)'; ctx.lineWidth = 1; ctx.stroke();
-        if (on) { ctx.fillStyle = acc; ctx.fillRect(r.x, r.y + 5, 3, r.h - 10); }
+        box(ctx, r.x, r.y, r.w, r.h, 5);
+        ctx.fillStyle = on ? A(W.amber, 0.24) : 'rgba(18,13,10,0.42)'; ctx.fill(); ctx.strokeStyle = on ? W.amber : 'rgba(255,240,220,0.07)'; ctx.lineWidth = on ? 1.5 : 1; ctx.stroke();
+        if (on) { ctx.fillStyle = W.amber; ctx.fillRect(r.x, r.y + 5, 3, r.h - 10); }
         const ty = r.y + r.h / 2 + 5, no = e.kind === 'log' ? String(e.item.n).padStart(2, '0') : String(i + 1).padStart(2, '0');
-        txt(ctx, no, r.x + 14, ty, 13, e.open ? A(acc, 0.8) : C.faint, 'left', 700, 1);
-        txt(ctx, e.open ? fit(ctx, e.title, r.w - 64, 16, 600) : e.kind === 'log' ? 'Not found yet' : 'Not met yet', r.x + 44, ty, 16, e.open ? (on ? C.white : C.text) : C.faint, 'left', 600, 0.3);
-        if (!e.open) lock(ctx, r.x + r.w - 18, r.y + r.h / 2, C.faint);
+        txt(ctx, no, r.x + 14, ty, 13, e.open ? acc : W.faint, 'left', 700, 1);
+        txt(ctx, e.open ? fit(ctx, e.title, r.w - 64, 16, 600) : e.kind === 'log' ? 'Not found yet' : 'Not met yet', r.x + 44, ty, 16, e.open ? (on ? W.white : W.text) : W.faint, 'left', 600, 0.3);
+        if (!e.open) lock(ctx, r.x + r.w - 18, r.y + r.h / 2, W.faint);
         return r;
       });
-      // reading pane
+      // reading pane: a page of the catalogue, clipped to a steel board
       const RX = 402, RW = 518;
-      panel(ctx, RX, 98, RW, 488, acc, { c: 14 });
+      plate(ctx, RX, 98, RW, 488, null, { stripe: false });
+      paper(ctx, RX + 11, 109, RW - 22, 466, { seed: 11 + cx.tab * 30 + cx.sel });
+      clip(ctx, RX + RW / 2, 104);
       const e = list[cx.sel];
-      if (e && e.kind === 'log') logPane(ctx, e, RX, 98, RW, acc, t); else if (e) foePane(ctx, e, RX, 98, RW, acc, t);
+      if (e && e.kind === 'log') logPane(ctx, e, RX, 98, RW, ink, t); else if (e) foePane(ctx, e, RX, 98, RW, ink, t);
       // footer
-      txt(ctx, 'UP / DOWN  BROWSE      ENTER  NEXT SECTION      ESC  BACK', 42, 616, 12, C.dim, 'left', 700, 1.5);
+      box(ctx, 32, 599, 420, 25, 6); ctx.fillStyle = 'rgba(28,21,16,0.8)'; ctx.fill();
+      txt(ctx, 'UP / DOWN  BROWSE      ENTER  NEXT SECTION      ESC  BACK', 42, 616, 12, W.dim, 'left', 700, 1.5);
       cx.back = { x: 800, y: 594, w: 120, h: 32 };
       const hov = inR(cx.back, cx.mx, cx.my);
-      chamfer(ctx, 800, 594, 120, 32, 7); ctx.fillStyle = hov ? A(C.p1, 0.2) : 'rgba(6,10,16,0.8)'; ctx.fill(); ctx.strokeStyle = A(C.p1, hov ? 0.95 : 0.4); ctx.stroke();
-      txt(ctx, 'BACK', 860, 616, 15, C.white, 'center', 700, 3);
+      plate(ctx, 800, 594, 120, 32, null, { r: 7, rivets: false, stripe: false, flat: true });
+      if (hov) { box(ctx, 801, 595, 118, 30, 6); ctx.fillStyle = W.amber; ctx.fill(); }
+      txt(ctx, 'BACK', 860, 616, 15, hov ? W.dark : W.white, 'center', 700, 3);
       ctx.restore();
     }),
   };
@@ -1759,31 +1825,31 @@
     ctx.fillRect(-5, -1, 10, 7.5); ctx.beginPath(); ctx.arc(0, -1, 3.4, Math.PI, 0); ctx.stroke(); ctx.restore();
   }
   function lockedPane(ctx, x, y, w, l1, l2) {
-    lock(ctx, x + w / 2, y + 190, A(C.dim, 0.6), 5);
-    txt(ctx, l1, x + w / 2, y + 262, 20, C.dim, 'center', 700, 2);
-    wrap(ctx, l2, w - 140, 16, 500).forEach((l, i) => txt(ctx, l, x + w / 2, y + 290 + i * 22, 16, C.faint, 'center', 500));
+    lock(ctx, x + w / 2, y + 190, A(W.ink2, 0.55), 5);
+    txt(ctx, l1, x + w / 2, y + 262, 20, W.ink, 'center', 700, 2);
+    wrap(ctx, l2, w - 140, 16, 600).forEach((l, i) => txt(ctx, l, x + w / 2, y + 290 + i * 22, 16, W.ink2, 'center', 600));
   }
   function logPane(ctx, e, x, y, w, acc, t) {
     const l = e.item;
     if (!e.open) { lockedPane(ctx, x, y, w, 'NOT FOUND YET', l.gate && wins() < l.gate ? `This one turns up on Floor ${l.f + 1} after you've beaten the Recurrent.` : `Somebody dropped this on Floor ${l.f + 1}. Look in quiet rooms.`); return; }
     portrait(ctx, l.face || 'NOTE', x + 26, y + 26, 72, t, 0.35);
     const tl = wrap(ctx, l.title, w - 140, 27, 700).slice(0, 2);
-    tl.forEach((s, i) => txt(ctx, s, x + 116, y + 54 + i * 28, 27, C.white, 'left', 700, 0.4));
-    txt(ctx, l.speaker, x + 116, y + 78 + (tl.length - 1) * 28, 15, acc, 'left', 600, 0.5);
-    ctx.fillStyle = A(acc, 0.18); ctx.fillRect(x + 26, y + 126, w - 52, 1);
-    typed(ctx, wrap(ctx, l.text, w - 56, 18, 500), 1e9, x + 28, y + 160, 26, 18, C.text, 500);
+    tl.forEach((s, i) => txt(ctx, s, x + 116, y + 54 + i * 28, 27, W.ink, 'left', 700, 0.4));
+    txt(ctx, l.speaker, x + 116, y + 78 + (tl.length - 1) * 28, 15, acc, 'left', 700, 0.5);
+    ctx.fillStyle = A(acc, 0.45); ctx.fillRect(x + 26, y + 126, w - 52, 1);
+    typed(ctx, wrap(ctx, l.text, w - 56, 18, 600), 1e9, x + 28, y + 160, 26, 18, W.ink, 600);
   }
   function foePane(ctx, e, x, y, w, acc, t) {
     const f = e.item, def = foeDef(f) || {};
     if (!e.open) { lockedPane(ctx, x, y, w, 'NOT MET YET', 'Tally only writes up things you have actually bumped into.'); return; }
-    ctx.save(); chamfer(ctx, x + 26, y + 26, w - 52, 208, 10); ctx.fillStyle = 'rgba(2,4,8,0.75)'; ctx.fill(); ctx.strokeStyle = A(acc, 0.25); ctx.stroke(); ctx.clip();
-    ctx.strokeStyle = 'rgba(255,255,255,0.04)'; for (let q = 0; q < w; q += 22) { ctx.beginPath(); ctx.moveTo(x + 26 + q, y); ctx.lineTo(x + 26 + q, y + 240); ctx.stroke(); } for (let q = 0; q < 220; q += 22) { ctx.beginPath(); ctx.moveTo(x, y + 26 + q); ctx.lineTo(x + w, y + 26 + q); ctx.stroke(); }
+    ctx.save(); box(ctx, x + 26, y + 26, w - 52, 208, 3); ctx.fillStyle = '#1f3a52'; ctx.fill(); ctx.strokeStyle = W.ink; ctx.lineWidth = 1.5; ctx.stroke(); ctx.clip(); ctx.lineWidth = 1;      // blueprint
+    ctx.strokeStyle = 'rgba(190,225,255,0.13)'; for (let q = 0; q < w; q += 22) { ctx.beginPath(); ctx.moveTo(x + 26 + q, y); ctx.lineTo(x + 26 + q, y + 240); ctx.stroke(); } for (let q = 0; q < 220; q += 22) { ctx.beginPath(); ctx.moveTo(x, y + 26 + q); ctx.lineTo(x + w, y + 26 + q); ctx.stroke(); }
     light(ctx, x + w / 2, y + 130, 160, def.color && def.color[0] === '#' ? def.color : acc, 0.22);
     creature(ctx, def, x + w / 2, y + (f.boss === 2 || f.boss === 1 ? 134 : 176), f.boss === 0 ? 36 : f.boss != null ? 50 : 32, t, f.id);   // standing creatures are drawn upwards from their feet
     ctx.restore();
-    txt(ctx, fit(ctx, String(def.name || f.id), w - 56, 28, 700, 1), x + 28, y + 274, 28, C.white, 'left', 700, 1);
-    txt(ctx, fit(ctx, f.boss != null ? def.title || 'Guardian' : 'Creature', w - 60, 14, 600, 1), x + 28, y + 296, 14, acc, 'left', 600, 1);
-    typed(ctx, wrap(ctx, f.text2 && wins() >= 3 ? f.text2 : f.text, w - 56, 18, 500), 1e9, x + 28, y + 332, 26, 18, C.text, 500);
+    txt(ctx, fit(ctx, String(def.name || f.id), w - 56, 28, 700, 1), x + 28, y + 274, 28, W.ink, 'left', 700, 1);
+    txt(ctx, fit(ctx, f.boss != null ? def.title || 'Guardian' : 'Creature', w - 60, 14, 600, 1), x + 28, y + 296, 14, acc, 'left', 700, 1);
+    typed(ctx, wrap(ctx, f.text2 && wins() >= 3 ? f.text2 : f.text, w - 56, 18, 600), 1e9, x + 28, y + 332, 26, 18, W.ink, 600);
   }
 
   // ================================================================
