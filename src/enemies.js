@@ -77,6 +77,17 @@
     for (const p of G.players || []) d = Math.min(d, Math.hypot(p.x - x, p.y - y));
     return d;
   }
+  // The visible screen rectangle in room coordinates (falls back to the players' centre).
+  function view() {
+    const cam = G.cam, VW = G.VW || 960, VH = G.VH || 640;
+    if (cam && isFinite(cam.x) && isFinite(cam.y)) return { x0: cam.x, y0: cam.y, x1: cam.x + VW, y1: cam.y + VH };
+    const c = playersCenter();
+    return { x0: c.x - VW / 2, y0: c.y - VH / 2, x1: c.x + VW / 2, y1: c.y + VH / 2 };
+  }
+  function onView(x, y, m) {
+    const v = view();
+    return x > v.x0 + m && x < v.x1 - m && y > v.y0 + m && y < v.y1 - m;
+  }
   // Shortest-path angle interpolation.
   function lerpAng(a, b, k) {
     const d = ((((b - a + Math.PI) % TAU) + TAU) % TAU) - Math.PI;
@@ -1474,7 +1485,7 @@
   // Skittish and jittery. Before each mine it claps its wings straight up and curls a
   // swelling, glowing abdomen under itself, then flicks the mine out. ---
   const CINDER_TAIL = { n: 5, seg: 0.3, stiff: 5, wig: 0.45, wigP: 0.25, freq: 7, floor: 2 };
-  const CINDER_M = { body: '#3c2b26', wing: '#d8572c', inner: '#ffb03a', seam: '#ff8a3d' };
+  const CINDER_M = { body: '#5a3a2e', wing: '#d8572c', inner: '#ffb03a', seam: '#ff8a3d' };
   function cinderThink(e, dt, rate) {
     wander(e, dt, 115, 170);
     if (e.drop > 0) e.drop -= dt;
@@ -1513,13 +1524,18 @@
       const an = A(e);
       return e.r * (1.8 + 0.3 * an.ant) + Math.sin(an.t * 9) * e.r * 0.14 + Math.sin(an.t * 23) * e.r * 0.05 + an.rec * e.r * 0.4;
     },
+    // drawn 1.35x its hitbox, with a bright rim, so the moth is easy to spot
     draw(ctx, e) {
+      grown(ctx, e, 1.35, () => G.ENEMIES.cinderwisp.drawBody(ctx, e));
+      e.artH = (e.artH || 0) * 1.35;
+    },
+    drawBody(ctx, e) {
       const an = A(e), r = e.r, z = G.ENEMIES.cinderwisp.hover(e);
       const MB = mat(CINDER_M.body), MW = mat(CINDER_M.wing), MI = mat(CINDER_M.inner), MS = mat(CINDER_M.seam), MA = mat(C.amber);
       const hot = clamp(an.ant + (e.drop > 0 ? e.drop / 0.3 : 0), 0, 1);
       shadow(ctx, e, r * 0.9, z);
       chargeRing(ctx, e, r * 1.2, an.ant, C.amber, an.t);
-      halo(ctx, C.ember, e.x, e.y - z, r * (2.2 + 1.5 * hot), 0.35 + 0.4 * hot);
+      halo(ctx, C.ember, e.x, e.y - z, r * (2.6 + 1.5 * hot), 0.5 + 0.35 * hot);
       const jt = tremble(e, an.ant, 1.5);
       ctx.save();
       ctx.translate(jt.x, jt.y);
@@ -1850,7 +1866,7 @@
   // light, then flashes and goes. It dashes with wings swept back, three times, then
   // sags to the floor panting. ---
   const RIP_TAIL = { n: 6, seg: 0.38, stiff: 6, wig: 0.35, freq: 5, floor: 3 };
-  const RIP_M = { body: '#262d50', belly: '#5a4474', fin: '#33305c', spot: '#ff3d6e', barb: '#e8dcf0' };
+  const RIP_M = { body: '#454f8a', belly: '#7a60a0', fin: '#5a5296', spot: '#ff3d6e', barb: '#e8dcf0' };
   function ripThink(e, dt, rate) {
     if (e.state === 'stalk') {
       keepRange(e, dt, 200, 70, 50 * e.sd);
@@ -1918,12 +1934,19 @@
       const an = A(e), tr = an.tired || 0;
       return e.r * (0.8 + 0.45 * an.ant - 0.5 * tr) + Math.sin(an.t * 2.2) * e.r * 0.12 * (1 - tr);
     },
+    // drawn 1.35x its hitbox, with a pale rim glow, so the dark manta stands out from the floor
     draw(ctx, e) {
+      const an = A(e);
+      const wk = e.state === 'wind' ? clamp(1 - e.st / e.wind, 0, 1) : 0;
+      if (e.state === 'wind') drawLane(ctx, e.x, e.y, e.tx, e.ty, wk, C.red, e.r * 2, an.t);
+      grown(ctx, e, 1.35, () => G.ENEMIES.riptide.drawBody(ctx, e));
+      e.artH = (e.artH || 0) * 1.35;
+    },
+    drawBody(ctx, e) {
       const an = A(e), r = e.r, z = G.ENEMIES.riptide.hover(e), tr = an.tired || 0;
       const MB = mat(RIP_M.body), MBe = mat(RIP_M.belly), MF = mat(RIP_M.fin), MSp = mat(RIP_M.spot), MBb = mat(RIP_M.barb);
-      const wk = e.state === 'wind' ? clamp(1 - e.st / e.wind, 0, 1) : 0;
-      if (e.state === 'wind') drawLane(ctx, e.x, e.y, e.tx, e.ty, wk, C.red, r * 2, an.t);
       shadow(ctx, e, r * 1.4, z);
+      halo(ctx, '#c8b8ff', e.x, e.y - z, r * 2.5, 0.5 + 0.3 * an.ant);
       const jt = tremble(e, an.ant, 1.3);
       ctx.save();
       ctx.translate(jt.x, jt.y);
@@ -2005,7 +2028,14 @@
     return (G.run && G.run.diff && G.run.diff.rate) || 1;
   }
 
+  const INTRO = 2.2; // entrance length (s); cut short as soon as someone hits the boss
   function bossInit(b) {
+    // Core gives co-op bosses 1.5x health; two players deal about twice the damage, so top it up
+    // to keep a co-op fight as long, and each player as busy, as a solo one (tools/boss-fight.js).
+    if (G.run && G.run.coop) { b.hp *= 1.3; b.maxHp = b.hp; }
+    b.intro = INTRO;
+    b.trans = 0;
+    b.dying = 0;
     b.phase = 0;
     b.ai = 0;
     b.cur = null;
@@ -2058,6 +2088,18 @@
     }
     const far = Math.hypot(b.mx - b.x, b.my - b.y) > 300;
     G.steer(b, b.mx, b.my, far ? speed * 2.2 : speed, dt, 2.5);
+    // Never just wander into someone: only the telegraphed charges are meant to touch players.
+    for (const p of livePlayers()) {
+      const dx = b.x - p.x, dy = b.y - p.y, d = Math.hypot(dx, dy) || 1, keep = b.r + (p.r || 14) + 90;
+      if (d < keep) {
+        const push = (1 - d / keep) * speed * 3;
+        b.vx += (dx / d) * push * dt * 8;
+        b.vy += (dy / d) * push * dt * 8;
+        const toward = (b.vx * -dx + b.vy * -dy) / d;
+        if (toward > 0) { b.vx += (dx / d) * toward; b.vy += (dy / d) * toward; }
+        if (Math.hypot(b.mx - p.x, b.my - p.y) < keep + 60 || ((b.mx - b.x) * -dx + (b.my - b.y) * -dy) > 0) pickAnchor(b);
+      }
+    }
   }
 
   function endAttack(b, pause) {
@@ -2071,25 +2113,112 @@
     A(b).auxT = 0;
   }
 
+  // Phase change: bullets clear, the boss can't be hurt for a moment while it visibly
+  // changes, then lets out one slow ring (shown dimmed first) and starts its new rhythm.
+  const TRANS = 1.7;
   function phaseShift(b, cfg) {
-    endAttack(b, 1.3);
+    endAttack(b, 0);
     b.ai = 0;
+    b.trans = TRANS;
+    b.invuln = true;
+    b.vx = b.vy = 0;
     const col = cfg.phaseCol[b.phase];
     if (G.clearBullets) G.clearBullets(b.x, b.y, Infinity);
-    G.ring(b.x, b.y, 32, 0, 170, 8, col);
-    G.ring(b.x, b.y, 32, Math.PI / 32, 115, 8, cfg.phaseCol2[b.phase]);
-    G.shake(12);
+    G.shake(8);
     G.sfx('phase');
     G.text(b.x, b.y - (b.artH || b.r) - 20, cfg.phaseText[b.phase], col);
+    G.particles(b.x, b.y, 40, col, 300, 0.9, 4);
+    b.phaseFx = 1.2;
+    b.phaseAge = 0;
+  }
+  function transStep(b, dt, cfg) {
+    b.trans -= dt;
+    brake(b, dt, 6);
+    if (b.trans > 0) return;
+    b.trans = 0;
+    b.invuln = false;
+    const col = cfg.phaseCol[b.phase], n = 20, n0 = G.ebul.length;
+    G.ring(b.x, b.y, n, Math.random() * TAU, 125, 8, col, { delay: 0.35 });
+    tagShots(n0, `P${b.phase + 1} phase burst`, cfg.shotMul);
+    G.shake(12);
     G.particles(b.x, b.y, 50, col, 360, 0.9, 4);
     b.phaseFx = 1.2;
+    b.pause = 1.1;
     kick(b, 1.4);
+  }
+  // Death: the boss stops at 5% health, can't be hurt, and plays its own fall
+  // (cfg.dieT seconds) before core's kill and rewards.
+  function startDying(b, cfg) {
+    endAttack(b, 0);
+    b.dying = b.dieDur = cfg.dieT || 2.6;
+    b.invuln = true;
+    b.vx = b.vy = 0;
+    if (G.clearBullets) G.clearBullets(b.x, b.y, Infinity);
+    for (const e of G.enemies || []) if (e !== b && !e.dead && !e.isBoss) { e.dead = true; G.particles(e.x, e.y, 14, e.color, 200, 0.5, 3); }
+    G.shake(10);
+    G.sfx('phase');
+    kick(b, 1.6);
+  }
+  function dyingStep(b, dt, cfg) {
+    const an = A(b);
+    b.dying -= dt;
+    brake(b, dt, 8);
+    an.antT = 0;
+    an.auxT = 0;
+    for (const p of livePlayers()) p.inv = Math.max(p.inv || 0, 0.1);
+    b.dieFx = (b.dieFx || 0) - dt;
+    if (b.dieFx <= 0) {
+      b.dieFx = 0.22;
+      const h = (b.artH || b.r * 3) * Math.random();
+      G.particles(b.x + rnd(-1, 1) * b.r, b.y - h * 0.6, 14, pick(cfg.phaseCol), 260, 0.6, 3);
+      G.shake(3);
+    }
+    animate(b, dt, { turn: 1, stride: b.r * 1.5 });
+    if (cfg.anim) cfg.anim(b, dt);
+    if (b.dying <= 0) {
+      b.invuln = false;
+      b.dying = 0.0001; // stays "dying" for draw until core removes it
+      G.damageEnemy(b, b.hp + 1e6, null);
+    }
+  }
+
+  // Tag bullets fired since index n0 with the attack that fired them (read by tools/boss-fight.js).
+  // Boss shots also hit harder than normal monsters' (cfg.shotMul).
+  function tagShots(n0, src, mul) {
+    const E = G.ebul;
+    for (let i = n0; i < E.length; i++) {
+      const u = E[i];
+      if (!u || u.src) continue;
+      u.src = src;
+      if (mul && u.dmg) u.dmg *= mul;
+    }
   }
 
   function bossUpdate(b, dt, rate, cfg) {
     rate = rate || diffRate();
     const an = A(b);
     b.rot += dt;
+    b.phaseAge = (b.phaseAge == null ? 1 : b.phaseAge) + dt * 0.6;
+    if (b.dying > 0) return dyingStep(b, dt, cfg);
+    if (b.hp <= b.maxHp * 0.05) return startDying(b, cfg);
+    if (b.intro > 0) {
+      // entrance: no attacks; shooting it cuts the show short
+      if (b.intro === INTRO && cfg.enter) cfg.enter(b);
+      b.intro -= dt;
+      if (b.hp < b.maxHp - 0.5 && b.intro > 0.3) b.intro = 0.3;
+      if (b.intro <= 0) b.pause = 0.8;
+      brake(b, dt, 6);
+      an.antT = clamp((0.75 - b.intro / INTRO) * 4, 0, 1);
+      animate(b, dt, { turn: 3, stride: b.r * 1.5, antRate: 6 });
+      if (cfg.anim) cfg.anim(b, dt);
+      return;
+    }
+    if (b.trans > 0) {
+      an.antT = 1;
+      animate(b, dt, { turn: 3, stride: b.r * 1.5, antRate: 6 });
+      if (cfg.anim) cfg.anim(b, dt);
+      return transStep(b, dt, cfg);
+    }
     if (b.phaseFx > 0) b.phaseFx -= dt;
     if (b.summonFx > 0) b.summonFx -= dt;
     // position history for afterimages
@@ -2119,19 +2248,29 @@
     if (!b.cur) {
       const list = cfg.phases[b.phase];
       b.cur = list[b.ai % list.length];
+      b.lastAtk = `P${b.phase + 1}.${(b.ai % list.length) + 1} ${b.cur.label || '?'}`;
       b.ai++;
       b.as = { t: 0 };
       kick(b, 0.9);
     }
     b.as.t += dt;
-    if (b.cur(b, dt, b.as, rate)) endAttack(b, cfg.pause / Math.sqrt(rate));
+    const n0 = G.ebul.length;
+    const fin = b.cur(b, dt, b.as, rate);
+    tagShots(n0, b.lastAtk, cfg.shotMul);
+    if (fin) endAttack(b, cfg.pause / Math.sqrt(rate));
   }
+
+  // Entrance progress 0..1 (1 = done) and death progress 0..1 (0 = alive).
+  const introK = (b) => (b.intro > 0 ? clamp(1 - b.intro / INTRO, 0, 1) : 1);
+  const dieK = (b) => (b.dying > 0 ? clamp(1 - b.dying / (b.dieDur || 2.6), 0, 1) : 0);
+  const easeBack = (k) => { const c = 1.9; return 1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2); };
 
   // ---------------- attack factories ----------------
 
   // Rotating multi-arm spiral. Options: arms, iv, spin, speed, r, col, dur,
   // dir (1/-1, random if omitted), flip (reverse halfway), acc, counter (+mirror arms), col2, move.
-  function spiral(o) {
+  const spiral = (o) => Object.assign(spiralF(o), { label: 'spiral' });
+  function spiralF(o) {
     return (b, dt, s, rate) => {
       if (!s.init) {
         s.init = true;
@@ -2162,7 +2301,8 @@
   // Volleys of aimed fans, alternating between players in co-op.
   // Options: count, n, step, speed, r, col, gap, alt (speed mult on odd volleys), echo (delay of a
   // half-step-offset repeat fan), col2, opts.
-  function fans(o) {
+  const fans = (o) => Object.assign(fansF(o), { label: 'fans' });
+  function fansF(o) {
     return (b, dt, s, rate) => {
       if (s.k == null) {
         s.k = 0;
@@ -2190,7 +2330,8 @@
 
   // "Flower" rings: alternate bullets get different speeds, offset rotates per volley.
   // Options: count, n, gap, speeds [a, b], r, cols [a, b], spin.
-  function flower(o) {
+  const flower = (o) => Object.assign(flowerF(o), { label: 'flower' });
+  function flowerF(o) {
     return (b, dt, s, rate) => {
       if (s.k == null) {
         s.k = 0;
@@ -2216,7 +2357,8 @@
 
   // Curving lattice: two identical rings with opposite angular velocity weave apart.
   // Options: count, n, gap, speed, av, r, cols [a, b], life.
-  function lattice(o) {
+  const lattice = (o) => Object.assign(latticeF(o), { label: 'lattice' });
+  function latticeF(o) {
     return (b, dt, s, rate) => {
       if (s.k == null) {
         s.k = 0;
@@ -2244,28 +2386,31 @@
   // (horizontal) / ~360 px (vertical) from the players, span the visible area, and
   // wait 0.5 s (dimmed) before moving, as a telegraph.
   // Options: count, gap, speed, r, col, spacing, gapW, sides.
-  function wall(o) {
+  const wall = (o) => Object.assign(wallF(o), { label: 'wall' });
+  function wallF(o) {
     return (b, dt, s, rate) => {
       const T = G.T, m = o.r + 4;
       if (s.k == null) {
         s.k = 0;
         s.f = 0.05;
-        const c = playersCenter();
-        // prefer sides with room to approach from
-        const roomFor = { top: c.y - T, bottom: G.H - T - c.y, left: c.x - T, right: G.W - T - c.x };
-        const good = o.sides.filter((sd) => roomFor[sd] > 240);
-        s.side = pick(good.length ? good : o.sides);
+        // The wall starts just inside the visible screen edge (never off-screen), on a side
+        // that leaves the players room to read it.
+        const v = view();
+        const ps = livePlayers();
+        const minP = (sd) => Math.min(...ps.map((q) => (sd === 'top' ? q.y - v.y0 : sd === 'bottom' ? v.y1 - q.y : sd === 'left' ? q.x - v.x0 : v.x1 - q.x)));
+        const good = o.sides.filter((sd) => minP(sd) > 200);
+        s.side = pick(good.length ? good : o.sides.slice().sort((a2, b2) => minP(b2) - minP(a2)).slice(0, 1));
         s.horiz = s.side === 'top' || s.side === 'bottom';
         if (s.horiz) {
-          s.lo = Math.max(T + m, c.x - 560);
-          s.hi = Math.min(G.W - T - m, c.x + 560);
-          s.fixed = clamp(c.y + (s.side === 'top' ? -360 : 360), T + m, G.H - T - m);
+          s.lo = Math.max(T + m, v.x0 + 16);
+          s.hi = Math.min(G.W - T - m, v.x1 - 16);
+          s.fixed = clamp(s.side === 'top' ? v.y0 + 26 : v.y1 - 26, T + m, G.H - T - m);
           s.ang = s.side === 'top' ? Math.PI / 2 : -Math.PI / 2;
           s.travel = s.side === 'top' ? G.H - T - s.fixed : s.fixed - T;
         } else {
-          s.lo = Math.max(T + m, c.y - 380);
-          s.hi = Math.min(G.H - T - m, c.y + 380);
-          s.fixed = clamp(c.x + (s.side === 'left' ? -520 : 520), T + m, G.W - T - m);
+          s.lo = Math.max(T + m, v.y0 + 16);
+          s.hi = Math.min(G.H - T - m, v.y1 - 16);
+          s.fixed = clamp(s.side === 'left' ? v.x0 + 26 : v.x1 - 26, T + m, G.W - T - m);
           s.ang = s.side === 'left' ? 0 : Math.PI;
           s.travel = s.side === 'left' ? G.W - T - s.fixed : s.fixed - T;
         }
@@ -2281,14 +2426,14 @@
           if (g < s.lo + o.gapW || g > s.hi - o.gapW) g = s.g - (g - s.g);
           s.g = clamp(g, Math.min(s.lo + o.gapW, s.hi), Math.max(s.hi - o.gapW, s.lo));
         }
-        const opts = { delay: 0.5, life: s.travel / o.speed + 0.8 };
+        const opts = { delay: s.k === 0 ? 0.85 : 0.6, life: s.travel / o.speed + 0.8 };
         const n = Math.ceil((s.hi - s.lo) / o.spacing) + 1;
         if (room(n)) {
           for (let v = s.lo; v <= s.hi; v += o.spacing) {
             if (Math.abs(v - s.g) < o.gapW / 2) continue;
             const x = s.horiz ? v : s.fixed;
             const y = s.horiz ? s.fixed : v;
-            if (nearestPlayerDist(x, y) < 34) continue; // never spawn on top of a player
+            if (nearestPlayerDist(x, y) < 60) continue; // never spawn on top of a player
             G.eShot(x, y, s.ang, o.speed, o.r, o.col, opts);
           }
         }
@@ -2319,7 +2464,8 @@
     b.dashAng = Math.atan2(dy, dx);
     b.tele = { x: t.x, y: t.y, k: 0, col: o.ring.col, w: b.r * 2 };
   }
-  function dash(o) {
+  const dash = (o) => Object.assign(dashF(o), { label: 'dash' });
+  function dashF(o) {
     return (b, dt, s, rate) => {
       b.lock = true;
       const an = A(b);
@@ -2348,9 +2494,11 @@
           const R = o.ring;
           const off0 = Math.random() * TAU;
           if (room(R.n * 2 + 8)) {
-            G.ring(b.x, b.y, R.n, off0, R.speed, R.r, R.col);
-            if (o.echo) G.ring(b.x, b.y, R.n, off0 + Math.PI / R.n, R.speed * 0.8, R.r, o.echoCol || R.col, { delay: o.echo });
-            if (o.fan) G.fan(b.x, b.y, aimAt(b), o.fan.n, o.fan.step, o.fan.speed, o.fan.r, o.fan.col);
+            // a short beat (bullets shown dimmed) so a ring never lands on someone the instant it stops
+            const dl = 0.22;
+            G.ring(b.x, b.y, R.n, off0, R.speed, R.r, R.col, { delay: dl });
+            if (o.echo) G.ring(b.x, b.y, R.n, off0 + Math.PI / R.n, R.speed * 0.8, R.r, o.echoCol || R.col, { delay: dl + o.echo });
+            if (o.fan) G.fan(b.x, b.y, aimAt(b), o.fan.n, o.fan.step, o.fan.speed, o.fan.r, o.fan.col, { delay: dl });
           }
           G.shake(6);
           G.particles(b.x, b.y, 24, R.col, 260, 0.5, 3);
@@ -2375,7 +2523,8 @@
 
   // Slow homing orbs launched sideways so they arc in. Options: count, n, gap, speed, r, col,
   // home, homeT, spread, dmg.
-  function homing(o) {
+  const homing = (o) => Object.assign(homingF(o), { label: 'homing' });
+  function homingF(o) {
     return (b, dt, s, rate) => {
       if (s.k == null) {
         s.k = 0;
@@ -2404,7 +2553,8 @@
 
   // Limited summons (cap on extra enemies alive). Falls back to a flower ring at the cap.
   // Options: types, n, cap, col.
-  function summon(o) {
+  const summon = (o) => Object.assign(summonF(o), { label: 'summon' });
+  function summonF(o) {
     return (b, dt, s, rate) => {
       if (!s.done) {
         s.done = true;
@@ -2432,7 +2582,8 @@
   // "Time mines": a ring of delayed bullets placed around each player that, once released,
   // converges inward. A run of `gapN` bullets is left out as an exit.
   // Options: count, gap, n, rad, speed, r, col, delay, gapN.
-  function mines(o) {
+  const mines = (o) => Object.assign(minesF(o), { label: 'mines' });
+  function minesF(o) {
     return (b, dt, s, rate) => {
       if (s.k == null) {
         s.k = 0;
@@ -2449,6 +2600,7 @@
             const x = p.x + Math.cos(a) * o.rad;
             const y = p.y + Math.sin(a) * o.rad;
             if (x < G.T + o.r || x > G.W - G.T - o.r || y < G.T + o.r || y > G.H - G.T - o.r) continue;
+            if (nearestPlayerDist(x, y) < o.rad * 0.6 || !onView(x, y, 10)) continue;
             G.eShot(x, y, a + Math.PI, o.speed, o.r, o.col, { delay: o.delay, life: (o.rad * 2) / o.speed + 0.4 });
           }
         }
@@ -2461,6 +2613,9 @@
 
   // Run several attacks at once; done when all are done.
   function par(...fns) {
+    return Object.assign(parRun(fns), { label: fns.map((f) => f.label).join('+') });
+  }
+  function parRun(fns) {
     return (b, dt, s, rate) => {
       if (!s.subs) s.subs = fns.map(() => ({ t: 0, fin: false }));
       let all = true;
@@ -2475,6 +2630,91 @@
     };
   }
 
+  // Squash the boss vertically about its ground point (entrance rise, death sink) and fade it.
+  function bodyXf(ctx, b, g, alpha) {
+    ctx.translate(b.x, b.y);
+    ctx.scale(1 + 0.25 * (1 - g), Math.max(0.02, g));
+    ctx.translate(-b.x, -b.y);
+    ctx.globalAlpha *= clamp(alpha, 0, 1);
+  }
+  // Ground marks spreading round a boss in its later phases (k 0..1 grows them in).
+  // kind: 'thorn' (roots with thorns), 'crack' (glowing glass cracks), 'tally' (a ring of tally marks).
+  function arena(ctx, b, kind, k, col, t) {
+    if (k <= 0.01) return;
+    const r = b.r, R = r * (1.4 + 1.6 * k);
+    ctx.save();
+    ctx.lineCap = 'round';
+    if (kind === 'thorn') {
+      ctx.strokeStyle = 'rgba(40,24,18,0.75)';
+      for (let i = 0; i < 9; i++) {
+        const a = (i * TAU) / 9 + 0.3;
+        const wob = Math.sin(t * 0.8 + i) * 0.06;
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(b.x + Math.cos(a) * r * 0.6, b.y + Math.sin(a) * r * 0.36);
+        const ex = b.x + Math.cos(a + 0.25 + wob) * R, ey = b.y + Math.sin(a + 0.25 + wob) * R * 0.6;
+        ctx.quadraticCurveTo(b.x + Math.cos(a - 0.1) * R * 0.6, b.y + Math.sin(a - 0.1) * R * 0.36, ex, ey);
+        ctx.stroke();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = G.hexA(col, 0.5);
+        ctx.beginPath();
+        for (let j = 1; j < 4; j++) {
+          const f = j / 4, x = lerp(b.x + Math.cos(a) * r * 0.6, ex, f), y = lerp(b.y + Math.sin(a) * r * 0.36, ey, f);
+          ctx.moveTo(x, y);
+          ctx.lineTo(x + Math.cos(a + 1.6) * 7, y + Math.sin(a + 1.6) * 4 - 6);
+        }
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(40,24,18,0.75)';
+      }
+    } else if (kind === 'crack') {
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 11; i++) {
+        const a = (i * TAU) / 11 + 0.2;
+        const pulse = 0.35 + 0.25 * Math.sin(t * 3 + i * 1.7);
+        ctx.strokeStyle = G.hexA(col, pulse);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        let x = b.x + Math.cos(a) * r * 0.7, y = b.y + Math.sin(a) * r * 0.42;
+        ctx.moveTo(x, y);
+        for (let j = 1; j <= 4; j++) {
+          const aa = a + (j % 2 ? 0.18 : -0.14);
+          const rr = r * 0.7 + (R - r * 0.7) * (j / 4);
+          x = b.x + Math.cos(aa) * rr;
+          y = b.y + Math.sin(aa) * rr * 0.6;
+          ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+    } else {
+      ctx.globalCompositeOperation = 'lighter';
+      const n = 28, rot = t * (b.phase >= 2 ? -0.6 : 0.15);
+      for (let i = 0; i < n; i++) {
+        const a = rot + (i * TAU) / n;
+        const x = b.x + Math.cos(a) * R, y = b.y + Math.sin(a) * R * 0.6;
+        ctx.strokeStyle = G.hexA(col, 0.35 + 0.2 * Math.sin(t * 2 + i));
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        if (i % 5 === 4) { ctx.moveTo(x - 9, y + 4); ctx.lineTo(x + 9, y - 4); }
+        else { ctx.moveTo(x, y - 6); ctx.lineTo(x, y + 6); }
+        ctx.stroke();
+      }
+      ctx.strokeStyle = G.hexA(col, 0.18);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(b.x, b.y, R * 1.1, R * 0.66, 0, 0, TAU);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  // Draw a small creature bigger than its hitbox (art only) so it reads at game size.
+  function grown(ctx, e, k, fn) {
+    ctx.save();
+    ctx.translate(e.x, e.y);
+    ctx.scale(k, k);
+    ctx.translate(-e.x, -e.y);
+    fn();
+    ctx.restore();
+  }
   // Shared boss draw bits.
   function drawBossTele(ctx, b) {
     if (b.tele) drawLane(ctx, b.x, b.y, b.tele.x, b.tele.y, b.tele.k, b.tele.col, b.tele.w, A(b).t);
@@ -2524,6 +2764,14 @@
     phaseCol: [C.pink, C.ember],
     phaseCol2: [C.gold, C.gold],
     phaseText: ['', 'THE ROOTS AWAKEN'],
+    shotMul: 1.4,
+    dieT: 2.6,
+    // entrance: soil bursts as she grows up out of the floor
+    enter(b) {
+      G.particles(b.x, b.y, 40, '#7a5a34', 260, 0.8, 4);
+      G.particles(b.x, b.y, 20, C.pink, 200, 0.7, 3);
+      G.shake(10);
+    },
     // Trunk lean (local forward offset) toward the prey in anticipation.
     lean(b) {
       const an = A(b);
@@ -2542,7 +2790,7 @@
       for (let k = 0; k < 4; k++) {
         const a = (k * TAU) / 4 + Math.PI / 4 + 0.25 * Math.sin(an.t * 0.7 + k);
         const p = wpt(b, ln * 0.55 + Math.cos(a) * r * 0.3, Math.sin(a) * r * 0.3, r * 1.45);
-        chain(b, 6 + k, THORN_VINE, p.x, p.y, p.z, an.face + a, 0.85 + 0.25 * an.ant, dt, k * 1.3, 1 + b.phase * 0.6);
+        chain(b, 6 + k, THORN_VINE, p.x, p.y, p.z, an.face + a, 0.85 + 0.25 * an.ant - 1.6 * dieK(b), dt, k * 1.3, (1 + b.phase * 0.6) * (1 - dieK(b)));
       }
     },
     phases: [
@@ -2567,18 +2815,24 @@
   };
 
   G.BOSSES[0] = {
-    name: 'THE THORNMOTHER', title: 'Root of the Verdant Wreck', hp: 1500, r: 44,
+    name: 'THE THORNMOTHER', title: 'Root of the Verdant Wreck', hp: 4200, r: 44,
     color: C.magenta, bc: C.pink,
     init(b) { bossInit(b); },
     update(b, dt, rate) { bossUpdate(b, dt, rate, THORN); },
     draw(ctx, b) {
       const an = A(b), r = b.r, ph = Math.min(b.phase || 0, 1), P = THORN_COL[ph];
       const MT = mat(P.trunk), MR = mat(P.root), MV = mat(P.vine), MP = mat(P.petal), MI = mat(P.inner), MD = mat(P.disc), MC = mat(P.calyx);
+      const ik0 = introK(b), dk = dieK(b);
+      // entrance: bursts up out of the soil; death: wilts forward and sinks back into it
+      const g = easeBack(clamp(ik0 * 1.15, 0, 1)) * (1 - 0.85 * clamp((dk - 0.4) / 0.6, 0, 1));
       drawBossTele(ctx, b);
-      shadow(ctx, b, r * 1.7, 0);
-      halo(ctx, P.glow, b.x, b.y - r * 2.6, r * 2.6, 0.35 + 0.35 * an.ant);
+      if (ph >= 1) arena(ctx, b, 'thorn', clamp(b.phaseAge || 1, 0, 1) * (1 - dk), P.glow, an.t);
+      shadow(ctx, b, r * 1.7 * Math.min(1, 0.3 + g), 0);
+      ctx.save();
+      bodyXf(ctx, b, g, 1 - clamp((dk - 0.8) / 0.2, 0, 1));
+      halo(ctx, P.glow, b.x, b.y - r * 2.6, r * 2.6, (0.35 + 0.35 * an.ant) * (1 - dk));
       rig(ctx, b, an.face);
-      const ln = THORN.lean(b);
+      const ln = THORN.lean(b) + dk * r * 1.3;
       // roots
       for (let k = 0; k < 6; k++) {
         const c = an.ch[k];
@@ -2618,13 +2872,13 @@
         ell(tip, r * 0.13, r * 0.13, r * 0.15, 0, 0, MP, { glow: an.ant > 0.4 ? P.glow : null, bias: 1 });
       }
       // ---- the bloom ----
-      const tilt = 0.55 + 0.15 * an.ant;
+      const tilt = 0.55 + 0.15 * an.ant - 1.0 * dk;
       const ct = Math.cos(tilt), st = Math.sin(tilt);
       const n = L(ct, 0, st); // facing normal (toward the prey, tipped up)
       const u = L(0, 1, 0); // bloom-plane right
       const v = L(-st, 0, ct); // bloom-plane up
       const Cn = L(ln + r * 0.1, sw, r * 2.45);
-      const open = clamp(0.3 + 0.7 * an.ant - 0.4 * an.rec, -0.1, 1.15);
+      const open = clamp(0.3 + 0.7 * an.ant - 0.4 * an.rec - 1.4 * dk, -0.45, 1.15);
       const spin = b.rot * 0.1;
       // calyx (back of the bloom)
       ell(add3(Cn, n, -r * 0.22), r * 0.3, r * 0.58, r * 0.58, an.face, tilt, MC);
@@ -2684,13 +2938,14 @@
         for (let k = 0; k < 6; k++) {
           const a = (k * TAU) / 6 + 0.26;
           const p = add3(add3(add3(Cn, n, r * 0.12), u, Math.cos(a) * r * 0.4), v, Math.sin(a) * r * 0.4);
-          eye(p, r * 0.07, n, P.eye, (k % 2 ? ob : 1) * (1 - 0.35 * an.ant));
+          eye(p, r * 0.07, n, P.eye, (k % 2 ? ob : 1) * (1 - 0.35 * an.ant) * (1 - dk));
         }
       }
       paint(ctx);
+      ctx.restore();
       drawSummonFx(ctx, b, P.glow);
       drawPhaseFx(ctx, b, P.glow);
-      b.artH = r * 3.6;
+      b.artH = r * 3.6 * Math.max(0.2, g);
     },
   };
 
@@ -2715,6 +2970,13 @@
     phaseCol: [C.magenta, C.ember],
     phaseCol2: [C.violet, C.violet],
     phaseText: ['', 'THE GLASS SHATTERS'],
+    shotMul: 1.5,
+    dieT: 2.6,
+    enter(b) {
+      G.particles(b.x, b.y, 50, '#e8c080', 320, 0.9, 4);
+      G.particles(b.x, b.y, 16, C.magenta, 240, 0.7, 3);
+      G.shake(12);
+    },
     face(b) {
       return b.dashAng != null ? b.dashAng : undefined;
     },
@@ -2728,8 +2990,9 @@
       const an = A(b), r = b.r, coil = an.aux;
       const sw = Math.sin(an.t * 1.2) * r * 0.14;
       const rear = 1 - 0.5 * coil;
-      const hz = r * (2.75 * rear + 0.12 * Math.sin(an.t * 1.5)) + an.ant * r * 0.45 - an.rec * r * 0.25;
-      const hx = r * (0.2 + 0.25 * an.ant - 0.55 * coil);
+      const dk = dieK(b);
+      const hz = (r * (2.75 * rear + 0.12 * Math.sin(an.t * 1.5)) + an.ant * r * 0.45 - an.rec * r * 0.25) * (1 - 0.72 * dk);
+      const hx = r * (0.2 + 0.25 * an.ant - 0.55 * coil + 0.9 * dk);
       return { sw, hz, hx, coil };
     },
     phases: [
@@ -2756,7 +3019,7 @@
     ],
   };
   G.BOSSES[1] = {
-    name: 'GLASS LEVIATHAN', title: 'Tyrant of the Glass Expanse', hp: 2200, r: 46,
+    name: 'GLASS LEVIATHAN', title: 'Tyrant of the Glass Expanse', hp: 5600, r: 46,
     color: C.glass, bc: C.magenta,
     init(b) { bossInit(b); },
     update(b, dt, rate) { bossUpdate(b, dt, rate, LEVI); },
@@ -2765,12 +3028,17 @@
       const MBd = mat(P.body), MBe = mat(P.belly), MP = mat(P.pane), MH = mat(P.horn), MJ = mat(P.jaw), MT = mat(P.throat), MM = mat(P.mirror);
       const { sw, hz, hx, coil } = LEVI.pose(b);
       const w = b.cur ? 0 : an.ant; // pre-attack wind-up
+      const ik0 = introK(b), dk = dieK(b);
+      // entrance: bursts up out of the sand; death: hood shatters, it slumps and sinks
+      const g = easeBack(clamp(ik0 * 1.1, 0, 1)) * (1 - 0.8 * clamp((dk - 0.5) / 0.5, 0, 1));
       drawBossTele(ctx, b);
-      shadow(ctx, b, r * 1.9, 0);
+      if (ph >= 1) arena(ctx, b, 'crack', clamp(b.phaseAge || 1, 0, 1), P.glow, an.t);
+      shadow(ctx, b, r * 1.9 * Math.min(1, 0.3 + g), 0);
       chargeRing(ctx, b, r * 1.6, Math.max(w, coil), P.glow, an.t);
-      const jt = tremble(b, Math.max(w * 0.6, coil), 2);
+      const jt = tremble(b, Math.max(w * 0.6, coil, dk * 0.8), 2);
       ctx.save();
       ctx.translate(jt.x, jt.y);
+      bodyXf(ctx, b, g, 1 - clamp((dk - 0.8) / 0.2, 0, 1));
       rig(ctx, b, an.face);
       // coils on the ground, each segment carrying a standing glass fin
       const c = an.ch[0];
@@ -2820,7 +3088,8 @@
         const sd = lin(hu, hv, Math.cos(th), -Math.sin(th));
         const d = lin(dir, hn, Math.cos(fold), -Math.sin(fold));
         const len = r * (1.15 + 0.4 * hOpen) * (1 - 0.2 * Math.abs(th)) * (1 + 0.04 * Math.sin(an.t * 2 + k));
-        const base = add3(add3(Hd, dir, r * 0.25), hn, -r * 0.12);
+        const base = add3(add3(Hd, dir, r * (0.25 + 2.6 * dk)), hn, -r * 0.12);
+        if (dk > 0) base.z = Math.max(4, base.z - dk * dk * r * 3.2);
         if (ph === 1 && (k === 1 || k === 5 || k === 7)) {
           // a broken stub where a pane was
           poly(pane(base, d, sd, len * 0.35, r * 0.16, 0.6), MP, -r * 0.1, 1.4);
@@ -2852,9 +3121,10 @@
       paint(ctx);
       ctx.restore();
       halo(ctx, P.glow, b.x, b.y - hz, r * (1.2 + 1.4 * open), 0.25 + 0.4 * open);
+      if (dk > 0) for (let k = 0; k < 4; k++) halo(ctx, C.ember, b.x + Math.cos(k * 1.9) * r * 0.8, b.y - r * (0.4 + k * 0.35), r * (0.6 + dk), dk * (0.5 + 0.5 * Math.sin(an.t * 20 + k)));
       drawSummonFx(ctx, b, P.glow);
       drawPhaseFx(ctx, b, P.glow);
-      b.artH = hz + r * 0.9;
+      b.artH = (hz + r * 0.9) * Math.max(0.3, g);
     },
   };
 
@@ -2881,6 +3151,12 @@
     phaseCol: [C.magenta, C.gold, C.pale],
     phaseCol2: [C.orange, C.pink, C.orange],
     phaseText: ['', 'THE LOOP TIGHTENS', 'IT WAS ALWAYS HERE'],
+    shotMul: 1.4,
+    dieT: 3.2,
+    enter(b) {
+      G.particles(b.x, b.y, 30, '#8c6c3e', 220, 0.8, 3);
+      G.shake(6);
+    },
     face(b) {
       return b.dashAng != null ? b.dashAng : undefined;
     },
@@ -2892,11 +3168,12 @@
         const p = wpt(b, Math.cos(a) * r * 0.45, Math.sin(a) * r * 0.45, z0 - r * 0.2);
         chain(b, k, TALLY_CABLE, p.x, p.y, p.z, an.face + Math.PI + (k - 1.5) * 0.5, -1.0, dt, k * 1.3);
       }
-      an.key = (an.key || 0) + dt * (0.5 + 9 * (b.cur ? 0.3 : an.ant) + 2 * an.aux);
+      an.key = (an.key || 0) + dt * (0.5 + 9 * (b.cur ? 0.3 : an.ant) + 2 * an.aux + 7 * (1 - introK(b))) * (1 - dieK(b));
     },
     lift(b) {
       const an = A(b);
-      return b.r * (0.55 + 0.1 * Math.sin(an.t * 1.1) + 0.15 * an.ant);
+      // entrance: lifts off the floor; death: settles back down onto it
+      return b.r * (0.55 + 0.1 * Math.sin(an.t * 1.1) + 0.15 * an.ant) * clamp(introK(b) * 1.4 - 0.2, 0.05, 1) * (1 - 0.9 * dieK(b));
     },
     phases: [
       [
@@ -2934,7 +3211,7 @@
     ],
   };
   G.BOSSES[2] = {
-    name: 'THE RECURRENT', title: 'That Which Was Always Here', hp: 3000, r: 48,
+    name: 'THE RECURRENT', title: 'That Which Was Always Here', hp: 7800, r: 48,
     color: C.violet, bc: C.magenta,
     init(b) { bossInit(b); },
     update(b, dt, rate) { bossUpdate(b, dt, rate, RECUR); },
@@ -2943,7 +3220,11 @@
       const MBr = mat(P.brass), MPn = mat(P.panel), MPt = mat(P.patina), MDk = mat(P.dark), MCb = mat(P.cable), MDl = mat(P.dial);
       const w = b.cur ? 0 : an.ant, coil = an.aux, act = b.cur ? an.ant : 0;
       const z0 = RECUR.lift(b);
+      const ik0 = introK(b), dk = dieK(b);
+      // entrance: slumped and dark, its lamp flickers on and it straightens up
+      const wake = clamp(ik0 * 1.6 - 0.25, 0, 1), lampOn = ik0 < 1 ? (ik0 > 0.25 ? (Math.sin(ik0 * 60) > -0.2 || ik0 > 0.6 ? 1 : 0.15) : 0.1) : 1;
       drawBossTele(ctx, b);
+      if (ph >= 1) arena(ctx, b, 'tally', clamp(b.phaseAge || 1, 0, 1), P.glow, an.t);
       shadow(ctx, b, r * 1.5, z0 * 0.4);
       chargeRing(ctx, b, r * 1.5, Math.max(w, coil), P.glow, an.t);
       const jt = tremble(b, Math.max(w, coil) * 0.8, 1.6);
@@ -2965,7 +3246,7 @@
         ell(L(Math.cos(a) * r * 0.55, Math.sin(a) * r * 0.55, z0 - r * 0.12), r * 0.07, r * 0.07, r * 0.12, an.face, 0, MBr);
       }
       // cabinet: hunched forward, straightens to attack, leans in to dash
-      const h = 0.24 - 0.2 * w + 0.15 * coil - 0.08 * an.rec;
+      const h = 0.24 - 0.2 * w + 0.15 * coil - 0.08 * an.rec + 0.45 * (1 - wake) + 0.35 * dk;
       const ax = L(Math.cos(h), 0, -Math.sin(h)), ay = L(0, 1, 0), az = L(Math.sin(h), 0, Math.cos(h));
       const hx = r * 0.5, hy = r * 0.78, hz = r * 0.98;
       const Cb = lin(L(0, 0, z0 + r * 0.25), az, 1, hz);
@@ -2983,7 +3264,8 @@
       ell(lin(top, az, 1, r * 0.08), r * 0.58, r * 0.85, r * 0.26, an.face, h, MBr);
       const lampC = lin(top, az, 1, r * 0.38);
       const lampS = r * (0.14 + 0.08 * w + 0.05 * Math.sin(an.t * 3));
-      ell(lampC, lampS, lampS, lampS * 1.1, 0, 0, mat(P.glow), { glow: P.glow, bias: 1 });
+      const lit = lampOn * (1 - dk);
+      ell(lampC, lampS, lampS, lampS * 1.1, 0, 0, lit > 0.5 ? mat(P.glow) : MDk, lit > 0.5 ? { glow: P.glow, bias: 1 } : { bias: 1 });
       // barnacles
       for (const [a, b2, c2] of [[0.9, -0.7, -0.6], [0.9, 0.55, -0.75], [0.6, 0.8, -0.3], [-0.2, -0.85, -0.65], [0.95, 0.2, -0.8]]) {
         ell(lin(lin(lin(Cb, ax, 1, a * hx), ay, 1, b2 * hy), az, 1, c2 * hz), r * 0.08, r * 0.08, r * 0.07, an.face, 0, MDl, { bias: 2 });
@@ -3053,8 +3335,8 @@
         }
         const t = an.t;
         const slip = (t * 0.8) % 1;
-        const strain = slip < 0.85 ? (slip / 0.85) * 0.06 : 0.06 * (1 - (slip - 0.85) / 0.15);
-        const back = ph === 2 ? -t * 2.2 : 0;
+        const strain = (slip < 0.85 ? (slip / 0.85) * 0.06 : 0.06 * (1 - (slip - 0.85) / 0.15)) * (1 - dk);
+        const back = ph === 2 && dk === 0 ? -t * 2.2 : 0;
         const hands = [
           [((6 + 12 / 60) / 12) * TAU + back * 0.083, DR * 0.5, 3.2],
           [(12 / 60) * TAU + strain + back, DR * 0.78, 2.2],
@@ -3104,10 +3386,10 @@
           }
         });
         // the eye at the hub of the hands
-        eye(lin(D, ax, 1, r * 0.04), r * (0.1 + 0.04 * w), ax, P.glow, w > 0.2 ? 1 : blink(b) * (ph === 2 ? 0.8 : 0.6));
+        eye(lin(D, ax, 1, r * 0.04), r * (0.1 + 0.04 * w), ax, P.glow, (w > 0.2 ? 1 : blink(b) * (ph === 2 ? 0.8 : 0.6)) * (1 - dk) * lampOn);
       }
       // long arms: cupping the held light at rest, lifting wide to wind up
-      const hold = clamp(1 - w * 1.2 - act * 0.6 - coil, 0, 1);
+      const hold = clamp(1 - w * 1.2 - act * 0.6 - coil, 0, 1) * (1 - dk);
       const sad = 0.06 * Math.sin(an.t * 0.9);
       for (const s of [-1, 1]) {
         const sh = lin(lin(Cb, ay, 1, s * (hy + r * 0.12)), az, 1, hz * 0.45);
@@ -3118,6 +3400,8 @@
         let hand = lin(rest, up, 1 - w, w);
         hand = lin(hand, mid, 1 - act, act);
         hand = lin(hand, tuck, 1 - coil, coil);
+        // dying: the arms lower and open, letting go
+        if (dk > 0) hand = lin(hand, L(r * 1.0, s * r * 1.2, r * 0.25), 1 - dk, dk);
         const elbow = ik(sh, hand, r * 1.05, r * 1.05);
         // outward elbow
         const el = lin(elbow, ay, 1, s * r * 0.35);
@@ -3135,8 +3419,9 @@
         }
       }
       // the held light (Monday): cupped close at rest, hangs alone when the hands let go
-      const HL = L(r * (1.15 + 0.1 * w), 0, z0 + r * (0.95 + 0.3 * w + sad));
-      const hs = r * (0.17 + 0.05 * Math.sin(an.t * 2.4) + 0.1 * ph + 0.06 * w);
+      // the held light: when Tally falls it lets go, and the light rises free
+      const HL = L(r * (1.15 + 0.1 * w), 0, z0 + r * (0.95 + 0.3 * w + sad + 3.2 * dk * dk));
+      const hs = r * (0.17 + 0.05 * Math.sin(an.t * 2.4) + 0.1 * ph + 0.06 * w + 0.35 * dk);
       ell(HL, hs, hs, hs, 0, 0, mat(C.pale), { glow: P.held, bias: 4 });
       // later phases: plates of tally marks drift round it
       const np = ph === 0 ? 0 : 2 + ph * 2;
@@ -3161,6 +3446,7 @@
       paint(ctx);
       ctx.restore();
       if (ph === 2) halo(ctx, P.held, b.x, b.y - z0 - r * 1.2, r * 2.4, 0.3);
+      if (dk > 0) halo(ctx, C.pale, b.x + Math.cos(an.face) * r * 1.15, b.y + Math.sin(an.face) * r * 0.7 - z0 - r * (0.95 + 3.2 * dk * dk), r * (1 + 3 * dk), 0.4 + 0.6 * dk);
       drawSummonFx(ctx, b, P.glow);
       drawPhaseFx(ctx, b, P.glow);
       b.artH = z0 + r * (2.5 + 0.9 * w);

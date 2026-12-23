@@ -553,27 +553,36 @@ const PCOLORS = ['#7ff7ff', '#9dff7a'], PBUL = ['#8fffe0', '#d4ff9a'];
 const LOOK_ROWS = [['character', 'Character'], ['head', 'Head'], ['body', 'Body'], ['color', 'Color']];
 const lookOpts = k => (k === 'character' ? G.art && G.art.CHARACTERS : G.art && G.art.LOOKS && G.art.LOOKS[k]) || [];
 const lookLocked = (k, i) => k !== 'color' && locked('character', String(i));
-const colorTaken = (who, i) => S.coop && save.looks[1 - who].color === i;                       // two players never share a colour
+const NBLACK = () => lookOpts('color').length;                                                    // one more colour, only for Steel Boy
+const colorAt = i => i === NBLACK() && i ? G.art.LOOKS.black : lookOpts('color')[i];
+const suitOn = i => !!(S.suit && S.suit[i] && suitIndex() >= 0);
+const pickedColor = i => suitOn(i) ? S.suit[i].c : save.looks[i].color;                           // null: a suit nobody chose a colour for yet
+const colorTaken = (who, i) => S.coop && pickedColor(1 - who) === i;                              // two players never share a colour
+const isSteel = i => suitOn(i) || (suitIndex() >= 0 && save.looks[i].head === suitIndex() && save.looks[i].body === suitIndex());
 const charOf = L => { const i = L.head; return L.head === L.body && lookOpts('character')[i] ? i : -1; };
 function fixLooks(who = 1) {                                                                     // keep saved looks valid: known, unlocked, different colours
-  for (const L of save.looks) for (const k of ['head', 'body', 'color']) { const n = lookOpts(k).length; if (n && (L[k] >= n || lookLocked(k, L[k]))) L[k] = 0; }
-  const n = lookOpts('color').length; for (let g = 0; g < n && colorTaken(who, save.looks[who].color); g++) save.looks[who].color = (save.looks[who].color + 1) % n;
+  const si = suitIndex();
+  for (const L of save.looks) for (const k of ['head', 'body', 'color']) { const n = lookOpts(k).length + (k === 'color' && si >= 0 && L.head === si && L.body === si ? 1 : 0); if (n && (L[k] >= n || lookLocked(k, L[k]))) L[k] = 0; }
+  const n = lookOpts('color').length; if (!suitOn(who)) for (let g = 0; g < n && colorTaken(who, save.looks[who].color); g++) save.looks[who].color = (save.looks[who].color + 1) % n;
 }
-// The secret suit: hold L2 + R2 (or B + Y on the keyboard) while starting or continuing a loop, and that player is Steel Boy.
-// It is never saved with the looks and never listed as locked, so nothing in the menus gives it away. Changing robots takes it off.
+// The secret suit: hold L2 + R2 (or B + Y on the keyboard) while choosing Play, a game, or starting a loop, and that player is Steel Boy; both can.
+// It is never saved with the looks and never listed as locked, so nothing in the menus gives it away. S.suit[i] is null or { c: chosen colour or null }.
+// Nobody chose a colour: red, or black while the partner is red. Changing the character, head or body takes the suit off; the colour can be changed freely.
 const SUIT = 'steelboy';
 const suitIndex = () => lookOpts('character').findIndex(c => c.id === SUIT);
 const lookSecret = (k, i) => k !== 'color' && i === suitIndex() && lookLocked(k, i);
 function checkSuit() {
-  const n = S.coop ? 2 : 1; S.suit = S.suit || [false, false];
-  for (let i = 0; i < n; i++) { const d = devicesFor(i, n), g = d.pad != null && pads[d.pad]; if ((g && g.btn(6) && g.btn(7)) || (d.kbm && keys.KeyB && keys.KeyY)) S.suit[i] = true; }
+  const n = S.coop ? 2 : 1; S.suit = S.suit || [null, null];
+  for (let i = 0; i < n; i++) { const d = devicesFor(i, n), g = d.pad != null && pads[d.pad]; if ((g && g.btn(6) && g.btn(7)) || (d.kbm && keys.KeyB && keys.KeyY)) S.suit[i] = S.suit[i] || { c: null }; }
 }
-function dropSuit(who) { if (S.suit) S.suit[who] = false; if (run && run.suit) run.suit[who] = false; }
-function applyLook(p, plain) {
-  p.look = Object.assign({}, save.looks[p.id]);
-  const s = !plain && run && run.suit && run.suit[p.id] ? suitIndex() : -1;
-  if (s >= 0) { const c = lookOpts('character')[s].color, q = save.looks[1 - p.id]; p.look.head = p.look.body = s; if (!(run.coop && (q.color === c || (run.suit[1 - p.id] && p.id === 1)))) p.look.color = c; }
-  const c = lookOpts('color')[p.look.color]; p.color = c && (c.ui || c.hex) || PCOLORS[p.id]; }
+function dropSuit(who) { if (suitOn(who)) S.suit[who] = null; }
+function suitColor(i) {
+  const o = 1 - i, own = S.suit[i].c, red = lookOpts('character')[suitIndex()].color, other = !S.coop ? null : !suitOn(o) ? save.looks[o].color : S.suit[o].c != null ? S.suit[o].c : i ? suitColor(0) : null;
+  if (own != null && (own !== other || (i === 0 && suitOn(o)))) return own;
+  return red !== other ? red : NBLACK();
+}
+const lookOf = i => suitOn(i) ? { head: suitIndex(), body: suitIndex(), color: suitColor(i) } : { ...save.looks[i] };
+function applyLook(p) { p.look = lookOf(p.id); const c = colorAt(p.look.color); p.color = c && (c.ui || c.hex) || PCOLORS[p.id]; }
 function makePlayer(id) {
   const p = { id, label: 'P' + (id + 1), x: 0, y: 0, r: 10, vx: 0, vy: 0, hp: 100, maxHp: 100, bonusHp: 0, growth: 0, color: PCOLORS[id], bulletColor: PBUL[id],
     weapon: { id: 'carbine', grade: 1, alt: null, traits: [] }, w: null, fireCd: 0, heat: 0, oh: null, overclockT: 0, sinceFire: 9,
@@ -1015,7 +1024,7 @@ function resumeRun(k = runKey()) {
   const d = peekRun(k); if (!d) return false;
   try {
     run = G.run = Object.assign(d.run, { boss: null, theme: THEMES[d.run.floor] });
-    S.coop = run.coop; checkSuit(); run.suit = [0, 1].map(i => !!((run.suit && run.suit[i]) || S.suit[i]));
+    S.coop = run.coop; checkSuit(); S.suit = run.suit = [0, 1].map(i => S.suit[i] || (run.suit && run.suit[i] ? { c: Number.isInteger(run.suit[i].c) ? run.suit[i].c : null } : null));
     const rooms = new Map(); for (const r of d.rooms) rooms.set(key(r.gx, r.gy), r);
     run.map = { rooms, start: rooms.get(key(4, 4)), N: 9 };
     players.length = 0;
@@ -1042,7 +1051,7 @@ function useFile(n) {
   if (n !== file) {
     writeSave(); const old = { looks: save.looks.map(l => ({ ...l })) }, o = readSave(n);
     file = n; fillSave(o || old);                      // a new game keeps the robots picked on the title screen, as far as it may
-    run = G.run = null; S.saved = undefined; S.suit = [false, false];
+    run = G.run = null; S.saved = undefined;
   }
   save.players = S.coop ? 2 : 1; fixLooks(); writeSave(); writeMeta();
 }
@@ -1059,7 +1068,7 @@ function newRun() {
   save.loops++; fixLooks(); writeSave();
   const coop = S.coop;
   run = G.run = { id: 'r' + Date.now().toString(36), loop: save.loops, seed: (Math.random() * 2 ** 32) >>> 0, floor: 0, depth: save.wins, kills: 0, rooms: 0, time: 0, coop,
-    poolSeen: {}, vestige: 0, diff: null, boss: null, cause: '', suit: [...(S.suit || [])] };
+    poolSeen: {}, vestige: 0, diff: null, boss: null, cause: '', suit: S.suit = S.suit || [null, null] };
   players.length = 0; players.push(makePlayer(0)); if (coop) players.push(makePlayer(1));
   for (const p of players) {
     recalc(p); p.hp = p.maxHp;
@@ -1256,10 +1265,11 @@ function buildMenu() {
     return { items };
   }
   if (S.screen === 'locker') {
-    const who = S.lockP || 0, look = save.looks[who], items = [];
+    const who = S.lockP || 0, look = lookOf(who), items = [], black = isSteel(who), partner = S.coop ? lookOf(1 - who).color : -1;
     for (const [k, label] of LOOK_ROWS) {
-      const o = lookOpts(k); if (!o.length) continue; const i = k === 'character' ? charOf(look) : look[k], v = o[i];
-      items.push({ kind: 'option', id: 'look', key: k, label, value: v ? v.name || v : 'Custom', sub: v && v.tag || '', index: i, count: o.filter((_, j) => !lookSecret(k, j)).length, open: o.filter((_, j) => !lookLocked(k, j)).length, swatch: v && v.hex || null, swatches: k === 'color' ? o.map(c => c.hex) : null, taken: k === 'color' && S.coop ? save.looks[1 - who].color : -1, enabled: true });
+      let o = lookOpts(k); if (!o.length) continue; if (k === 'color' && black) o = [...o, G.art.LOOKS.black];
+      const i = k === 'character' ? charOf(look) : look[k], v = o[i], open = o.filter((_, j) => !lookLocked(k, j)).length;
+      items.push({ kind: 'option', id: 'look', key: k, label, value: v ? v.name || v : 'Custom', sub: v && v.tag || '', index: i, count: o.filter((_, j) => !lookSecret(k, j) || suitOn(who)).length, open: open + (suitOn(who) && lookSecret(k, suitIndex()) ? 1 : 0), swatch: v && v.hex || null, swatches: k === 'color' ? o.map(c => c.hex) : null, taken: k === 'color' && colorTaken(who, partner) ? partner : -1, enabled: true });
     }
     items.push({ kind: 'random', id: 'lookRandom', label: 'Randomize', enabled: true }, { kind: 'back', id: 'lockBack', label: 'Done', enabled: true });
     return { items, tabs: S.coop ? S.lockTabs || (S.lockTabs = [{}, {}]) : null };         // L1 / R1 (Q / E) or a click on a tab changes whose robot is on the bench
@@ -1316,31 +1326,34 @@ function stepSetting(it, d, press) {
 }
 const stepItem = (it, d, press) => it.kind === 'setting' ? stepSetting(it, d, press) : stepLook(it, d);
 function toTerminal() { S.screen = 'terminal'; S.saved = peekRun(); S.menu = null; const m = buildMenu().items, i = m.findIndex(x => x.id === (S.saved ? 'continue' : 'begin')); S.menuSel = Math.max(0, i); }
-const lookColors = () => [0, 1].map(i => { const p = { id: i }; applyLook(p, true); return p.color; });
+const lookColors = () => [0, 1].map(i => { const p = { id: i }; applyLook(p); return p.color; });
 function nextLocked() {
   const it = S.menu && S.menu.items && S.menu.items[S.menuSel]; if (!it || it.kind !== 'option' || it.key === 'color') return null;
   const o = lookOpts(it.key), j = o.findIndex((_, i) => lookLocked(it.key, i) && !lookSecret(it.key, i)); if (j < 0) return null;
   return { name: o[j].name, hint: (G.feats && G.feats.hint && safe(() => G.feats.hint('character', String(j)))) || '' };
 }
+function setColor(who, c) { if (suitOn(who)) S.suit[who].c = c; else save.looks[who].color = c; writeSave(); }
 function stepLook(it, d) {
-  const who = S.lockP || 0, k = it.key, n = lookOpts(k).length, L = save.looks[who]; if (!n) return; let i = k === 'character' ? charOf(L) : L[k]; if (i < 0) i = d > 0 ? -1 : 0;
+  const who = S.lockP || 0, k = it.key, n = lookOpts(k).length + (k === 'color' && isSteel(who) ? 1 : 0), L = save.looks[who], now = lookOf(who); if (!n) return;
+  let i = k === 'character' ? charOf(now) : now[k]; if (i < 0) i = d > 0 ? -1 : 0;
   for (let g = 0; g < n; g++) { i = (i + d + n) % n; if (!lookLocked(k, i) && !(k === 'color' && colorTaken(who, i))) break; }
+  if (k === 'color') return setColor(who, i);
   dropSuit(who);
-  if (k === 'character') { L.head = L.body = i; const c = lookOpts('character')[i].color; if (Number.isInteger(c) && c < lookOpts('color').length && !colorTaken(who, c)) L.color = c; } else L[k] = i;
-  writeSave();
+  if (k === 'character') { L.head = L.body = i; const c = lookOpts('character')[i].color; if (Number.isInteger(c) && c < lookOpts('color').length) { if (!colorTaken(who, c)) L.color = c; else if (i === suitIndex()) L.color = NBLACK(); } } else L[k] = i;
+  fixLooks(who); writeSave();
 }
 function openScene(scene, next) { S.screen = 'scene'; S.scene = scene; S.sceneNext = next; safe(() => scene.start && scene.start()); }
 function menuAction(it) {
   if (!it) return;
   sfx('menu_ok');
   switch (it.id) {
-    case 'go': S.fileDel = false; openFiles(); if (!S.slots.some(Boolean)) { useFile(file); enterGame(); } break;          // the very first time there is nothing to choose
+    case 'go': checkSuit(); S.fileDel = false; openFiles(); if (!S.slots.some(Boolean)) { useFile(file); enterGame(); } break;          // the very first time there is nothing to choose
     case 'continue': S.saved = undefined; resumeRun(); break;
     case 'save': if (saveRun(slotKey())) { writeSave(); G.toast('Game saved'); sfx('item'); } else G.toast('Could not save'); break;
     case 'load': S.saved = undefined; if (!resumeRun(slotKey())) toTerminal(); break;
     case 'savesBack': S.screen = S.savesFrom; S.menuSel = 0; S.menu = null; if (S.screen === 'terminal') toTerminal(); break;
     case 'file':
-      if (!S.fileDel) { useFile(it.n); enterGame(); break; }
+      if (!S.fileDel) { checkSuit(); useFile(it.n); enterGame(); break; }
       if (S.confirm !== it.n) { S.confirm = it.n; S.menu = null; break; }
       deleteFile(it.n); readFiles(); S.fileDel = false; G.toast('Game ' + it.n + ' deleted'); break;
     case 'fileDel': S.fileDel = !S.fileDel; S.confirm = 0; S.menu = null; if (S.fileDel) S.menuSel = Math.max(0, S.slots.findIndex(Boolean)); break;
@@ -1389,7 +1402,7 @@ function updateMenu() {
   const tab = m.click && items.find(i => i.tabRects && i.tabRects.some(inR)); if (tab) { S.upP = tab.tabRects.findIndex(inR); sfx('menu_ok'); return; }
   const bar = m.click && items.find(i => i.bar != null && inR(i.barRect)); if (bar) { setBar(bar.key, (mouse.x - bar.barRect.x) / bar.barRect.w); sfx('menu_ok'); S.menuSel = items.indexOf(bar); return; }
   const strip = m.click && items.find(i => i.swatchRects && i.swatchRects.some(inR));                // a click on a colour picks it, unless the partner wears it
-  if (strip) { const j = strip.swatchRects.findIndex(inR), who = S.lockP || 0; if (colorTaken(who, j)) sfx('menu_move'); else { dropSuit(who); save.looks[who].color = j; writeSave(); sfx('menu_ok'); } S.menuSel = items.indexOf(strip); S.menu = null; return; }
+  if (strip) { const j = strip.swatchRects.findIndex(inR), who = S.lockP || 0; if (colorTaken(who, j)) sfx('menu_move'); else { setColor(who, j); sfx('menu_ok'); } S.menuSel = items.indexOf(strip); S.menu = null; return; }
   const arrow = m.click && items.find(i => inR(i.rectL)); if (arrow) { stepItem(arrow, -1); sfx('menu_move'); S.menu.sel = S.menuSel = items.indexOf(arrow); return; }
   if (mouse.moved) items.forEach((it, i) => { if (hit(it)) S.menuSel = i; });
   if (m.click) { const i = items.findIndex(hit); if (i >= 0) { S.menuSel = i; menuAction(items[i]); } }
@@ -1646,7 +1659,7 @@ function draw() {
   if (S.screen === 'title') ui('title', S.t, S.menu || buildMenu());
   else if (S.screen === 'terminal') ui('terminal', S.t, S.menu || buildMenu(), { vestige: prof(S.coop ? S.upP : 0).vestige, vestiges: [save.vestige, save.p2.vestige], who: S.coop ? S.upP || 0 : 0, coop: S.coop, colors: lookColors(), loops: save.loops, bestFloor: save.bestFloor, wins: save.wins, kills: save.kills, playersLabel: S.coop ? '2 PLAYERS' : '1 PLAYER', pads: pads.length, progress: story('progress') });
   else if (S.screen === 'saves') { const m = S.menu || buildMenu(), info = { mode: S.saveMode, inRun: false, slots: S.slots, deleting: !!S.fileDel }; if (!ui('saves', S.t, m, info)) savesScreen(m, info); }
-  else if (S.screen === 'locker') ui('locker', S.t, S.menu || buildMenu(), { player: S.lockP || 0, coop: S.coop, looks: save.looks, lockedNext: nextLocked(), colors: lookColors(), keys: !pads.length ? ['Q', 'E'] : pads[0].xbox ? ['LB', 'RB'] : ['L1', 'R1'] });
+  else if (S.screen === 'locker') ui('locker', S.t, S.menu || buildMenu(), { player: S.lockP || 0, coop: S.coop, looks: [lookOf(0), lookOf(1)], lockedNext: nextLocked(), colors: lookColors(), keys: !pads.length ? ['Q', 'E'] : pads[0].xbox ? ['LB', 'RB'] : ['L1', 'R1'] });
   else if (S.screen === 'options') { const m = S.menu || buildMenu(), info = { inRun: S.optFrom === 'pause' }; if (!ui('options', S.t, m, info)) savesScreen(m, { mode: 'options' }); }
   else if (S.screen === 'log' && logCard) { ctx.save(); safe(() => G.story.logCard(ctx, logCard.log, Math.min(1, logCard.t * 4))); ctx.restore(); }
   else if (S.screen === 'scene' || S.screen === 'codex' || S.screen === 'feats') { ctx.save(); safe(() => (S.screen === 'codex' ? G.story.codex : S.screen === 'feats' ? G.feats.screen : S.scene).draw(ctx, S.t)); ctx.restore(); }

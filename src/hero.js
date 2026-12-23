@@ -57,6 +57,7 @@
       paint('Marigold', '#dba122', '#ffd43d'), paint('Cobalt', '#2374dc', '#45a4ff'), paint('Fern', '#3c9548', '#5fe06a'),
       paint('Crimson', '#c2313a', '#ff5555'), paint('Porcelain', '#d0d7de', '#ffffff'), paint('Violet', '#8440b8', '#c67fff'),
     ],
+    black: paint('Black', '#30343d', '#cfdbea'),                 // Steel Boy's alone: color number 6, never in the list above
   };
   // What each body is built from: chassis, back module, blade.
   const BODIES = [[3, 2, 0], [2, 10, 1], [0, 4, 3], [1, 1, 0], [4, 2, 0], [1, 3, 2], [0, 0, 0], [5, 1, 0], [6, 5, 5], [7, 6, 3], [8, 2, 4], [9, 4, 0], [10, 7, 1], [11, 2, 4], [12, 8, 5], [13, 2, 2], [14, 1, 0], [15, 5, 5], [16, 9, 6]];
@@ -87,6 +88,7 @@
     mats[GLASS] = [[14, 30, 48], [20, 42, 62], [28, 58, 82], [38, 76, 102], [58, 104, 130], [128, 184, 204]];
     mats[GOLD] = shades(suitHex === LOOKS.color[0].hex ? [150, 88, 30] : [240, 190, 72]);
     if (shiny) { const R1 = [0.8, 0.62, 0.42, 0.2]; mats[SHELL] = polish(s, 0.3, 0.86, R1); mats[SHELL2] = polish(mix(s, [20, 16, 34], 0.5), 0.2, 0.9, R1); if (suitHex !== LOOKS.color[0].hex) mats[GOLD] = polish([236, 170, 46], 0, 1, [0.62, 0.44, 0.26, 0.1]); }      // Steel Boy's trim: one gold for every colour, but deep bronze-gold on Marigold
+    if (suitHex === LOOKS.black.hex) { mats[SHELL2] = polish([26, 28, 35], 0, 0.95, [0.8, 0.62, 0.42, 0.2]); mats[GOLD] = polish([150, 160, 178], 0, 1, [0.66, 0.48, 0.3, 0.12]); }      // black armor, gunmetal faceplate
     P = { c: [], mode, shiny, acc: accHex, dead, glow: css(glow), hot: css(mix(glow, WHITE, dead ? 0 : 0.6)), soft: `rgba(${a[0]},${a[1]},${a[2]},0.3)`, rim: `rgba(${u[0]},${u[1]},${u[2]},${dead ? 0.3 : 0.85})` };
     for (let m = 0; m < NMAT; m++) for (let t = 0; t < TONES; t++) P.c.push(css(mode === 1 ? mix(mats[m][t], WHITE, 0.62) : dead ? mix(mats[m][t], COLD, 0.25) : mats[m][t]));
     if (palCache.size > 120) palCache.clear();
@@ -482,13 +484,13 @@
   const NECK = loft('z', 8, [[9.8, 1.4, 1.4, -0.1], [13.6, 1.3, 1.3, 0]], FRAME), JOINT = ball(1.75, METAL), JOINT2 = ball(1.45, METAL), HIPJ = ball(1.8, FRAME);
 
   const bar = (x0, x1, r, m, z = 0, y = 0, n = 8) => loft('x', n, [[x0, r, r, z, y], [x1, r, r, z, y]], m);
-  // ---- guns. origin at the grip, x along the barrel. Each gun has its own fixed colours (never the robot's paint):
-  // body, grip / dark parts, metal, trim, glow. The glow colour is also the colour of its shots.
+  // ---- arm guns. Each one replaces the right forearm: origin at the elbow, x along the barrel. A socket ring in the robot's own colour holds it on.
+  // Every gun has its own fixed colours (never the robot's paint): body, grip / dark parts, metal, trim, glow. The glow is also the colour of its shots.
   const gB = 0, gK = 1, gM = 2, gT = 3, gL = 4, gO = 5;   // gO = dark bores and unlit lamps
   const GUNPAINT = {
     carbine: ['#5b6880', '#272d3d', '#a9b6cc', '#149c8a', '#4dffd2'], breacher: ['#ff7a1a', '#6e4024', '#33343f', '#ffb45c', '#ff9a2e'], torrent: ['#2358e0', '#17224f', '#ccd8ec', '#6d7ea6', '#3d9bff'],
     longbow: ['#3d3d50', '#22222f', '#e62a98', '#ff8fd0', '#ff5fd0'], twinfang: ['#35b133', '#134a26', '#f0f4d2', '#a6e24a', '#8dff3d'], stormcoil: ['#6230b8', '#2c1a58', '#e08142', '#a35528', '#a86bff'],
-    pulsar: ['#fccf1c', '#20202b', '#6a6f84', '#ffe98a', '#ffe23d'], hailstorm: ['#d92a22', '#3a1a20', '#e2ac46', '#9a6726', '#ff4a38'], lumen: ['#eef1f7', '#4a5068', '#e6b448', '#c3cbdc', '#ffffff'],
+    pulsar: ['#fccf1c', '#20202b', '#6a6f84', '#ffe98a', '#ffe23d'], hailstorm: ['#d92a22', '#3a1a20', '#e2ac46', '#9a6726', '#ff4a38'], lumen: ['#eef1f7', '#4a5068', '#e6b448', '#ffd15c', '#ffffff'],
   };
   const gunPals = {};
   function gunPal(id, mode) {                              // mode as in palette(): 0 normal, 1 flash, 2 powered down
@@ -499,45 +501,51 @@
   const T3 = (x, y, z, hx, hy, hz, m, b = 0.2, tx = 0.9, ty = 0.9, sx = 0) => ({ m: box(x, y, z, hx, hy, hz, m, tx, ty, sx), b });
   const X3 = (rings, m, b = 0.1, n = 8, z = 0.6) => ({ m: loft('x', n, rings.map(([x, r, o = 0]) => [x, r, r, z + o]), m), b });
   const CANT = 0.55, canted = (x, r) => [x, r * sin(CANT), r * cos(CANT)];      // bow limbs and lance prongs lean, so both show from every side
-  // `fore` = support hand, `muz` = muzzle distance, `kick` = recoil, move(A) = the parts that move this frame: A.put(part, frame), A.sub(x, y, z, roll), A.bone(from, to), A.fn(draw, at)
+  // `muz` = barrel tip, `bore` = width of the opening, `kick` = recoil, `out` = how far the elbow stands out while firing, `brace` = where the free hand
+  // steadies it, move(A) = the parts that move this frame: A.put(part, frame), A.sub(x, y, z, roll), A.hinge(x, y, z, pitch), A.bone(from, to), A.fn(draw, at)
+  const C3 = (rings, m, b = 0.1, n = 10) => X3(rings, m, b, n, 0);
   const GUNS = {
-    carbine: () => ({ fore: [7.6, 0, -0.8], muz: 16.4, kick: 0.8, parts: [T3(2, 0, 0.7, 4.6, 1.15, 1.5, gB, 0, 0.94, 0.72), X3([[6.2, 1.75], [7, 1.95], [11, 1.6], [11.6, 1.2]], gT), X3([[11.4, 0.8], [14.4, 0.75]], gM, 0), X3([[13.8, 1.3], [16.4, 1.15]], (r) => (r === 2 ? gO : gK), 0.1), T3(3.2, 0, 2.7, 3.4, 0.55, 0.5, gL, 0.6),
-      T3(4.6, 0, -2.5, 1.1, 0.75, 2, gK, -0.3, 1, 1, -1.1), T3(-4.2, 0, 0.7, 2.2, 0.6, 0.7, gK, -0.1), T3(-6.4, 0, -0.1, 0.8, 0.85, 1.9, gT, -0.1), T3(-0.3, 0, -1.8, 0.8, 0.7, 1.4, gK, -0.3, 1, 1, 0.5)] }),
-    // short, wide and chunky: a flared mouth as wide as the gun is tall, and a wooden pump that racks after every shot
-    breacher: () => { const pump = X3([[3.6, 1.7], [4.4, 2.3], [5.4, 2.1], [6.4, 2.3], [7.4, 2.1], [8.2, 1.7]], gK, 0.7, 8, -1.9); return { fore: [5.4, 0, -2], muz: 13, kick: 1.5, pump: 2.4, parts: [T3(0.6, 0, 0.6, 4, 2.2, 2.4, gB, 0, 0.86, 0.8), X3([[4, 2.7], [8.6, 2.7]], gM, 0.1, 10, 1), X3([[8.2, 2.8], [11.4, 4.5], [12.4, 4.6]], (r) => (r === 1 ? gM : r === 3 ? gL : gB), 0.2, 10, 1), X3([[12.3, 3.5], [12.7, 3.4]], gO, 0.5, 10, 1),
-      T3(1.6, 0, 3.4, 2.4, 0.8, 0.5, gL, 0.5), T3(-1.8, 0, 0.6, 0.55, 2.3, 2.45, gM, 0.2, 1, 0.82), T3(-3.4, 0, -1.9, 1.5, 1.2, 2.3, gK, -0.2, 1, 1, 2.2)], move: (A) => A.put(pump, A.sub(-2.4 * A.g.pump, 0, 0, 0)) }; },
-    // long and heavy: open barrels that spin while firing, a big round ammo drum below, carried by a top handle
-    torrent: () => { const barrel = { m: loft('x', 6, [[3, 0.85, 0.85, 1.9], [20, 0.8, 0.8, 1.9]], (r) => (r === 2 ? gO : gM)), b: 0.1 }; return { fore: [4.6, 0, 5.1], muz: 20, kick: 0.45, parts: [X3([[-6.2, 1.5], [-5, 2.7], [1.8, 3], [3, 2.3]], (r) => (r < 1 ? gK : gB), 0, 10, 0.8), X3([[2.6, 2.7], [3.6, 2.7]], gL, 0.3, 10, 0.8), X3([[9.6, 3], [10.8, 3]], gB, 1.6, 10, 0.8), X3([[16.8, 2.9], [18, 2.9]], gB, 1.6, 10, 0.8),
-      { m: turned([4.4, -2.5, -4], [0, 1, 0], [[0, 3.7], [5, 3.7]], (r) => (r === 0 ? gK : gB), 12), b: -0.3 }, ...[1, -1].map((q) => ({ m: turned([4.4, q * 2.4, -4], [0, q, 0], [[0, 1.7], [0.6, 1.4]], gL, 8), b: 0.4 })), T3(1.8, 0, 4.2, 0.5, 0.5, 1.3, gK, 0.3), T3(7.4, 0, 4.2, 0.5, 0.5, 1.3, gK, 0.3), T3(4.6, 0, 5.6, 3.5, 0.65, 0.6, gT, 0.4), T3(-0.2, 0, -2.2, 0.8, 0.7, 1.4, gK, -0.3)],
-      move: (A) => { for (let i = 0; i < 5; i++) A.put(barrel, A.sub(0, 0, 0.8, A.g.ang + i * TAU / 5)); } }; },
-    // tall limbs that bend back with the draw, a glowing string, and a bolt of light on the rail while drawn
-    longbow: () => { const inner = X3([[-0.4, 1.5], [8, 1.1]], gM, 0.5, 6, 0), outer = X3([[-0.3, 1.15], [7.4, 0.45]], (r) => (r === 2 ? gL : gT), 0.4, 6, 0); return { fore: [7, 0, -0.7], muz: 13.6, kick: 0.5, parts: [T3(3.4, 0, 0.4, 7.4, 0.85, 1, gB, 0), T3(-5.2, 0, -0.2, 1.8, 0.75, 1.5, gK, -0.1), { m: ball(1.8, gK), b: 0.6, at: [10.4, 0, 0.4] }, X3([[10.4, 0.8], [13.6, 0.7]], gB, 0.1), T3(3.6, 0, 1.5, 5, 0.35, 0.35, gL, 0.4), T3(-0.3, 0, -1.8, 0.75, 0.7, 1.4, gK, -0.3)],
-      move: (A) => { const d = A.g.draw, tips = []; for (const q of [1, -1]) { const m = canted(11.6 - d * 2.8, q * (7.9 - d * 0.4)), e = canted(8.6 - d * 6.6, q * (14.6 - d * 2.4)); m[2] += 0.4; e[2] += 0.4; A.put(inner, A.bone([10.4, 0, 0.4], m)); A.put(outer, A.bone(m, e)); tips.push(e); } const n = [5.4 - d * 6.4, 0, 1.9];
-        A.fn((c, P, g) => { c.beginPath(); P(tips[0], 0); P(n, 1); P(tips[1], 1); c.strokeStyle = INK; c.lineWidth = 1.5; c.stroke(); c.strokeStyle = g.hot; c.lineWidth = 0.7; c.stroke(); if (d > 0.04) { c.beginPath(); P(n, 0); P([14 + d * 2, 0, 1.9], 1); c.strokeStyle = `rgba(${g.rgb},0.6)`; c.lineWidth = 1 + 2.4 * d; c.stroke(); c.strokeStyle = g.hot; c.lineWidth = 0.6 + d; c.stroke(); } }, [6, 0, 2], 1.6); } }; },
-    // two snakes, one in each hand (`pair`)
-    twinfang: () => ({ pair: true, fore: [0.6, -6.6, -1.4], grip: [0.6, 2.6, -1.4], muz: 13, kick: 0.6, parts: [X3([[-3, 0.8, 1.3], [-0.6, 1.4, 0.4], [4, 1.3, 0], [7.6, 1, 0.5]], (r, a) => (abs(a) > 2.2 ? gT : gB), 0), X3([[6.8, 1.1, 0.7], [8.8, 2, 0.9], [11, 1.7, 0.5], [13, 0.8, 0]], (r, a) => (r === 4 ? gO : abs(a) > 2.2 ? gT : gB), 0.3), { m: rod([-2.6, 0, 1.9], [-5.6, 0, 5], 0.8, 0.25, gB), b: 0 },
-      ...[1, -1].flatMap((q) => [{ m: rod([11, q * 0.9, 0], [12.2, q * 0.9, -3], 0.5, 0.1, gM, 5), b: 0.3 }, T3(9.8, q * 1.5, 1.9, 0.8, 0.4, 0.45, gL, 0.8)]), T3(2.4, 0, 2.1, 2.8, 0.4, 0.4, gL, 0.5), T3(-0.4, 0, -1.8, 0.9, 0.8, 1.7, gK, -0.2, 1, 1, 0.7)] }),
-    stormcoil: () => { const arm = X3([[0, 0.75], [3.4, 0.7]], gM, 0.2, 6, 0), tine = X3([[-0.2, 0.7], [3.4, 0.25]], gM, 0.2, 6, 0); return { fore: [6.4, 0, -1], muz: 17.6, kick: 0.5, parts: [T3(1, 0, 0.5, 4, 1.4, 1.7, gB, 0), T3(-4.6, 0, 0.1, 1.8, 0.9, 1.3, gK, -0.1), X3([[3.8, 2.1], [4.8, 2.1]], gM, 0.2), X3([[4.6, 1], [13.6, 1]], gK, 0), T3(0.6, 0, 2.5, 2.4, 0.5, 0.4, gM, 0.4), T3(-0.3, 0, -1.8, 0.8, 0.7, 1.4, gK, -0.3),
-      ...[[5.6, 3.3], [8.5, 3], [11.4, 2.7]].map(([x, r]) => X3([[x, r * 0.86], [x + 0.2, r], [x + 1.4, r], [x + 1.6, r * 0.86]], (q) => (q === 1 ? gL : gM), 0.2, 10))],
-      move: (A) => { for (const q of [1, -1]) { const a = canted(12.8, q * 0.6), m = canted(14.4, q * 2.9), e = canted(17.8, q * 1.5); a[2] += 0.6; m[2] += 0.6; e[2] += 0.6; A.put(arm, A.bone(a, m)); A.put(tine, A.bone(m, e)); }
-        const k = max(A.g.fire, 0.35 * (sin(A.t * 9) > 0.55 ? 1 : 0)); if (k > 0.05) A.fn((c, P, g) => { c.beginPath(); for (let i = 0; i <= 5; i++) { const u = i / 5 * 2 - 1, q = canted(16.6 + (i % 5 ? sin(floor(A.t * 30) * 2.7 + i * 2.1) * 1.3 : 0), u * 1.9); q[2] += 0.6; P(q, i); } c.globalAlpha = k; c.strokeStyle = `rgba(${g.rgb},0.7)`; c.lineWidth = 2; c.stroke(); c.strokeStyle = '#ffffff'; c.lineWidth = 0.7; c.stroke(); c.globalAlpha = 1; }, [16.6, 0, 0.6], 1.4); } }; },
-    pulsar: () => { const lens = (m) => X3([[-1.25, 0.8], [-0.8, 1.3], [0.8, 1.3], [1.25, 0.8]], m, 0.7, 8, 0), on = lens(gL), off = lens(gO); return { fore: [8.6, 0, -0.7], muz: 21.4, kick: 0.7, parts: [T3(2.2, 0, 0.7, 5.4, 1.1, 1.5, gB, 0), T3(2.4, 0, -0.5, 3.6, 1.2, 0.45, gK, 0.2, 1, 1), T3(-5, 0, 0.5, 2.4, 0.6, 0.7, gK, -0.1), T3(-7.6, 0, -0.2, 0.7, 0.8, 1.9, gB, -0.1), X3([[7.4, 1.4], [13, 1.25]], gK, 0.1), X3([[13, 0.75], [20, 0.7]], gM, 0), X3([[18.6, 1.3], [21.4, 1.2]], (r) => (r === 2 ? gO : gB), 0.2), T3(3.6, 0, 2.3, 4.8, 0.7, 0.35, gK, 0.3), T3(-0.3, 0, -1.8, 0.8, 0.7, 1.4, gK, -0.3)],
-      move: (A) => { for (let i = 0; i < 3; i++) A.put(A.g.lamps >> i & 1 ? on : off, A.sub(0.4 + i * 3.3, 0, 3.6, 0)); } }; },
-    // a drum far too big for its frame: six fluted chambers that click round with every shell
-    hailstorm: () => { const core = X3([[0.9, 3], [1.2, 3.7], [6.4, 3.7], [6.8, 3]], gT, 0.3, 12, 0), cell = X3([[0.7, 1.6, 3.5], [1.2, 1.95, 3.5], [6.6, 1.95, 3.5], [7.1, 1.6, 3.5]], (r) => (r === 4 ? gL : r === -1 ? gL : gM), 0.35, 8, 0); return { fore: [10, 0, 0.4], muz: 15.6, kick: 1.1, parts: [T3(-1.2, 0, 0.7, 2, 1.5, 2.6, gB, 0), T3(-3.4, 0, 3, 0.6, 0.5, 1.3, gK, 0, 0.8, 0.8, -0.8), T3(3.4, 0, 7.1, 4.6, 0.8, 0.6, gB, 2.2), T3(-0.9, 0, 4.9, 0.7, 0.9, 2.2, gB, 0), T3(8, 0, 5.2, 0.7, 0.9, 2.1, gB, 0.4), X3([[7.2, 2.3], [14, 2]], gB, 0.1, 8, 1.8), X3([[13.4, 2.6], [14.8, 2.6], [15.6, 2.1]], (r) => (r === 3 ? gO : r === 1 ? gL : gM), 0.2, 8, 1.8), T3(-1.4, 0, -2.6, 1.1, 0.9, 2.1, gK, -0.2, 1, 1, 1)],
-      move: (A) => { A.put(core, A.sub(0, 0, 1.3, A.g.ang)); for (let i = 0; i < 6; i++) A.put(cell, A.sub(0, 0, 1.3, A.g.ang + PI / 6 + i * PI / 3)); } }; },
-    // a lance: two long prongs around a floating crystal, which spread and light up while the beam is on
-    lumen: () => { const base = X3([[-0.4, 1.1], [6.2, 1.15]], gB, 0.3, 6, 0), blade = X3([[-0.3, 1.15], [8.4, 0.7], [9.8, 0.15]], (r) => (r === 1 ? gM : gB), 0.3, 6, 0), gem = X3([[-2.4, 0.2], [0, 1.9], [2.8, 0.2]], gL, 0.9, 6, 0); return { fore: [6, 0, -0.9], muz: 23, kick: 0.25, parts: [X3([[-7, 0.6], [-4, 1.5], [4.6, 1.5], [7, 2.2]], (r) => (r === 0 ? gM : gB), 0), X3([[1.4, 1.75], [2.6, 1.75]], gL, 0.3), X3([[6.6, 2.6], [8, 2.6]], gM, 0.3), ...[1, -1].map((q) => ({ m: plate([[-3, 0, 0.6 + q * 1.2], [-1.4, 0, 0.6 + q * 1.4], [-5.6, 0, 0.6 + q * 4.4], [-7, 0, 0.6 + q * 4]], [0, 0.45, 0], gM), b: 0.1 })), T3(-0.3, 0, -1.8, 0.8, 0.7, 1.4, gK, -0.3)],
-      move: (A) => { const o = A.g.open; for (const q of [1, -1]) { const a = canted(7.4, q * 1.9), m = canted(12.8, q * (3.7 + o * 1.1)), e = canted(22.4, q * (1.7 + o * 1.3)); a[2] += 0.6; m[2] += 0.6; e[2] += 0.6; A.put(base, A.bone(a, m)); A.put(blade, A.bone(m, e)); } A.put(gem, A.sub(12 + sin(A.t * 2.4) * 0.4, 0, 0.6, A.t * (1.2 + o * 9)));
-        A.fn((c, P, g, S) => { const q = S([12, 0, 0.6]), r = 5 + o * 4, h = c.createRadialGradient(q[0], q[1], 0.5, q[0], q[1], r); h.addColorStop(0, 'rgba(255,226,140,0.85)'); h.addColorStop(0.4, 'rgba(255,214,110,0.35)'); h.addColorStop(1, 'rgba(255,214,110,0)'); c.fillStyle = h; c.beginPath(); c.arc(q[0], q[1], r, 0, TAU); c.fill(); }, [12, 0, 0.6], 0.2);
-        A.fn((c, P, g) => { const k = 0.35 + 0.65 * o; c.beginPath(); P([14, 0, 0.6], 0); P([22.5, 0, 0.6], 1); c.globalAlpha = k; c.strokeStyle = 'rgba(255,240,190,0.45)'; c.lineWidth = 2.4 + o * 2; c.stroke(); c.strokeStyle = '#ffffff'; c.lineWidth = 0.7 + o; c.stroke(); c.globalAlpha = 1; }, [16, 0, 0.6], 0); } }; },
+    // the clean one: a smooth blaster forearm with a teal sleeve and a wide round mouth
+    carbine: () => ({ muz: 15.6, bore: 5.4, kick: 0.8, parts: [C3([[1.2, 2.5], [2.8, 3.05], [7.6, 2.8], [8.8, 2.3]], (r, a) => (abs(a) > 2.2 ? gK : gB), 0), C3([[7.8, 2.7], [8.6, 3.15], [11.8, 2.95], [12.6, 2.5]], gT, 0.2), C3([[12.2, 2.4], [13.4, 3.5], [15.4, 3.6]], (r) => (r === 2 ? gL : gK), 0.3), C3([[15.2, 2.7], [15.7, 2.6]], gO, 0.6),
+      T3(5, 0, 2.9, 2.5, 0.8, 0.55, gL, 0.6), T3(3.4, 0, -2.9, 1.9, 1, 0.7, gT, -0.2)] }),
+    // short, wide and chunky: a flared bell wider than the robot's chest, and a wooden pump that racks after every shot
+    breacher: () => { const pump = X3([[3.4, 1.9], [4.2, 2.6], [5.4, 2.4], [6.6, 2.6], [7.8, 2.4], [8.6, 1.9]], gK, 0.7, 8, -2.7); return { muz: 14.2, bore: 9, kick: 1.4, out: 0.6, brace: [5.6, 0, -4.2], follow: (g) => -2.4 * g.pump, parts: [C3([[1.2, 2.8], [2.6, 3.7], [6.8, 3.8], [7.4, 3.3], [9.6, 3.4]], (r) => (r === 4 ? gM : gB), 0), C3([[9.2, 3.5], [12.6, 5.7], [13.8, 5.8]], (r) => (r === 1 ? gM : r === 2 ? gL : gB), 0.2, 12), C3([[13.7, 4.7], [14.2, 4.6]], gO, 0.6, 12), C3([[3.2, 3.95], [4, 3.95]], gM, 0.2), T3(5.9, 0, 3.8, 1.7, 1, 0.6, gL, 0.6)],
+      move: (A) => A.put(pump, A.sub(-2.4 * A.g.pump, 0, 0, 0)) }; },
+    // both forearms are snakes (`pair`): the lower jaw drops open for every shot
+    twinfang: () => { const jaw = { m: loft('x', 8, [[-0.4, 0.9, 1.6, -0.1], [2.4, 1.1, 2.3, -0.3], [5.4, 0.8, 1.8, -0.1], [6.8, 0.5, 0.9, 0.1]], gT), b: 0.2 }, maw = X3([[-0.6, 0.9], [2, 1.6], [4.4, 0.8]], gL, 0.1, 6, 0.1); return { pair: true, muz: 15, bore: 4, kick: 0.6, out: 1.4, parts: [C3([[1.2, 2.2], [3, 2.55], [7.2, 2]], (r, a) => (abs(a) > 2.2 ? gT : gB), 0), { m: loft('x', 10, [[6, 1.7, 1.9, 0.7], [8.6, 2.1, 3.1, 1], [11.6, 1.9, 2.8, 0.9], [14.4, 1.2, 1.7, 0.5], [15.4, 0.6, 0.9, 0.2]], gB), b: 0.6 },
+      ...[1, -1].flatMap((q) => [{ m: rod([13.2, q * 1.3, 0.2], [13.8, q * 1.3, -2.9], 0.6, 0.12, gM, 5), b: 0.9 }, T3(9.8, q * 2.6, 2.1, 1.1, 0.6, 0.6, gL, 0.9)]), T3(4.4, 0, 2.5, 2.2, 0.6, 0.5, gL, 0.5)],
+      move: (A) => { const o = A.g.jaw[A.left], f = A.hinge(7.6, 0, -0.9, -0.12 - o * 0.85); A.put(jaw, f); A.put(maw, A.sub(8.6, 0, 0, 0)); } }; },
+    // five open barrels spin round the forearm behind a face plate shaped like a big nut; the ammo drum hangs at the elbow
+    torrent: () => { const barrel = { m: loft('x', 6, [[4.4, 1.05, 1.05, 2.3], [17.4, 1, 1, 2.3]], (r) => (r === 2 ? gO : gM)), b: 0.1 }, nut = X3([[14.2, 3.5], [14.7, 3.9], [16, 3.9], [16.5, 3.5]], gB, 1.2, 6, 0); return { muz: 17.4, bore: 6, kick: 0.4, out: 1.6, brace: [6.4, 0, -4.2], parts: [C3([[1.2, 2.8], [2.4, 3.5], [5, 3.5], [5.8, 2.9]], gB, 0), C3([[3.2, 3.65], [4, 3.65]], gL, 0.3), C3([[9.6, 3.5], [10.8, 3.5]], gB, 1.6),
+      { m: turned([4.2, -2.4, -3.6], [0, 1, 0], [[0, 3.3], [4.8, 3.3]], (r) => (r === 0 ? gK : gB), 12), b: -0.3 }, ...[1, -1].map((q) => ({ m: turned([4.2, q * 2.3, -3.6], [0, q, 0], [[0, 1.6], [0.6, 1.3]], gL, 8), b: 0.4 })), T3(3.7, 0, 3.7, 1.7, 0.8, 0.5, gT, 0.5)],
+      move: (A) => { for (let i = 0; i < 5; i++) A.put(barrel, A.sub(0, 0, 0, A.g.ang + i * TAU / 5)); A.put(nut, A.sub(0, 0, 0, A.g.ang)); } }; },
+    // the bow is folded along the forearm and springs open to fire; the arrow lies along the arm and the free hand draws it back
+    longbow: () => { const inner = X3([[-0.6, 1.75], [7.9, 1.25]], gM, 0.5, 6, 0), outer = X3([[-0.3, 1.35], [7.2, 0.5]], (r) => (r === 2 ? gL : gT), 0.4, 6, 0), H = 9.4, bend = (g) => { const u = g.up, d = g.draw, a = lerp(2.86, 1.33 + d * 0.3, u), b = lerp(0.12, 2.3 + d * 0.4, u), m = [H + 7.7 * cos(a), 1.6 + 7.7 * sin(a)]; return [m, [m[0] + 7 * cos(b), m[1] + 7 * sin(b)]]; }, nock = (g) => bend(g)[1][0] - 7.4 * max(0, g.draw); return { muz: 15.4, bore: 3, kick: 0.6, out: 2.6, brace: [0, 0, 3.6], follow: nock, parts: [C3([[1.2, 2.3], [2.8, 2.75], [8.2, 2.1]], (r, a) => (abs(a) > 2.2 ? gK : gB), 0), C3([[7.8, 2.6], [11, 2.5]], gK, 0.4), C3([[10.8, 1.7], [14.8, 1.9], [15.4, 1.6]], gB, 0.1), T3(7.6, 0, 2.9, 5.6, 0.55, 0.4, gL, 0.5)],
+      move: (A) => { const g = A.g, [m, e] = bend(g), tips = []; for (const q of [1, -1]) { const h = canted(H, q * 1.6), a = canted(m[0], q * m[1]), b = canted(e[0], q * e[1]); A.put(inner, A.bone(h, a)); A.put(outer, A.bone(a, b)); tips.push(b); } const k = clamp(g.up * 2 - 1, 0, 1), d = max(0, g.draw), n = [nock(g), 0, 3.6];
+        if (k > 0.03) A.fn((c, P, pl) => { c.globalAlpha = k; c.beginPath(); P(tips[0], 0); P(n, 1); P(tips[1], 1); c.strokeStyle = INK; c.lineWidth = 1.5; c.stroke(); c.strokeStyle = pl.hot; c.lineWidth = 0.7; c.stroke(); if (d > 0.04) { c.beginPath(); P(n, 0); P([17 + d, 0, 3.6], 1); c.strokeStyle = `rgba(${pl.rgb},0.65)`; c.lineWidth = 1.6 + 2.8 * d; c.stroke(); c.strokeStyle = pl.hot; c.lineWidth = 0.8 + d; c.stroke(); } c.globalAlpha = 1; }, [8, 0, 3.6], 1.8); } }; },
+    // three copper rings round the arm and a forked copper tip; small arcs jump across it
+    stormcoil: () => { const arm = X3([[0, 0.95], [3.4, 0.85]], gM, 0.2, 6, 0), tine = X3([[-0.2, 0.85], [3.6, 0.3]], gM, 0.2, 6, 0); return { muz: 18, bore: 5, kick: 0.6, parts: [C3([[1.2, 2.5], [2.6, 3.3], [4.6, 3.3], [5.4, 2.4]], gB, 0), C3([[5, 1.5], [13.8, 1.4]], gK, 0), T3(3.6, 0, 3.4, 1.5, 0.7, 0.5, gM, 0.5),
+      ...[[6.2, 4], [9, 3.7], [11.8, 3.3]].map(([x, r]) => C3([[x, r * 0.86], [x + 0.2, r], [x + 1.6, r], [x + 1.8, r * 0.86]], (q) => (q === 1 ? gL : gM), 0.2))],
+      move: (A) => { for (const q of [1, -1]) { const m = canted(14.8, q * 3.4); A.put(arm, A.bone(canted(13, q * 0.7), m)); A.put(tine, A.bone(m, canted(18.2, q * 1.8))); }
+        const k = max(A.g.fire, 0.35 * (sin(A.t * 9) > 0.55 ? 1 : 0)); if (k > 0.05) A.fn((c, P, g) => { c.beginPath(); for (let i = 0; i <= 5; i++) { const u = i / 5 * 2 - 1; P(canted(17 + (i % 5 ? sin(floor(A.t * 30) * 2.7 + i * 2.1) * 1.4 : 0), u * 2.2), i); } c.globalAlpha = k; c.strokeStyle = `rgba(${g.rgb},0.7)`; c.lineWidth = 2.4; c.stroke(); c.strokeStyle = '#ffffff'; c.lineWidth = 0.8; c.stroke(); c.globalAlpha = 1; }, [17, 0, 0], 1.4); } }; },
+    // yellow with black bands, and three round lamps along the top that light one by one with the burst
+    pulsar: () => { const lens = (m) => C3([[-1.5, 0.95], [-0.9, 1.5], [0.9, 1.5], [1.5, 0.95]], m, 0.7, 8), on = lens(gL), off = lens(gO); return { muz: 17.6, bore: 4.2, kick: 0.8, brace: [8.4, 0, -2.8], parts: [C3([[1.2, 2.5], [2.6, 3], [12.6, 2.7], [13.4, 2.2]], gB, 0), ...[5.1, 8.6].map((x) => C3([[x, 3.05], [x + 1, 3.05]], gK, 0.1)), C3([[13, 2.4], [14, 3], [17.4, 2.9]], (r) => (r === 2 ? gB : gK), 0.2), C3([[17.2, 2.1], [17.7, 2]], gO, 0.6)],
+      move: (A) => { for (let i = 0; i < 3; i++) A.put(A.g.lamps >> i & 1 ? on : off, A.sub(3.6 + i * 3.5, 0, 3.1, 0)); } }; },
+    // a big brass drum round the wrist: six fluted chambers that click round with every shell
+    hailstorm: () => { const core = C3([[4.4, 3.4], [4.8, 4.1], [9.4, 4.1], [9.8, 3.4]], gT, 0.3, 12), cell = X3([[4.1, 1.7, 3.6], [4.6, 2.1, 3.6], [9.5, 2.1, 3.6], [10, 1.7, 3.6]], (r) => (r === 4 || r === -1 ? gL : gM), 0.35, 8, 0); return { muz: 16, bore: 5, kick: 1.2, out: 1.4, brace: [12, 0, -2.6], parts: [C3([[1.2, 2.7], [2.4, 3.6], [4.2, 3.6]], gB, 0), C3([[9.6, 2.9], [13.4, 2.6]], gB, 0.1), C3([[13, 2.9], [13.6, 3.5], [15.8, 3.5]], (r) => (r === 0 ? gL : gM), 0.2), C3([[15.6, 2.6], [16, 2.5]], gO, 0.6), T3(3.2, 0, 4.1, 1.4, 1, 0.8, gB, 0.5)],
+      move: (A) => { A.put(core, A.sub(0, 0, 0, A.g.ang)); for (let i = 0; i < 6; i++) A.put(cell, A.sub(0, 0, 0, A.g.ang + PI / 6 + i * PI / 3)); } }; },
+    // no hand at all: two broad white and gold prongs round a floating crystal, which spread and light up while the beam is on
+    lumen: () => { const base = X3([[-0.6, 1.4], [6.6, 1.9]], gB, 0.3, 6, 0), blade = X3([[-0.3, 1.9], [5.6, 1.3]], gB, 0.3, 6, 0), tip = X3([[-0.2, 1.4], [3.6, 0.2]], gM, 0.35, 6, 0), gem = X3([[-3.2, 0.3], [0, 2.5], [3.6, 0.2]], gT, 0.9, 6, 0); return { muz: 20.5, bore: 5, kick: 0.25, brace: [5, 0, -2.6], parts: [C3([[1.2, 2.5], [3, 3.1], [6, 2.9], [7, 2]], gB, 0), C3([[3.2, 3.35], [4.5, 3.25]], gM, 0.3), C3([[6.4, 2.6], [7.4, 2.2]], gM, 0.3)],
+      move: (A) => { const o = A.g.open; for (const q of [1, -1]) { const m = canted(11.4, q * (5.3 + o)), e = canted(17.2, q * (4 + o * 1.4)); A.put(base, A.bone(canted(6, q * 2.2), m)); A.put(blade, A.bone(m, e)); A.put(tip, A.bone(e, canted(20.4, q * (2.2 + o * 1.6)))); } A.put(gem, A.sub(12.6 + sin(A.t * 2.4) * 0.4, 0, 0, A.t * (1.2 + o * 9)));
+        A.fn((c, P, g, S) => { const q = S([12.6, 0, 0]), r = 5.5 + o * 4, h = c.createRadialGradient(q[0], q[1], 0.5, q[0], q[1], r); h.addColorStop(0, `rgba(255,240,190,${0.35 + 0.55 * o})`); h.addColorStop(0.4, 'rgba(255,214,110,0.35)'); h.addColorStop(1, 'rgba(255,214,110,0)'); c.fillStyle = h; c.beginPath(); c.arc(q[0], q[1], r, 0, TAU); c.fill(); }, [12.6, 0, 0], 1.2);
+        if (o > 0.03) A.fn((c, P, g) => { c.beginPath(); P([14, 0, 0], 0); P([21, 0, 0], 1); c.globalAlpha = o; c.strokeStyle = 'rgba(255,240,190,0.45)'; c.lineWidth = 3 + o * 2; c.stroke(); c.strokeStyle = '#ffffff'; c.lineWidth = 1 + o; c.stroke(); c.globalAlpha = 1; }, [16, 0, 0], 0); } }; },
   };
   const gunId = (id) => (typeof id === 'string' && Object.prototype.hasOwnProperty.call(GUNS, id) ? id : 'carbine');
   function gunDef(id) { let d = cache['g' + id]; if (!d) { d = cache['g' + id] = GUNS[id](); for (const q of d.parts) if (q.at) { const V = q.m.V; for (let i = 0; i < V.length; i++) V[i] += q.at[i % 3]; for (let i = 0; i < 3; i++) q.m.c[i] += q.at[i]; } } return d; }
   // What the moving parts are doing. Only reads the player; missing fields mean an idle gun.
-  const newGun = (id) => ({ id, sf: 9, shots: 0, spin: 0, ang: 0, pump: 0, draw: 0, drawV: 0, fire: 0, open: 0, cd: 0, cd0: 0, lamps: 1 });
+  const newGun = (id) => ({ id, sf: 9, shots: 0, spin: 0, ang: 0, pump: 0, draw: 0, drawV: 0, fire: 0, open: 0, cd: 0, cd0: 0, lamps: 1, up: 1, jaw: [0, 0] });
   function gunMotion(g, p, dt, t) {
-    const w = p.wst || {}, sf = num(p.sinceFire, 9), cd = num(p.fireCd), live = !p.downed; if (sf < g.sf) g.shots++; g.sf = sf;
+    const w = p.wst || {}, sf = num(p.sinceFire, 9), cd = num(p.fireCd), live = !p.downed; if (sf < g.sf) { g.shots++; g.jaw[w.side ? 1 : 0] = 1; } g.sf = sf; for (let i = 0; i < 2; i++) g.jaw[i] *= exp(-dt * 11);
     const firing = live && sf < 0.2; g.fire += ((firing ? 1 : 0) - g.fire) * damp(firing ? 40 : 9, dt);
     if (g.id === 'torrent') { g.spin += ((firing ? 0.45 + 0.55 * num(w.spin, 0.5) : 0) - g.spin) * damp(firing ? 7 : 1.8, dt); g.ang = (g.ang + g.spin * 24 * dt) % TAU; }
     else if (g.id === 'hailstorm') g.ang += (g.shots * PI / 3 - g.ang) * damp(17, dt);
@@ -549,10 +557,14 @@
   const A_ = { put: (q, f) => put(q.m, f, A_.bias + (q.b || 0), A_.pal.c), g: null, gf: null, t: 0, pal: null, bias: 0.4,
     sub: (x, y, z, r) => { const f = A_.gf, c = cos(r), s = sin(r), Y = dirOf(f, 0, c, s), Z = dirOf(f, 0, -s, c); return setBasis(frame(), dirOf(f, 1, 0, 0), Y, Z, at(f, x, y, z)); },
     bone: (a, b) => limbFrame(at(A_.gf, a[0], a[1], a[2]), at(A_.gf, b[0], b[1], b[2]), dirOf(A_.gf, 1, 0, 0.2)),
+    hinge: (x, y, z, r) => { const f = A_.gf, c = cos(r), s = sin(r); return setBasis(frame(), dirOf(f, c, 0, s), dirOf(f, 0, 1, 0), dirOf(f, -s, 0, c), at(f, x, y, z)); },      // swings up and down
     fn: (draw, q, b) => { const f = A_.gf, pal = A_.pal; putFn((ctx, ox, oy) => draw(ctx, (v, go) => { const w = at(f, v[0], v[1], v[2]); ctx[go ? 'lineTo' : 'moveTo'](ox + w[0], oy + w[1] * KY - w[2]); }, pal, (v) => { const w = at(f, v[0], v[1], v[2]); return [ox + w[0], oy + w[1] * KY - w[2]]; }), depth(at(f, q[0], q[1], q[2])) + b); } };
+  // The chunky ring the arm gun plugs into, with hex bolts round it.
+  const SOCKET = loft('x', 12, [[-3, 2.2], [-2.2, 3.5], [0.7, 3.8], [1.5, 3.8], [2.1, 3.2]].map(([x, r]) => [x, r, r]), (q) => (q === 2 ? METAL : q === 1 ? SHELL : SHELL2)), BOLTS = [0, 1, 2, 3].map((i) => { const a = PI / 4 + i * PI / 2, c = cos(a), d = sin(a); return { n: [c, d], m: rod([-0.7, c * 3.1, d * 3.1], [-0.7, c * 4.7, d * 4.7], 1.15, 1, METAL, 6), g: rod([-0.7, c * 3.1, d * 3.1], [-0.7, c * 4.7, d * 4.7], 1.15, 1, GOLD, 6) }; });
+  function putSocket(f, gold, gp) { put(SOCKET, f, 0.9, gp); for (const q of BOLTS) { const n = dirOf(f, 0, q.n[0], q.n[1]); if (root.a || n[1] + KY * n[2] > 0.05) put(gold ? q.g : q.m, f, 1.3, gp); } }
   // Adds one gun to the draw list, with a dark edge right behind it so it never melts into a robot of the same colour.
-  function putGun(def, gf, pal, g, t) {
-    const i0 = ni; A_.gf = gf; A_.pal = pal; A_.g = g; A_.t = t; for (const q of def.parts) put(q.m, gf, 0.4 + (q.b || 0), pal.c); if (def.move) def.move(A_); const i1 = ni, h = push(); h.me = null; h.d = 0; h.halo = [i0, i1];
+  function putGun(def, gf, pal, g, t, left) {
+    const i0 = ni; A_.left = left ? 0 : 1; A_.gf = gf; A_.pal = pal; A_.g = g; A_.t = t; for (const q of def.parts) put(q.m, gf, 0.4 + (q.b || 0), pal.c); if (def.move) def.move(A_); const i1 = ni, h = push(); h.me = null; h.d = 0; h.halo = [i0, i1];
     h.fn = (ctx) => { nr = 0; RE.length = 0; for (let i = i0; i < i1; i++) if (!items[i].fn && !items[i].in) grow(items[i], 0.45); ctx.fillStyle = INK; fillGrown(ctx, 1.15 * lineK); };
   }
   // ---- hinged back plates that fold open on a dash: [hinge, tip when folded, tip when open, outward normal], plus the mesh (x = hinge to tip)
@@ -600,7 +612,7 @@
 
   const newFoot = () => ({ x: 0, y: 0, yaw: 0, s: 1, fx: 0, fy: 0, fyaw: 0, z: 0 });
   const newState = (p, t) => ({ t, x: num(p.x), y: num(p.y), phase: 0, mv: 0, sx: 0, sy: 0, back: false, pyaw: null, breathe: (num(p.id) * 1.7) % TAU,
-    feet: [newFoot(), newFoot()], init: false, eye: 1, blinkT: 1.5 + num(p.id) * 0.9, dash: 0, down: 0, sp: new Float64Array(NS), sv: new Float64Array(NS), heat: 0, calm: 0, dashA: 9, brake: 0, swing: null, fin: 0, finV: 0, jet: 0, soles: [null, null], palm: null, swx: 0, swy: 0, sw2x: 0, sw2y: 0, legs: [], svx: 0, svy: 0 });
+    feet: [newFoot(), newFoot()], init: false, eye: 1, blinkT: 1.5 + num(p.id) * 0.9, dash: 0, down: 0, sp: new Float64Array(NS), sv: new Float64Array(NS), heat: 0, calm: 0, up: 0, tips: [null, null], dashA: 9, brake: 0, swing: null, fin: 0, finV: 0, jet: 0, soles: [null, null], palm: null, swx: 0, swy: 0, sw2x: 0, sw2y: 0, legs: [], svx: 0, svy: 0 });
 
   // Servo springs: position + speed pairs, slightly underdamped so parts overshoot a touch and settle.
   let J = 0; const S_PYAW = J++, S_CYAW = J++, S_HYAW = J++, S_LX = J++, S_LY = J++, S_HX = J++, S_HY = J++, S_Z = J++, S_JZ = J++, S_JY = J++, S_JX = J++, S_JT = J++, NS = J;
@@ -628,8 +640,11 @@
     // hips follow the travel direction, up to a twist limit; past ~100 degrees the legs run backwards instead
     const rel = wrap(st.move - yA); if (st.back ? abs(rel) < 1.6 : abs(rel) > 1.95) st.back = !st.back;
     const twist = clamp(st.back ? wrap(rel + PI) : rel, -0.95, 0.95), wantP = yA + lerp(0.3, twist, st.mv);
-    if (st.pyaw === null) { st.sp[S_PYAW] = wantP; st.sp[S_CYAW] = yA + 0.36; st.sp[S_HYAW] = yA + 0.04; }
-    st.pyaw = turnTo(st, S_PYAW, wantP, 330, 24, dt); st.cyaw = turnTo(st, S_CYAW, yA + 0.36 + twist * 0.12 * st.mv, 780, 36, dt); st.hyaw = turnTo(st, S_HYAW, yA + 0.04, 1000, 40, dt);
+    // the gun arm comes up to fire and sinks again a little later; the chest turns the gun shoulder forward with it
+    const gid = gunId(p.weapon && p.weapon.id), def = gunDef(gid), wst = p.wst || {}, sf = num(p.sinceFire, 9), draw = gid === 'longbow' && num(wst.charge) > 0, armed = !p.noGun, wantU = armed && !p.downed && (sf < 0.9 || draw) ? 1 : 0;
+    st.up += (wantU - st.up) * damp(wantU ? 42 : 7, dt); const U = armed ? st.up : 0, cy0 = lerp(armed ? 0.2 : 0.1, def.pair ? 0 : (def.brace ? -0.08 : -0.3) - 1.3 * max(0, -cos(yA)) * max(0, -sin(yA)) * smooth((-cos(yA) - 0.48) / 0.2), U);
+    if (st.pyaw === null) { st.sp[S_PYAW] = wantP; st.sp[S_CYAW] = yA + cy0; st.sp[S_HYAW] = yA + 0.04; }
+    st.pyaw = turnTo(st, S_PYAW, wantP, 330, 24, dt); st.cyaw = turnTo(st, S_CYAW, yA + cy0 + twist * 0.12 * st.mv, 780, 36, dt); st.hyaw = turnTo(st, S_HYAW, yA + 0.04, 1000, 40, dt);
 
     const F0 = cos(yA), F1 = sin(yA), R0 = -F1, R1 = F0, br = sin(st.breathe), r1 = min(1, scr / 270);
     st.breathe += dt * 2.1;
@@ -665,11 +680,15 @@
     P[PYAW] = st.pyaw + sin(TAU * st.phase) * 0.18 * mv; P[PTX] = lx * 0.6; P[PTY] = ly * 0.6;
     P[CYAW] = st.cyaw - sin(TAU * st.phase) * 0.14 * mv; P[CTX] = lx + F0 * (0.06 + br * 0.012); P[CTY] = ly + F1 * (0.06 + br * 0.012);
     P[HYAW] = st.hyaw; P[HTX] = lx * 0.3 + (hx - lx) * 1.1 + F0 * 0.02; P[HTY] = ly * 0.3 + (hy - ly) * 1.1 + F1 * 0.02;
-    // gun: exactly along the aim; recoil shoves it back and rocks the shoulders
-    const sf = num(p.sinceFire, 9), kick = sf < 0.4 ? exp(-sf * 17) * num(gunDef(gunId(p.weapon && p.weapon.id)).kick, 1) : 0, gfw = 4.8 - kick * 3, gr = 2.1 + 2.6 * smooth((-F1 - 0.35) / 0.5);
-    P[GX] = P[X_] * 0.7 + lx * 7 + F0 * gfw + R0 * gr; P[GY] = P[Y_] * 0.7 + ly * 7 + F1 * gfw + R1 * gr; P[GZ] = 22.4 + br * 0.25 + bob * 0.75 * r1 * mv + min(0.2, dip) * 0.7; P[GYAW] = yA; P[GPIT] = kick * 0.05;
-    P[CTX] -= F0 * kick * 0.1; P[CTY] -= F1 * kick * 0.1; P[HTX] -= F0 * kick * 0.05; P[HTY] -= F1 * kick * 0.05; P[CYAW] += kick * 0.07;
-    P[LH] = P[LH + 1] = P[RH] = P[RH + 1] = 0; P[LH + 2] = P[RH + 2] = 18; P[LH + 3] = P[RH + 3] = 1; P[KNEE] = 0.16;
+    // free hands: hang at the side, pump while running. The gun arm swings less and a beat later: it is heavy.
+    const C0 = cos(st.cyaw), C1 = sin(st.cyaw), bx = P[X_] + lx * 9, by = P[Y_] + ly * 9, run = mv * r1;
+    for (let i = 0; i < 2; i++) { const o = i ? RH : LH, sd = i ? 1 : -1, sw = -sd * cos(TAU * st.phase) * (st.back ? -0.7 : 1) * run, f = lerp(2.4, 4 + sw * 8, run), q = lerp(8.4, 7.2, run) * sd; P[o] = bx + C0 * f - C1 * q; P[o + 1] = by + C1 * f + C0 * q; P[o + 2] = lerp(18.6 + br * 0.3, 22.5 + sw * 2.6 + bob * 0.6, run) + min(0.2, dip); P[o + 3] = 1; }
+    // GX..GZ: which way the gun arm's elbow points from the shoulder. Raised, the barrel lies exactly along the aim; recoil runs through the whole arm.
+    const g = st.gun, pu = g ? g.cd0 - g.cd : 0, ks = gid === 'pulsar' ? (pu > 0 ? (pu < 0.11 ? pu % 0.055 : pu - 0.11) : 9) : draw ? 9 : sf, kick = armed && ks < 0.4 ? exp(-ks * 15) * num(def.kick, 1) : 0, sw = cos(TAU * (st.phase - 0.07)) * (st.back ? -0.6 : 1) * run;
+    const lo = smooth((-F0 - 0.48) / 0.2);                  // aiming up the screen the elbow stands out to the side, up-left it reaches forward: so the body never hides the whole gun
+    const ef = lerp(0.6 - sw * 2.6, 1.6 - kick * 5 + 9 * max(0, -F0) * max(0, -F1) * lo, U), es = lerp(1.9, num(def.out, 2.4) + 5 * max(0, -F1) * (1 - 0.8 * lo), U); P[GX] = F0 * ef + R0 * es; P[GY] = F1 * ef + R1 * es; P[GZ] = -7.7; if (def.pair) { const l2 = smooth((F0 - 0.48) / 0.2), lf = 1.6 - kick * 5 + 9 * max(0, F0) * max(0, -F1) * l2, ls = num(def.out, 2.4) + 5 * max(0, -F1) * (1 - 0.8 * l2); st.mir = [F0 * lf - R0 * ls, F1 * lf - R1 * ls, -7.7]; }
+    P[GYAW] = yA + (1 - U) * (0.12 + clamp(wrap(st.cyaw - yA - cy0), -0.7, 0.7)); P[GPIT] = lerp(lerp(-1.02 + br * 0.02, -0.6 - sw * 0.24 + bob * 0.05, run), kick * 0.13, U);
+    P[CTX] -= F0 * kick * 0.12; P[CTY] -= F1 * kick * 0.12; P[HTX] -= F0 * kick * 0.05; P[HTY] -= F1 * kick * 0.05; P[CYAW] += kick * 0.16; P[KNEE] = 0.16;
   }
 
   // Actions are layered over the locomotion pose; every one eases in and out by its own weight.
@@ -693,14 +712,14 @@
     if (st.dash > 0.01 && !p.vault && fly) {               // flying suit: flat out, legs trailing, one palm pushing back
       const w = st.dash, m = st.dyaw || 0, D0 = cos(m), D1 = sin(m), S0 = -D1, S1 = D0, py = yA + clamp(wrap(m - yA), -1.3, 1.3); P[Z_] -= 2 * w; P[X_] -= D0 * 1 * w; P[Y_] -= D1 * 1 * w; turn(P, PYAW, py, w); tilt(P, D0 * 0.85, D1 * 0.85, w, -0.25);
       P[PTX] += D0 * 0.35 * w; P[PTY] += D1 * 0.35 * w; foot(P, LF, -D0 * 21 - S0 * 2.4, -D1 * 21 - S1 * 2.4, 13, 1.5, m, w); foot(P, RF, -D0 * 18.5 + S0 * 2.4, -D1 * 18.5 + S1 * 2.4, 9.5, 1.4, m, w);
-      P[GX] += D0 * 9 * w; P[GY] += D1 * 9 * w; P[GZ] -= 2 * w; hand(P, LH, -D0 * 7 - S0 * 9, -D1 * 7 - S1 * 9, 15, w);
+      P[GX] += D0 * 5 * w; P[GY] += D1 * 5 * w; P[GPIT] *= 1 - w; hand(P, LH, -D0 * 7 - S0 * 9, -D1 * 7 - S1 * 9, 15, w);
     } else if (st.dash > 0.01 && !p.vault) {
       const w = st.dash, go = smooth((st.dashA - 0.02) / 0.09), m = st.dyaw || 0, D0 = cos(m), D1 = sin(m), rel = wrap(m - yA), py = yA + clamp(rel, -1.3, 1.3), ln = lerp(0.3, 0.72, go); P[Z_] -= lerp(8, 4.4, go) * w; P[X_] += D0 * lerp(-3, 2.5, go) * w; P[Y_] += D1 * lerp(-3, 2.5, go) * w; turn(P, PYAW, py, w); tilt(P, D0 * ln, D1 * ln, w, 0.25);
-      foot(P, LF, D0 * lerp(3, 12, go), D1 * lerp(3, 12, go), lerp(1.5, 5.5, go), lerp(0.1, -0.35, go), py, w); foot(P, RF, -D0 * lerp(9, 18, go), -D1 * lerp(9, 18, go), lerp(0.4, 5, go), lerp(0.5, 1.25, go), py, w); P[GX] += D0 * lerp(1, 8, go) * w; P[GY] += D1 * lerp(1, 8, go) * w; P[GZ] -= lerp(6.5, 5, go) * w;
+      foot(P, LF, D0 * lerp(3, 12, go), D1 * lerp(3, 12, go), lerp(1.5, 5.5, go), lerp(0.1, -0.35, go), py, w); foot(P, RF, -D0 * lerp(9, 18, go), -D1 * lerp(9, 18, go), lerp(0.4, 5, go), lerp(0.5, 1.25, go), py, w); P[GX] += D0 * lerp(-4, 3, go) * w; P[GY] += D1 * lerp(-4, 3, go) * w; toward(P, GPIT, lerp(-0.5, -0.05, go), w * (1 - 0.8 * st.up)); hand(P, LH, P[X_] - R0 * 8 - D0 * lerp(-6, 3, go), P[Y_] - R1 * 8 - D1 * lerp(-6, 3, go), lerp(14, 19, go), w);
     }
     if (!dashing && st.brake > 0 && !p.vault) {            // recovery: weight thrown back against the slide, rising as it fades
       const u = 1 - st.brake, w = smooth(u / 0.22) * (1 - smooth((u - 0.4) / 0.6)) * (1 - 0.55 * st.mv), m = st.dyaw || 0, D0 = cos(m), D1 = sin(m), py = yA + clamp(wrap(m - yA), -1.3, 1.3);
-      P[Z_] -= 4.2 * w; P[X_] -= D0 * 3 * w; P[Y_] -= D1 * 3 * w; tilt(P, -D0 * 0.34, -D1 * 0.34, w, -0.5); P[GX] += D0 * 1.5 * w; P[GY] += D1 * 1.5 * w; P[GZ] -= 2 * w;
+      P[Z_] -= 4.2 * w; P[X_] -= D0 * 3 * w; P[Y_] -= D1 * 3 * w; tilt(P, -D0 * 0.34, -D1 * 0.34, w, -0.5);
       if (st.mv < 0.5) { const f = w * (1 - st.mv * 2); foot(P, LF, D0 * 9, D1 * 9, 0, -0.25 * (1 - u), py, f); foot(P, RF, -D0 * 6, -D1 * 6, 0, 0.4, py, f); }
     }
     // vaults over low cover
@@ -709,12 +728,12 @@
       const k = clamp(num(v.k), 0, 1), w = min(smooth(k / 0.2), 1 - smooth((k - 0.82) / 0.18)), m = worldYaw(atan2(num(v.dy), num(v.dx, 1))), M0 = cos(m), M1 = sin(m), s = num(v.side, 1), S0 = -M1 * s, S1 = M0 * s;
       if (v.style === 'roll') {
         turn(P, PYAW, m, w); turn(P, CYAW, m, w); turn(P, HYAW, m, w); turn(P, GYAW, m, w); toward(P, Z_, 17, w); tilt(P, M0 * 1.05, M1 * 1.05, w, 0.7);
-        foot(P, LF, M0 * 7 + M1 * 2.4, M1 * 7 - M0 * 2.4, 9, 0.5, m, w); foot(P, RF, M0 * 7 - M1 * 2.4, M1 * 7 + M0 * 2.4, 9, 0.5, m, w); toward(P, GX, M0 * 9, w); toward(P, GY, M1 * 9, w); toward(P, GZ, 17, w);
+        foot(P, LF, M0 * 7 + M1 * 2.4, M1 * 7 - M0 * 2.4, 9, 0.5, m, w); foot(P, RF, M0 * 7 - M1 * 2.4, M1 * 7 + M0 * 2.4, 9, 0.5, m, w); toward(P, GX, M0 * 5 - M1, w); toward(P, GY, M1 * 5 + M0, w); toward(P, GZ, -6, w); toward(P, GPIT, -1.15, w); hand(P, LH, M0 * 9 + M1 * 4, M1 * 9 - M0 * 4, 14, w);
         root.a = TAU * smooth(k); root.x = M0; root.y = M1; root.z = 17; root.dz = -7 * w; root.tuck = w;
       } else if (v.style === 'hurdle') {
         const a = s > 0 ? RF : LF, b = s > 0 ? LF : RF; turn(P, PYAW, m, w * 0.8); tilt(P, M0 * 0.34, M1 * 0.34, w, 0.2);
         foot(P, a, M0 * 16, M1 * 16, lerp(15, 6, k), -0.35, m, w); foot(P, b, -M0 * 10 - S0 * 5, -M1 * 10 - S1 * 5, lerp(8, 13, k), 1.1, m, w);
-        P[GX] += M0 * 3 * w; P[GY] += M1 * 3 * w; hand(P, LH, -M0 * 6 + M1 * 11, -M1 * 6 - M0 * 11, 33, w);
+        P[GX] += M0 * 2.5 * w; P[GY] += M1 * 2.5 * w; toward(P, GPIT, -0.25, w * (1 - st.up)); hand(P, LH, -M0 * 6 + M1 * 11, -M1 * 6 - M0 * 11, 33, w);
       } else {
         // hip slide: sit on the edge, lean back on one planted hand and swing both straight legs round from the side to the front
         const th = lerp(-0.35, 1.5, smooth((k - 0.05) / 0.62)), dir = (a, r) => [S0 * cos(a) * r + M0 * sin(a) * r, S1 * cos(a) * r + M1 * sin(a) * r], drop = smooth((k - 0.7) / 0.3), A = dir(th, 19), B = dir(th - 0.3, 17), near = -S0 * R0 - S1 * R1 > 0 ? RH : LH;
@@ -722,19 +741,19 @@
         toward(P, Z_, lerp(4.6, 8, drop), w); toward(P, X_, 0, w); toward(P, Y_, 0, w); turn(P, PYAW, m + s * lerp(1.25, 0.05, smooth((k - 0.05) / 0.62)), w); P[KNEE] = lerp(P[KNEE], 0.1, w);
         const back = 0.86 - 0.55 * drop; P[CTX] += (-M0 * back - S0 * 0.34) * w; P[CTY] += (-M1 * back - S1 * 0.34) * w; P[HTX] += (M0 * 0.4 + S0 * 0.2) * w; P[HTY] += (M1 * 0.4 + S1 * 0.2) * w; P[PTX] -= M0 * 0.4 * w; P[PTY] -= M1 * 0.4 * w;
         foot(P, LF, A[0], A[1], lerp(5, 1, drop), -0.35, m + s * (PI / 2 - th), w); foot(P, RF, B[0], B[1], lerp(8.5, 2, drop), -0.35, m + s * (PI / 2 - th), w);
-        toward(P, GX, F0 * 5 - S0 * 3 - M0 * 4, w); toward(P, GY, F1 * 5 - S1 * 3 - M1 * 4, w); toward(P, GZ, 15, w); hand(P, st.vHand, -S0 * 8 - M0 * lerp(4, 11, k), -S1 * 8 - M1 * lerp(4, 11, k), 0.6, w * (1 - drop));
+        toward(P, GX, F0 * 2 + R0 * 4, w); toward(P, GY, F1 * 2 + R1 * 4, w); toward(P, GZ, -6, w); toward(P, GPIT, 0.05, w); if (st.vHand === RH && !p.noGun) hand(P, LH, S0 * 11 - M0 * 3, S1 * 11 - M1 * 3, 22, w * (1 - drop)); else hand(P, st.vHand, -S0 * 8 - M0 * lerp(4, 11, k), -S1 * 8 - M1 * lerp(4, 11, k), 0.6, w * (1 - drop));
       }
     }
     // flying suit at rest: the free hand drops off the gun and shows its lit palm
-    if (fly) { const calm = num(p.sinceFire, 9) > 0.7 && st.mv < 0.2 && !dashing && !v && !p.downed && num(p.meleeCd) <= 0.1 ? 1 : 0; st.calm += (calm - st.calm) * damp(calm ? 7 : 22, dt); if (st.calm > 0.02) { const w = st.calm, k = smooth(w); hand(P, LH, lerp(F0 * 10, -R0 * 10.5 + F0 * 5, k), lerp(F1 * 10, -R1 * 10.5 + F1 * 5, k), lerp(21, 18, k) + br0(st), k); } }
+    if (fly) { const calm = num(p.sinceFire, 9) > 0.7 && st.mv < 0.2 && !dashing && !v && !p.downed && num(p.meleeCd) <= 0.1 ? 1 : 0; st.calm += (calm - st.calm) * damp(calm ? 7 : 22, dt); if (st.calm > 0.02) { const w = st.calm, k = smooth(w); hand(P, LH, lerp(P[LH], -R0 * 10.5 + F0 * 5, k), lerp(P[LH + 1], -R1 * 10.5 + F1 * 5, k), lerp(P[LH + 2], 18 + br0(st), k), k); } }
     // landing squash
-    const ld = clamp(num(p.landT) / 0.15, 0, 1); if (ld > 0) { const q = sin(PI * ld); P[Z_] -= 5.5 * q; P[GZ] -= 4 * q; tilt(P, F0 * 0.25, F1 * 0.25, q); }
+    const ld = clamp(num(p.landT) / 0.15, 0, 1); if (ld > 0) { const q = sin(PI * ld); P[Z_] -= 5.5 * q; P[GPIT] -= 0.3 * q * (1 - st.up); tilt(P, F0 * 0.25, F1 * 0.25, q); }
     // energy blade: cock back, whip across the aim, carry through and settle; hips and chest lead, the arm follows
     const cd = num(p.meleeCd), q = 0.65 - cd;
     if (cd > 0 && q >= 0 && q < 0.52 && !p.downed) {
       const w = smooth(q / 0.045 + 0.25) * (1 - smooth((q - 0.27) / 0.25)), off = swingAt(q), lead = swingAt(q + 0.03), a = worldYaw(num(p.aim) + off), up = 1 - smooth((q - 0.02) / 0.13), hit = sin(PI * clamp((q - 0.03) / 0.2, 0, 1)), r = lerp(10.5, 14.5, hit);
       P[CYAW] += lead * 0.66 * w; P[PYAW] += lead * 0.3 * w; P[HYAW] += lead * 0.12 * w; const step = lerp(-1.5, 4.2, smooth(q / 0.1)) * w; P[X_] += F0 * step; P[Y_] += F1 * step; P[Z_] -= 2.6 * hit * w; tilt(P, F0 * lerp(0.26, -0.12, up) + R0 * lead * 0.1, F1 * lerp(0.26, -0.12, up) + R1 * lead * 0.1, w, 0.2);
-      hand(P, RH, F0 * 4 + cos(a) * r, F1 * 4 + sin(a) * r, lerp(21, 31, up) + 2 * smooth((q - 0.2) / 0.1), w); P[GX] -= (F0 * 3 + R0 * 6) * w; P[GY] -= (F1 * 3 + R1 * 6) * w; P[GPIT] -= 0.6 * w; P[GZ] -= 1.5 * w;
+      hand(P, LH, F0 * 4 + cos(a) * r, F1 * 4 + sin(a) * r, lerp(21, 31, up) + 2 * smooth((q - 0.2) / 0.1), w); P[GX] += (R0 * 1.5 - F0 * 4) * w; P[GY] += (R1 * 1.5 - F1 * 4) * w; toward(P, GPIT, -0.6, w);
       st.swing = { off, tail: swingAt(q - 0.085), aim: num(p.aim), on: smooth(q / 0.035 + 0.15) * (1 - smooth((q - 0.23) / 0.12)), fade: 1 - smooth((q - 0.12) / 0.11), held: w > 0.4 };
     }
     // hurt flinch
@@ -744,7 +763,7 @@
     if (st.down > 0) {
       const w = smooth(st.down * 1.5), w2 = smooth(st.down * 1.8 - 0.8); toward(P, X_, 0, w); toward(P, Y_, 0, w); toward(P, Z_, 8.5, w); tilt(P, F0 * 0.6, F1 * 0.6, w2, 0.9);
       foot(P, LF, -F0 * 7 - R0 * 3.4, -F1 * 7 - R1 * 3.4, 0, 1.25, yA, w); foot(P, RF, -F0 * 7 + R0 * 3.4, -F1 * 7 + R1 * 3.4, 0, 1.25, yA, w);
-      hand(P, LH, F0 * 5 - R0 * 7.5, F1 * 5 - R1 * 7.5, 1.5, w2); hand(P, RH, F0 * 5 + R0 * 7.5, F1 * 5 + R1 * 7.5, 1.5, w2); toward(P, GX, F0 * 15 - R0 * 6, w); toward(P, GY, F1 * 15 - R1 * 6, w); toward(P, GZ, 2, w);
+      hand(P, LH, F0 * 5 - R0 * 7.5, F1 * 5 - R1 * 7.5, 1.5, w2); hand(P, RH, F0 * 5 + R0 * 7.5, F1 * 5 + R1 * 7.5, 1.5, w2); toward(P, GX, F0 * 4 + R0 * 3, w); toward(P, GY, F1 * 4 + R1 * 3, w); toward(P, GZ, -5, w); toward(P, GPIT, -0.9, w);
     }
   }
   // Rotate every frame made so far about a horizontal axis (somersault).
@@ -923,11 +942,20 @@
   }
 
   // Build every part of the figure from the pose vector.
-  const hands = [null, null], REACH = (A1 + A2) * 0.99;
+  const REACH = (A1 + A2) * 0.99;
   // Where the support hand holds on: the usual spot, or as far along the gun as the arm can reach.
   function support(gf, q, x, sh) {
     const d = sub(at(gf, 0, q[1], q[2]), sh), X = dirOf(gf, 1, 0, 0), b = d[0] * X[0] + d[1] * X[1] + d[2] * X[2], e = b * b - (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] - REACH * REACH);
     return at(gf, e > 0 ? max(min(x, 1.5), min(x, sqrt(e) - b)) : min(x, max(1.5, -b)), q[1], q[2]);
+  }
+  // turns direction `a` towards `b` by at most `m` radians
+  function slew(a, b, m) {
+    if (!a) return b; const c = clamp(a[0] * b[0] + a[1] * b[1] + a[2] * b[2], -1, 1), g = Math.acos(c); if (g <= m) return b;
+    let n = [b[0] - a[0] * c, b[1] - a[1] * c, b[2] - a[2] * c]; if (hypot(n[0], n[1], n[2]) < 0.02) n = [-a[1], a[0], 0.01]; n = norm(n); const x = cos(m), y = sin(m); return norm([a[0] * x + n[0] * y, a[1] * x + n[1] * y, a[2] * x + n[2] * y]);
+  }
+  // lifts direction `d` from height `z` just enough that a barrel of length `l` stays off the floor
+  function floorAim(d, z, l, chest) {
+    const lo = -clamp((z - 3.4) / l, 0, 1); if (root.a || d[2] >= lo) return d; const f = dirOf(chest, 1, 0, 0), x = d[0] + f[0] * 0.25, y = d[1] + f[1] * 0.25, h = hypot(x, y) || 1, k = Math.sqrt(1 - lo * lo) / h; return [x * k, y * k, lo];
   }
   function build(P, st, L, p, dt, t, mode) {
     nf = 0; ni = 0; nc = 0;
@@ -952,28 +980,35 @@
       setBasis(ff, [cy * cp, sy * cp, -sp], [-sy, cy, 0], [cy * sp, sy * sp, cp], an); st.soles[i] = at(ff, -0.6, 0, -2.4); put(suit.foot || footM, ff, 0.3);
     }
     // gun and arms
-    const gun = gunDef(L.gun), gp = gunPal(L.gun, mode), cp = cos(P[GPIT]), sp = sin(P[GPIT]), gy = P[GYAW]; if (!st.gun || st.gun.id !== L.gun) st.gun = newGun(L.gun); const g = st.gun; gunMotion(g, p, dt, t);
-    const gf = setBasis(frame(), [cos(gy) * cp, sin(gy) * cp, sp], [-sin(gy), cos(gy), 0], [-cos(gy) * sp, -sin(gy) * sp, cp], [P[GX], P[GY], P[GZ]]);
-    const pull = (sh, q) => { const d = sub(sh, q), l = hypot(d[0], d[1], d[2]) || 1, k = max(0, l - REACH) / l; for (let i = 0; i < 3; i++) gf.o[i] += d[i] * k; };       // stretched too far: the arms keep hold and pull the gun in
-    for (let n = 0; n < 3; n++) { if (P[LH + 3] > 0.98 && !gun.pair) { const sh = at(chest, 0, -SHY, SHZ); pull(sh, support(gf, gun.fore, gun.fore[0], sh)); } if (P[RH + 3] > 0.98) { const G_ = gun.grip; pull(at(chest, 0, SHY, SHZ), G_ ? at(gf, G_[0], G_[1], G_[2]) : at(gf, 0, 0, -1.4)); } }
-    if (!gun.pair) putGun(gun, gf, gp, g, t); st.heat += ((p.oh && !p.downed ? 1 : 0) - st.heat) * damp(9, dt); 
-    if (st.heat > 0.02) {
-      const a = at(gf, gun.muz * 0.62, 0, 0.7), b = at(gf, gun.muz, 0, 0.7), h = st.heat * (0.85 + 0.15 * sin(t * 23));
-      putFn((ctx, ox, oy) => { for (const [w, col] of [[5.5, 'rgba(255,90,30,0.3)'], [2.2, 'rgba(255,150,60,0.85)']]) { ctx.strokeStyle = col; ctx.globalAlpha = h; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(ox + a[0], oy + a[1] * KY - a[2]); ctx.lineTo(ox + b[0], oy + b[1] * KY - b[2]); ctx.stroke(); } ctx.globalAlpha = 1; }, depth(b) + 3);
-    }
-    for (let i = 0; i < 2; i++) {
-      const o = i ? RH : LH, sd = i ? 1 : -1, sh = at(chest, 0, sd * SHY, SHZ), G_ = i ? gun.grip : gun.fore, grip = i ? (G_ ? at(gf, G_[0], G_[1], G_[2]) : at(gf, 0, 0, -1.4)) : support(gf, G_, G_[0] - (gun.pump || 0) * g.pump, sh);
-      const tgt = mixV([P[o], P[o + 1], P[o + 2]], grip, P[o + 3]), [el, ha] = ik(sh, tgt, A1, A2, dirOf(chest, -0.35, sd * 0.7, -0.75));
-      hands[i] = ha; if (i) st.hand = ha; else st.palm = P[o + 3] < 0.6 ? ha : null;
-      const out = dirOf(chest, 0, sd, 0.4); putAll(i && suit.upperR || suit.upper, limbFrame(sh, el, out), 0); const ff = limbFrame(el, ha, out); putAll(i && suit.foreR || suit.fore, ff, 0.4);
-      const same = (q) => setBasis(frame(), dirOf(ff, 1, 0, 0), dirOf(ff, 0, 1, 0), dirOf(ff, 0, 0, 1), q); put(JOINT2, same(el), 0.4); if (suit.hand) putAll(suit.hand, same(ha), 0.9); else put(handM, same(ha), 0.9);
+    const armed = !p.noGun, gun = gunDef(L.gun), gp = gunPal(L.gun, mode); if (!st.gun || st.gun.id !== L.gun) st.gun = newGun(L.gun); const g = st.gun; gunMotion(g, p, dt, t); g.up = st.up; st.heat += ((p.oh && !p.downed ? 1 : 0) - st.heat) * damp(9, dt); st.tips[0] = st.tips[1] = null;
+    // an arm gun at elbow `el`, pointing along (yaw, pitch); lowered barrels never dig into the floor
+    const barrel = (el, yaw, pit, left) => {
+      if (!root.a) pit = max(pit, -Math.asin(clamp((el[2] - 3.4) / gun.muz, 0, 1))); const cp = cos(pit), sp = sin(pit), f = setBasis(frame(), [cos(yaw) * cp, sin(yaw) * cp, sp], [-sin(yaw), cos(yaw), 0], [-cos(yaw) * sp, -sin(yaw) * sp, cp], el);
+      putGun(gun, f, gp, g, t, left); putSocket(f, !!suit.fly); st.tips[left ? 0 : 1] = f;
+      if (st.heat > 0.02) { const h = st.heat * (0.85 + 0.15 * sin(t * 23)); putFn((ctx, ox, oy) => { const a = at(f, gun.muz * 0.62, 0, 0), b = at(f, gun.muz, 0, 0); for (const [w, col] of [[8, 'rgba(255,90,30,0.3)'], [3.4, 'rgba(255,150,60,0.8)']]) { ctx.strokeStyle = col; ctx.globalAlpha = h; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(ox + a[0], oy + a[1] * KY - a[2]); ctx.lineTo(ox + b[0], oy + b[1] * KY - b[2]); ctx.stroke(); } ctx.globalAlpha = 1; }, depth(at(f, gun.muz, 0, 0)) + 3); }
+      return f;
+    };
+    const ev = norm([P[GX], P[GY], P[GZ]]); let gf = null;
+    for (let i = 1; i >= 0; i--) {                        // gun arm first, so the other hand knows where to brace it
+      const o = i ? RH : LH, sd = i ? 1 : -1, sh = at(chest, 0, sd * SHY, SHZ), out = dirOf(chest, 0, sd, 0.4); let el, ha, gunArm = armed && (i === 1 || gun.pair);
+      if (gunArm && i) { el = [sh[0] + ev[0] * A1, sh[1] + ev[1] * A1, sh[2] + ev[2] * A1]; gf = barrel(el, P[GYAW], P[GPIT], false); }
+      else {
+        let tgt = [P[o], P[o + 1], P[o + 2]]; if (gf && gun.brace && !gunArm) { const k = st.up * P[o + 3], B = gun.brace; if (k > 0.01) tgt = mixV(tgt, support(gf, B, B[0] + (gun.follow ? gun.follow(g) : 0), sh), k); }
+        [el, ha] = ik(sh, tgt, A1, A2, dirOf(chest, -0.35, sd * 0.7, -0.75));
+        if (gunArm) {                                      // Twin Vipers: the left forearm is a gun too. It follows the hand's pose and lines up with the aim to fire
+          const k = st.up * P[o + 3], mir = norm(st.mir), d = floorAim(norm(sub(ha, el)), el[2], gun.muz, chest), n = st.vn = slew(st.vn, norm(mixV(norm(sub(el, sh)), mir, k)), 20 * dt + k * 9), dl = st.vd = slew(st.vd, d, 20 * dt), q = norm(mixV(dl, [cos(P[GYAW]) * cos(P[GPIT]), sin(P[GYAW]) * cos(P[GPIT]), sin(P[GPIT])], k));
+          el = [sh[0] + n[0] * A1, sh[1] + n[1] * A1, sh[2] + n[2] * A1]; const f = barrel(el, atan2(q[1], q[0]), Math.asin(clamp(q[2], -1, 1)), true); ha = at(f, gun.muz * 0.72, 0, 0);
+        }
+      }
+      if (!i) { st.hand = ha; st.palm = P[o + 3] < 0.6 && !gunArm ? ha : null; }
+      putAll(i && suit.upperR || suit.upper, limbFrame(sh, el, out), 0);
+      if (!gunArm) {
+        const ff = limbFrame(el, ha, out); putAll(i && suit.foreR || suit.fore, ff, 0.4);
+        const same = (q) => setBasis(frame(), dirOf(ff, 1, 0, 0), dirOf(ff, 0, 1, 0), dirOf(ff, 0, 0, 1), q); put(JOINT2, same(el), 0.4); if (suit.hand) putAll(suit.hand, same(ha), 0.9); else put(handM, same(ha), 0.9);
+      }
       // shoulder: ball joint with a small shell cap that follows the arm halfway
       const up = norm(sub(sh, mixV(at(chest, 0, 0, 7), el, 0.4))), fx = dirOf(chest, 1, 0, 0), Yp = norm(cross(up, fx));
       put(suit.cap[i], setBasis(frame(), cross(Yp, up), Yp, up, at(loose, 0, sd * (SHY + 0.2), SHZ + 0.2)), 1);
-    }
-    if (gun.pair) for (let i = 0; i < 2; i++) {           // a pistol in each fist; the right one waits on the hip while that hand swings the blade
-      const f = i && st.swing && st.swing.held ? setBasis(frame(), dirOf(pel, 0.3, 0, -0.95), dirOf(pel, 0, 1, 0), dirOf(pel, 0.95, 0, 0.3), at(pel, -0.6, 4.6, 0.6)) : (() => { const f = frame(); f.m.set(gf.m); const o = at(gf, -(gun.grip[0]), 0, -gun.grip[2]), q = hands[i]; f.o[0] = q[0] + o[0] - gf.o[0]; f.o[1] = q[1] + o[1] - gf.o[1]; f.o[2] = q[2] + o[2] - gf.o[2]; return f; })();
-      putGun(gun, f, gp, g, t);
     }
     if (st.swing && st.swing.held) {                      // hilt in the fist, pointing along the blade
       const a = st.swing.aim + st.swing.off, r = BLADES[L.blade].r, ha = st.hand, dx = cos(a) * r - ha[0], dy = sin(a) * r - GROUND - (ha[1] * KY - ha[2]);
@@ -1023,7 +1058,7 @@
   function resolve(p) {
     const k = p.look || {}, none = k.head === undefined && k.body === undefined && k.color === undefined, d = none && p.id === 1 ? 1 : 0;
     const idx = (v, n, f) => (typeof v === 'number' && v >= 0 && v < n ? floor(v) : f), body = BODIES[idx(k.body, CAST.length, d)];
-    return { helmet: HEAD_OF[idx(k.head, CAST.length, d)], suit: body[0], pack: body[1], blade: body[2], color: LOOKS.color[idx(k.color, LOOKS.color.length, d)], gun: gunId(p.weapon && p.weapon.id) };
+    return { helmet: HEAD_OF[idx(k.head, CAST.length, d)], suit: body[0], pack: body[1], blade: body[2], color: k.color === LOOKS.color.length ? LOOKS.black : LOOKS.color[idx(k.color, LOOKS.color.length, d)], gun: gunId(p.weapon && p.weapon.id) };
   }
 
   function drawPlayer(ctx, p, t) {
@@ -1056,7 +1091,7 @@
       const g = ctx.createRadialGradient(px - 7, py - 20, 6, px, py - 11, 30); g.addColorStop(0, 'rgba(190,240,255,0.02)'); g.addColorStop(0.75, 'rgba(150,225,255,0.09)'); g.addColorStop(1, 'rgba(159,232,255,0.34)');
       ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(px, py - 11, 27, 30, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = 'rgba(190,242,255,0.8)'; ctx.lineWidth = 1.2; ctx.stroke(); ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.ellipse(px, py - 11, 22, 25, 0, -2.6, -1.9); ctx.stroke();
     }
-    if (p.weapon) { ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(px, py, 2.7, 0, TAU); ctx.fill(); ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(px, py, 1.6, 0, TAU); ctx.fill(); }
+    if (p.weapon && !p.noGun) { ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(px, py, 2.7, 0, TAU); ctx.fill(); ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(px, py, 1.6, 0, TAU); ctx.fill(); }
     if (p.label) { ctx.font = '700 11px Rajdhani, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(6,8,15,0.85)'; ctx.strokeText(p.label, px, py - st.top); ctx.fillStyle = acc; ctx.fillText(p.label, px, py - st.top); }
     ctx.restore();
   }
@@ -1070,13 +1105,13 @@
   }
   // One gun on its own, side on, for the floor and the HUD. (x, y) is its middle; scale 1 = the size in a robot's hands. Pointing left it flips
   // instead of hanging upside down. Drawn once per size and kept; guns with running lights keep a few frames.
-  const gunPics = new Map(), PHASES = { pulsar: 3, stormcoil: 6, lumen: 8 }, GW = 40, GH = 34;
+  const gunPics = new Map(), PHASES = { pulsar: 3, stormcoil: 6, lumen: 8 }, GW = 42, GH = 36;
   function gunPic(id, res, ph) {
     const key = id + res + '/' + ph; let q = gunPics.get(key); if (q) return q;
     q = document.createElement('canvas'); q.width = GW * res; q.height = GH * res; const c = q.getContext('2d'); if (!c) return null; c.scale(res, res);
     nf = 0; ni = 0; nc = 0; const def = gunDef(id), pal = gunPal(id, 0), g = newGun(id), f = (x, z) => setBasis(frame(), [0.985, 0.17, 0], [-0.146, 0.845, 0.514], [0, -0.514, 0.857], [x, 0, z]);
-    if (id === 'pulsar') g.lamps = 1 << ph; const mid = (def.muz - 7) / 2, tm = id === 'stormcoil' ? (ph + 0.5) * 0.698 / 6 : id === 'lumen' ? ph / 8 * 2.618 : 0;
-    if (def.pair) { putGun(def, f(-mid + 1.5, 4), pal, g, tm); const n = ni; putGun(def, f(-mid - 1.5, -4.5), pal, g, tm); for (let i = n; i < ni; i++) if (items[i].bias !== undefined) items[i].bias += 20; } else putGun(def, f(-mid, 0), pal, g, tm);
+    if (id === 'pulsar') g.lamps = 1 << ph; const mid = (def.muz - 3) / 2, tm = id === 'stormcoil' ? (ph + 0.5) * 0.698 / 6 : id === 'lumen' ? ph / 8 * 2.618 : 0, ring = palette('#a7adb8', ACCENT, 0).c, one = (x, z, left, b) => { const n = ni, F = f(x, z); putGun(def, F, pal, g, tm, left); putSocket(F, false, ring); for (let i = n; i < ni; i++) if (items[i].bias !== undefined) items[i].bias += b; };
+    root.a = 0; if (def.pair) { one(-mid + 1, 5, true, 0); one(-mid - 1, -5, false, 20); } else one(-mid, 0, false, 0);
     flush(c, GW / 2, GH / 2, { c: pal.c, rim: `rgba(${pal.rgb},0.55)`, shiny: false }); ni = 0;
     if (gunPics.size > 90) gunPics.clear(); gunPics.set(key, q); return q;
   }
@@ -1085,6 +1120,15 @@
     const pic = gunPic(id, res, n > 1 ? floor(abs(num(t)) * (id === 'pulsar' ? 2.6 : id === 'lumen' ? 3 : 8.6)) % n : 0); if (!pic) return;
     ctx.save(); ctx.translate(num(x), num(y)); ctx.rotate(angle); ctx.scale(scale, cos(angle) < -0.001 ? -scale : scale); ctx.drawImage(pic, -GW / 2, -GH / 2, GW, GH); ctx.restore();
   }
+  // Where the barrel really was in the last drawn frame (world position, height included): { x, y }, or null. `left`: the other viper.
+  G.art.gunTip = (p, left) => { const st = states.get(p), f = st && st.tips[left ? 0 : 1]; if (!f) return null; const q = at(f, gunDef(st.gun.id).muz, 0, 0); return { x: st.x + q[0], y: st.y + GROUND + q[1] * KY - q[2] }; };
+  // Barrel tips for whoever draws the shots, in game pixels at scale 1, averaged over all aim directions: `fwd` along p.aim and `side` to its right (core lifts shots 10 px),
+  // `w` = width of the opening, `len` = visible length from the socket ring to the tip. Twin Vipers: the left snake is at -side. The exact spot is G.art.gunTip(p).
+  G.art.GUN_MUZZLE = {}; for (const [id, fwd, side] of [['carbine', 16, 7], ['breacher', 13.5, 6.5], ['torrent', 16, 7], ['longbow', 14.5, 7.5], ['twinfang', 14, 7], ['stormcoil', 17.5, 7.5], ['pulsar', 16.5, 7.5], ['hailstorm', 15, 7], ['lumen', 18.5, 7.5]]) { const d = gunDef(id); G.art.GUN_MUZZLE[id] = { fwd, side, w: d.bore, len: d.muz + 3 }; }
+  // The same, exact for one aim direction: muzzleAt(id, aim, left) = { fwd, side }. The camera looks down at a slant, so the tip moves as the robot turns. Measured every 22.5 degrees as pairs of fwd, side.
+  const TIPS = { carbine: '20 0 13 1 8 3 6 6 7 8 10 9 14 10 18 10 20 9 23 9 15 13 15 13 18 11 21 8 23 5 23 2', breacher: '17 -1 11 0 7 2 5 4 6 6 8 8 12 8 16 8 17 8 21 9 13 12 13 12 16 11 18 8 20 4 20 1', torrent: '20 0 14 1 9 3 7 5 8 7 10 9 14 9 19 9 20 9 24 10 15 13 16 13 18 11 21 8 23 5 23 2', longbow: '18 0 11 1 7 4 5 6 6 8 9 10 13 10 17 10 18 10 22 10 13 13 15 13 17 11 20 8 22 5 22 2', twinfang: '17 0 11 1 7 3 5 5 6 7 8 9 12 9 16 9 17 9 18 11 13 13 14 13 16 11 19 8 21 5 21 2', stormcoil: '22 0 15 1 10 3 8 6 9 8 11 9 16 10 20 10 22 9 25 9 16 13 17 13 19 11 22 8 24 5 25 2', pulsar: '20 0 14 1 8 3 7 6 7 8 10 10 15 10 19 10 20 10 24 10 15 13 16 13 18 11 21 8 23 5 24 2', hailstorm: '19 0 13 1 8 3 6 5 7 7 9 9 13 9 17 9 19 9 23 9 14 13 15 13 17 11 20 8 22 5 22 2', lumen: '23 0 16 1 10 3 8 6 9 8 12 10 17 10 22 10 23 10 26 10 17 13 18 13 20 11 23 8 25 5 26 2' };
+  for (const k in TIPS) TIPS[k] = TIPS[k].split(' ').map(Number);
+  G.art.muzzleAt = (id, aim, left) => { const T = TIPS[gunId(id)], a = left ? PI - num(aim) : num(aim), u = ((a / TAU * 16) % 16 + 16) % 16, i = floor(u) % 16, j = (i + 1) % 16, k = u - floor(u); return { fwd: lerp(T[i * 2], T[j * 2], k), side: lerp(T[i * 2 + 1], T[j * 2 + 1], k) * (left ? -1 : 1) }; };
   G.art.drawGun = drawGun; G.art.GUN_GLOW = Object.fromEntries(Object.entries(GUNPAINT).map(([k, v]) => [k, v[4]]));
   G.art.LOOKS = LOOKS; G.art.CHARACTERS = CHARACTERS; G.art.ACCENT = ACCENT; G.art.drawPlayer = drawPlayer; G.art.drawTrail = drawTrail;
 })();

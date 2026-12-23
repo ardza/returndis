@@ -526,11 +526,13 @@
       const my = y + 24 + (h - 24) / 2;
       ctx.save();
       ctx.shadowColor = C.danger; ctx.shadowBlur = 12 * pulse;
-      txt(ctx, 'SIGNAL DOWN', x + w / 2, my - 8, 20, A(C.danger, 0.6 + 0.4 * pulse), 'center', 700, 4);
+      txt(ctx, "YOU'RE DOWN", x + w / 2, my - 8, 20, A(C.danger, 0.6 + 0.4 * pulse), 'center', 700, 3);
       ctx.restore();
       const rf = clamp(num(p.reviveFrac));
       meter(ctx, x + 24, my + 1, w - 48, 6, rf, C.white, { glow: true, edge: 'rgba(255,255,255,0.3)' });
-      txt(ctx, rf > 0 ? 'RECONNECTING  ' + Math.round(rf * 100) + '%' : 'Your partner can hold interact to revive you', x + w / 2, my + 22, 11, C.text, 'center', 600, 1);
+      // p.reviveKey: the partner's interact button by name (Square, F, Enter); without it both are named
+      const rl = rf > 0 ? 'GETTING FIXED  ' + Math.round(rf * 100) + '%' : 'Partner: hold ' + (p.reviveKey || 'Square / F') + ' to fix you';
+      txt(ctx, fit(ctx, rl, w - 20, 12, 600, 0.5), x + w / 2, my + 22, 12, C.text, 'center', 600, 0.5);
     }
     ctx.restore();
   }
@@ -1785,47 +1787,6 @@
     ctx.restore();
   }
 
-  // ---------------------------------------------------------------- title
-  function wordmark(ctx, x, y, t, size = 96) {
-    const word = 'LOOPBORN';
-    const ls = size * 0.14;
-    ctx.save();
-    // glitch slice every few seconds
-    const gph = t % 4.3;
-    const glitch = gph < 0.18;
-    const off = glitch ? (hash(Math.floor(t * 30)) - 0.5) * 14 : 0;
-    ctx.globalCompositeOperation = 'lighter';
-    txt(ctx, word, x - 2 + off, y, size, 'rgba(255,79,123,0.35)', 'center', 700, ls);
-    txt(ctx, word, x + 2 - off, y, size, 'rgba(80,190,255,0.35)', 'center', 700, ls);
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.shadowColor = C.p1;
-    ctx.shadowBlur = 28;
-    const g = ctx.createLinearGradient(0, y - size * 0.75, 0, y);
-    g.addColorStop(0, '#ffffff');
-    g.addColorStop(0.55, '#dffcff');
-    g.addColorStop(1, '#6fe9ff');
-    txt(ctx, word, x, y, size, g, 'center', 700, ls);
-    ctx.shadowBlur = 0;
-    if (glitch) {
-      const sy = y - size * (0.2 + hash(Math.floor(t * 20)) * 0.5);
-      ctx.save();
-      ctx.beginPath(); ctx.rect(0, sy, VW(), 6); ctx.clip();
-      ctx.fillStyle = 'rgba(2,4,10,0.9)';
-      ctx.fillRect(0, sy, VW(), 6);
-      txt(ctx, word, x + off * 2, y, size, '#bff8ff', 'center', 700, ls);
-      ctx.restore();
-    }
-    // horizontal scan through the letters
-    const sp = (t * 0.35) % 1.6;
-    if (sp < 1) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.fillStyle = rgbaC(0.10);
-      ctx.fillRect(0, y - size * 0.75 + sp * size * 0.8, VW(), 2);
-      ctx.restore();
-    }
-    ctx.restore();
-  }
   // ---------------------------------------------------------------- title: the home screen, a living workshop
   // The two brothers hang about on the bench, breathing and looking around, and every 8 to 15 s they do one small bit together
   // (picked at random, never the same twice running). The workshop ticks over around them. What never moves is drawn once
@@ -2533,11 +2494,11 @@
   }
   function smallButton(ctx, it, x, y, w, h, sel, t, def) {
     it.rect = { x, y, w, h };
-    const acc = it.kind === 'back' ? C.dim : it.kind === 'codex' || it.kind === 'feats' ? C.gold : it.kind === 'load' ? C.vest : C.p1;
+    const acc = it.kind === 'back' ? C.dim : it.kind === 'delete' ? C.danger : it.kind === 'codex' || it.kind === 'feats' ? C.gold : it.kind === 'load' ? C.vest : C.p1;
     const en = it.enabled !== false;
     ctx.save();
     if (MENU) {
-      if (sel) paintPlate(ctx, x, y, w, h, 7, en ? C.p1 : '#8a8178', true); else plate(ctx, x, y, w, h, null, { r: 7, rivets: false, stripe: false, flat: true });
+      if (sel) paintPlate(ctx, x, y, w, h, 7, en ? (it.kind === 'delete' ? C.danger : C.p1) : '#8a8178', true); else plate(ctx, x, y, w, h, null, { r: 7, rivets: false, stripe: false, flat: true });
       ctx.restore();
       ctx.save();
       const ix = x + 14, iy = y + h / 2, ic = sel ? C.ink : en ? acc : C.faint;
@@ -2546,6 +2507,11 @@
       else if (it.kind === 'load') { ctx.strokeRect(ix - 6, iy - 6, 12, 12); ctx.fillRect(ix - 3, iy - 6, 6, 4); ctx.fillRect(ix - 4, iy + 1, 8, 1.4); ctx.fillRect(ix - 4, iy + 3.5, 8, 1.4); }
       else if (it.kind === 'feats') { ctx.beginPath(); ctx.moveTo(ix - 5, iy - 6); ctx.lineTo(ix + 5, iy - 6); ctx.lineTo(ix + 4, iy - 1); ctx.quadraticCurveTo(ix, iy + 3, ix - 4, iy - 1); ctx.closePath(); ctx.stroke(); ctx.fillRect(ix - 0.7, iy + 1, 1.4, 4); ctx.fillRect(ix - 4, iy + 5, 8, 1.6); }
       else if (it.kind === 'codex') { ctx.strokeRect(ix - 5, iy - 6, 10, 12); ctx.fillRect(ix - 3, iy - 3, 6, 1.2); ctx.fillRect(ix - 3, iy, 6, 1.2); ctx.fillRect(ix - 3, iy + 3, 4, 1.2); }
+      else if (it.kind === 'delete') {                  // a small bin
+        ctx.fillRect(ix - 6, iy - 6, 12, 1.6); ctx.fillRect(ix - 2, iy - 8, 4, 2);
+        ctx.beginPath(); ctx.moveTo(ix - 5, iy - 3.5); ctx.lineTo(ix + 5, iy - 3.5); ctx.lineTo(ix + 4, iy + 7); ctx.lineTo(ix - 4, iy + 7); ctx.closePath(); ctx.stroke();
+        for (const dx of [-2, 0, 2]) ctx.fillRect(ix + dx - 0.5, iy - 1.5, 1, 6.5);
+      }
       else if (it.kind === 'options') { for (let k = 0; k < 3; k++) { const yy = iy - 5 + k * 5; ctx.fillRect(ix - 6, yy - 0.6, 12, 1.2); ctx.beginPath(); ctx.arc(ix + [-2, 3, -3][k], yy, 2, 0, Math.PI * 2); ctx.fill(); } }
       else { ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(ix + 3, iy - 5); ctx.lineTo(ix - 3, iy); ctx.lineTo(ix + 3, iy + 5); ctx.stroke(); }
       const lab = String(it.kind === 'locker' ? 'Robot locker' : it.label || def).toUpperCase();
@@ -2927,6 +2893,7 @@
   }
   // all entries of a row (for the colour strip): from G.art.LOOKS[key], else just the current one
   function swatchList(it) {
+    if (Array.isArray(it.swatches) && it.swatches.length) return it.swatches;
     const L = G.art && G.art.LOOKS && G.art.LOOKS[it.key];
     if (Array.isArray(L) && L.length) return L.map((o) => (o && (o.hex || o.color)) || (typeof o === 'string' && o[0] === '#' ? o : '#888888'));
     return it.swatch ? [it.swatch] : [];
@@ -3205,7 +3172,7 @@
       txt(ctx, whenText(d.when), tx + tw(ctx, a, 22, 700, 2) + 16, y + 34, 13, C.dim, 'left', 600, 0.5);
       txt(ctx, `${num(d.unlocks)} achievement${num(d.unlocks) === 1 ? '' : 's'}  ·  ${num(d.wins) ? 'escaped ' + (num(d.wins) === 1 ? 'once' : num(d.wins) + ' times') : 'best: floor ' + clamp(num(d.best), 1, 3)}`, tx, y + 60, 15, C.text, 'left', 600, 0.4);
       txt(ctx, d.run ? `Saved loop: floor ${num(d.run.floor) + 1}, ${num(d.run.rooms)} room${num(d.run.rooms) === 1 ? '' : 's'} cleared` : 'No saved loop', tx, y + 84, 14, d.run ? C.p1 : C.faint, 'left', 600, 0.4);
-      const cols = (G.art && G.art.LOOKS && G.art.LOOKS.color) || [], looks = (Array.isArray(d.looks) ? d.looks : []).slice(0, d.coop ? 2 : 1), figW = looks.length === 2 ? 112 : 64;
+      const cols = G.art && G.art.LOOKS ? [...G.art.LOOKS.color, G.art.LOOKS.black] : [], looks = (Array.isArray(d.looks) ? d.looks : []).slice(0, d.coop ? 2 : 1), figW = looks.length === 2 ? 112 : 64;
       ctx.save(); chamfer(ctx, x + w - figW - 24, y + 4, figW + 20, h - 8, 8); ctx.clip();
       looks.forEach((L, i) => { const k = cols[L.color] || {}; drawFigure(ctx, slotFig('g' + it.n + '_' + i, { look: L, color: k.ui || k.hex }, i, t), t, x + w - figW / 2 - 14 + (looks.length === 2 ? (i ? 24 : -24) : 0), y + h / 2 + 10, 1.55, 1); });
       ctx.restore();
@@ -3789,7 +3756,7 @@
       if (kind) { if (free(X - s, iy - s, s * 2, s * 2) || r === sel || r.current) mapIcon(ctx, kind, X, iy, s, kind === 'unknown' ? '#cdbda5' : (MAPT[r.type] || {}).col || '#ffd36b'); }
       const lb = leftBadges(r);
       if (lb) lb.forEach((b, i) => leftIcon(ctx, b[0], b[1], X + (kind ? s + 6 : -((lb.length - 1) * 9)) + i * 18, iy + (kind ? 0 : 0)));
-      if (word || r.current) labels.push([r, X, iy + s + 4, r.current ? (word ? word : 'YOU ARE HERE') : word]);
+      if (word || r.current) labels.push([r, X, r.current ? Y + 6 : iy + s + 4, r.current ? 'YOU ARE HERE' : word]);
     }
     // words last, most important first, each only where it fits
     labels.sort((a, b) => (b[0] === sel) - (a[0] === sel) || (b[0].current ? 1 : 0) - (a[0].current ? 1 : 0));
@@ -3824,17 +3791,17 @@
     }
     // the card for the selected room
     if (sel) {
-      const cw = 300, ch = 150, x = W - cw - 18, y = H - ch - 56, kind = wayDown(sel) ? 'down' : MAPT[sel.type] ? MAPT[sel.type].icon : hasNote(sel) ? 'note' : !(sel.visited || sel.current) ? 'unknown' : null;
+      const cw = 290, ch = 140, x = W - cw - 16, y = H - ch - 50, kind = wayDown(sel) ? 'down' : MAPT[sel.type] ? MAPT[sel.type].icon : hasNote(sel) ? 'note' : !(sel.visited || sel.current) ? 'unknown' : null;
       plate(ctx, x, y, cw, ch, C.p1, { r: 10 });
       if (kind) mapIcon(ctx, kind, x + 30, y + 32, 15, kind === 'unknown' ? '#cdbda5' : (MAPT[sel.type] || {}).col || '#ffd36b');
       txt(ctx, fit(ctx, roomName(sel).toUpperCase(), cw - (kind ? 70 : 36), 18, 800, 1.5), x + (kind ? 54 : 18), y + 38, 18, C.white, 'left', 800, 1.5);
-      const st = sel.current ? 'You are here' : !(sel.visited) ? 'Not visited yet' : sel.cleared ? 'Cleared' : 'Not cleared yet';
-      txt(ctx, st, x + 18, y + 66, 14, sel.current ? C.p1 : C.dim, 'left', 700);
+      const st = (!(sel.visited || sel.current) ? 'Not visited yet' : sel.cleared ? 'Cleared' : 'Not cleared yet') + (sel.current ? '  ·  you are here' : '');
+      txt(ctx, st, x + 18, y + 62, 14, sel.current ? C.p1 : C.dim, 'left', 700);
       const lw = leftWords(sel);
-      txt(ctx, fit(ctx, lw ? 'Still here: ' + lw : hasNote(sel) ? 'A note is waiting here' : '', cw - 36, 14, 600), x + 18, y + 88, 14, C.text, 'left', 600);
-      const by = y + ch - 46, kk = mapKeys(v).find((q) => /travel/i.test(q[1]));
+      txt(ctx, fit(ctx, lw ? 'Still here: ' + lw : hasNote(sel) ? 'A note is waiting here' : '', cw - 36, 14, 600), x + 18, y + 84, 14, C.text, 'left', 600);
+      const by = y + ch - 44, kk = mapKeys(v).find((q) => /travel/i.test(q[1]));
       if (v.canTravel) { paintPlate(ctx, x + 14, by, cw - 28, 34, 7, C.p1, true); txt(ctx, (kk ? '[' + kk[0] + ']  ' : '') + 'TRAVEL HERE', x + cw / 2, by + 23, 16, C.ink, 'center', 800, 2); }
-      else { slotPlate(ctx, x + 14, by, cw - 28, 34, 7); txt(ctx, fit(ctx, v.reason || (sel.current ? 'You are already here' : "Can't travel there"), cw - 50, 14, 700), x + cw / 2, by + 22, 14, C.dim, 'center', 700); }
+      else { slotPlate(ctx, x + 14, by, cw - 28, 34, 7); txt(ctx, fit(ctx, v.reason || (sel.current ? 'Pick another room' : "Can't travel there"), cw - 50, 14, 700), x + cw / 2, by + 22, 14, C.dim, 'center', 700); }
     }
     // button hints for the device in use
     {

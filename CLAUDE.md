@@ -12,6 +12,9 @@ These are settled. Don't reopen them; build on them.
 
 - **Name:** NUTS & BOLTZ, with an ampersand (never the word "and") and a Z. It was called LOOPBORN; that word survives only in save keys,
   `window.loopbornDesktop` and ids, which must not change. File names use `NutsBoltz`.
+- **It must feel like an indie studio made it, never like a mobile game.** No pop-ups that beg for attention, no badges, confetti, bouncing buttons,
+  reward showers, candy gloss or glow on everything. Few words, a quiet screen in a fight, confident type and spacing, one light source, texture and wear,
+  animation with weight, and details nobody asked for. When in doubt, take something away.
 - **Menu theme:** a warm robot workshop (steel plates, hex nuts, bolts, lamp light). The owner disliked the neon sci-fi menus.
 - **Feel:** systems work like Returnal (time loop, dash, alt-fire, overheat timing, risky items, shops), but nothing is copied:
   no Returnal names, enemies, bosses, maps, guns, text or art. "Very similar, not the same."
@@ -34,7 +37,9 @@ These are settled. Don't reopen them; build on them.
   There are only 5 or 6 colors, all open. **The two players can never have the same color**; the same character build is fine.
   Robots can be changed **at any time**, also in the middle of a run (pause, then Robot locker).
 - **Steel Boy is a secret.** Nothing in the menus, locker, achievements or README may hint at him before he is earned. Holding **L2 + R2** (keyboard: B + Y)
-  while starting or continuing a loop dresses only the player holding them. The suit stays on until the game is closed or that player changes robots.
+  while choosing Play, a game, or starting a loop dresses the player holding them, and **both players can be him at once**, in different colors.
+  He starts red; while the partner is red he is **black**, and red again when the partner changes. He can wear any color, and **black is his alone**.
+  The suit stays on until the game is closed or that player changes robots.
 - **Character sheet (after the trailer, once the characters are finished):** a glossary *outside* the game with every character, head, body and item, and what unlocks each.
 - **Co-op is separate:** each player has their own echoes, vestige, upgrades, gun mastery, Faults, rebuilds and their own copy of every item on the ground.
   A pickup pays both players in full, so nobody races for it. **Only character unlocks (and the achievement list) are shared.**
@@ -88,6 +93,8 @@ Or open `index.html` in a browser. The tools need Playwright (preinstalled in Cl
 | `separate.js` | Co-op wallets, loot and upgrades are separate; the Options menu |
 | `guns.js`, `items.js` | Every gun, alt-fire and item |
 | `load-times.js [slow-down]` | Waiting times: start-up, new game, every room |
+| `boss-fight.js <floor> <ok, weak or new> <seconds> <co-op>`, `boss-shots.js` | How hard and long the bosses are (`new` plays like a beginner); pictures of them |
+| `light-auto.js` | The lighting lowers itself on slow PCs and recovers |
 | `perf.js` | Drawing cost per part |
 | `fair-fight.js <floor 0-2> <ok or weak> <seconds> <co-op 0 or 1>` | How much health normal rooms cost a simple dodging bot, with no healing |
 | `screenshots.js [floors]`, `shop-shot.js` | Pictures of real play |
