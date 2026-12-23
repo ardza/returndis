@@ -1366,8 +1366,9 @@ function drawBlock(o) {
     }
   }
   // fade a tall block while someone is hidden behind it
-  const hid = o.level > 1 && players.some(p => p.x > o.x - 8 && p.x < o.x + o.w + 8 && p.y < o.y + 4 && p.y > o.y - H - 12);
-  o.fade = lerp(o.fade == null ? 1 : o.fade, hid ? 0.5 : 1, 0.2); ctx.globalAlpha = o.fade;
+  const behind = p => p.x > o.x - 10 && p.x < o.x + o.w + 10 && p.y < o.y + 4 && p.y > o.y - H - 12;
+  const hid = o.level > 1 && (players.some(behind) ? 0.35 : enemies.some(e => !e.dead && behind(e)) ? 0.6 : 0);
+  o.fade = lerp(o.fade == null ? 1 : o.fade, hid || 1, 0.25); ctx.globalAlpha = o.fade;
   ctx.drawImage(o.sprite, o.x - M, o.y - H - M, o.w + M * 2, o.h + H + M * 2); ctx.globalAlpha = 1;
 }
 function drawPlayerFull(p) {
