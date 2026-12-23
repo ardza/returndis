@@ -3,10 +3,13 @@
  *
  * The goal, in one sentence: beat the three guardians, bring back nine ship parts,
  * and fly the whole town of Tarry out of a Monday that keeps repeating.
- * The heroes are the town's two salvage robots, call signs ONE and TWO.
+ * The heroes are two brothers, the town's salvage robots, call signs ONE and TWO.
+ * Their mother is TALLY, the Loop Terminal: she built them and rebuilds them every morning.
+ * ONE is older by four minutes and never lets it go. Tally is "she"; the Recurrent is "it"
+ * until the third win, when everybody finds out who it is.
  *
  * Stage 1 (wins 0-2)  fix the ship      nine parts, three from each guardian
- * Stage 2 (wins 3-5)  go back for Tally the machine still holding the day shut
+ * Stage 2 (wins 3-5)  bring Mom home     Tally is the one still holding the day shut
  * Stage 3 (wins 6+)   mend more Mondays endless victory laps
  *
  *   G.story.event(name, info)            run events; decides whether anyone talks
@@ -79,13 +82,13 @@
       const n = partsOf(f);
       return n < 3 ? `Take the ${PARTS[f][n]} from the ${BOSS[f]}` : `Get past the ${BOSS[f]} and keep going`;
     }
-    if (s === 2) return f === 2 ? "Beat the Recurrent. Loosen Tally's grip" : `Go back for Tally. Get past the ${BOSS[f]}`;
+    if (s === 2) return f === 2 ? 'Beat the Recurrent. Bring Mom home' : `Go back for Mom. Get past the ${BOSS[f]}`;
     return f === 2 ? 'Beat the Recurrent. Mend this Monday' : `Another Monday to mend. Beat the ${BOSS[f]}`;
   }
   function progress() {
     const w = wins(), s = stage(w);
     if (s === 1) return { label: 'Fix the ship: parts recovered', have: haveParts(), need: 9 };
-    if (s === 2) return { label: 'Go back for Tally: rings opened', have: w - 3, need: 3 };
+    if (s === 2) return { label: 'Bring Mom home: rings opened', have: w - 3, need: 3 };
     const n = w - 6;
     return { label: 'Mondays mended so far: ' + n, have: n % 5, need: 5 };
   }
@@ -119,23 +122,28 @@
   const R = (c, ...d) => ({ c, d, r: 1 });
   const LINES = {
     loop_start: [
-      L((c) => c.loop === 1 && !c.coop, ['ODILE', "Line's good. Two is up here on the radio with me. Go down, get the parts, mind the flowers."]),
-      L((c) => c.loop === 1 && c.coop, ['ODILE', "Line One, Line Two, you're both clipped on. If either of you asks who's in charge, it's me."]),
-      L((c) => c.loop === 2, ['TALLY', 'Welcome back. It is Monday. Again. I found nearly all of your screws.']),
-      L((c) => c.loop === 3 && c.depth < 1, ['ODILE', 'Same breakfast, same eggs. Nine parts and we fly out of here. Do it for the eggs.']),
+      L((c) => c.loop === 1 && !c.coop, ['ODILE', "Line's good. Your brother is up here on the radio with me. Go down, get the parts, mind the flowers."]),
+      L((c) => c.loop === 1 && c.coop, ['ODILE', "Line One, Line Two, you're both clipped on. Before you two start arguing about who's in charge, it's me."]),
+      L((c) => c.loop === 2, ['TALLY', 'Welcome back, dear. It is Monday. Again. I found nearly all of your screws. Wipe your feet.']),
+      L((c) => c.loop >= 3, ['ONE', "I'm the oldest, so I'm in charge."], ['TWO', 'By four minutes.'], ['ONE', "And they were a very responsible four minutes."]),
+      L((c) => c.loop >= 4 && c.depth < 1, ['ODILE', 'Same breakfast, same eggs. Nine parts and we fly out of here. Do it for the eggs.']),
       L((c) => c.loop >= 4 && c.depth < 1, ['TALLY', 'Vestige comes back up with you. Echoes do not. Neither does dignity, I am told.']),
       L((c) => c.loop >= 5 && c.depth < 1, ['TWO', 'I told Harlan about the loop today. He took it really well.'], ['ODILE', 'And?'], ['TWO', 'At 6:12 he forgot.']),
+      L((c) => c.loop >= 5, ['TWO', "Mom asked where her good spanner went. I covered for you."], ['ONE', 'I gave it to you.'], ['TWO', 'Then I covered for me.']),
       L((c) => c.loop >= 6, ['TALLY', 'You lean left when you dodge. If I have noticed, so has everything down there.']),
-      L((c) => c.loop >= 7 && c.depth < 3, ['ONE', 'Where did you learn to swim?'], ['TWO', 'The quarry. My brother pushed me in.'], ['ONE', "You're a robot."], ['TWO', '...Huh.']),
-      L((c) => c.loop >= 9, ['ODILE', 'The mayor asked where I got you two. I said you came free with the winch.']),
+      L((c) => c.loop >= 7 && c.depth < 3, ['ONE', 'Where did you learn to swim?'], ['TWO', 'The quarry. My brother pushed me in.'], ['ONE', "I'm your brother."], ['TWO', '...Did you push me in a quarry?']),
+      L((c) => c.loop >= 8 && c.coop, ['TALLY', 'Somebody came home with a dent shaped like an elbow. Stop hitting your brother.'], ['TWO', 'Which one of us?'], ['TALLY', 'Yes.']),
+      L((c) => c.loop >= 8 && !c.coop, ['TALLY', 'Your brother says he could do this with his eyes off. Your brother may do the dishes.']),
+      L((c) => c.loop >= 9, ['ODILE', 'The mayor asked me where you two came from. I told him to go and ask your mother.']),
       L((c) => c.depth === 1, ['ODILE', "It's Tuesday. A real one. Nobody knows what to do with it. Go and fetch us a Wednesday."]),
       L((c) => c.depth === 1, ['TWO', 'People keep asking what happens next. I love that. Nobody has asked that in ages.']),
       L((c) => c.depth === 2, ['ODILE', "{have} parts of nine. Everybody's packing. Harlan is packing his anvil."]),
       L((c) => c.depth === 2, ['TWO', "So we help fix that ship, and then it's a hundred years old and we find it. I need to be switched off for a bit."]),
       L((c) => c.depth === 3, ['ODILE', "We're parked right above you with the engine on. Take your time. Not too much time."]),
       L((c) => c.depth >= 3 && c.depth < 6, ['TALLY', 'Odile told me what I turn into. I would like it noted that I have excellent follow-through.']),
+      L((c) => c.depth >= 3 && c.depth < 6, ['ONE', "We're going down to get you, Mom."], ['TALLY', 'I am right here, dear.'], ['ONE', 'The other you.'], ['TALLY', 'Oh. Then take her something warm.']),
       L((c) => c.depth >= 4 && c.depth < 6, ['ODILE', 'Harlan has started a choir up here. Please hurry.']),
-      L((c) => c.depth >= 6, ['TALLY', 'New Monday, same hole. They have no idea we are coming. This is my favourite bit.']),
+      L((c) => c.depth >= 6, ['TALLY', 'New Monday, same hole. They have no idea we are coming. This is my favorite part.']),
       L((c) => c.depth >= 6, ['ODILE', 'Another town, another me. Be polite to her. She has had a very long day.']),
       R((c) => c.loop > 5, ['TALLY', 'Loop {loop}. I would bake a cake, but it would only be {day} cake.']),
       R((c) => c.loop > 3, ['ODILE', 'Both lines are good. Down you go.']),
@@ -150,7 +158,7 @@
       L(null, ['TWO', 'Three hills, and one has a notch in it. I know that view. Why do I know that view?']),
       L((c) => c.depth === 2, ['ODILE', "That glass is where we take off from. Don't scratch the launch pad."]),
       L((c) => c.depth >= 3 && c.depth < 6, ['TALLY', 'You can wave to the ship from here. Harlan is waving back. He has been waving for some time.']),
-      R(null, ['TALLY', 'The glass is nine metres thick. You will not fall through. Worry about everything else.']),
+      R(null, ['TALLY', 'The glass is nine meters thick. You will not fall through. Worry about everything else.']),
     ],
     floor2: [
       L(null, ['TWO', "That's the end of the rope, Odile."], ['ODILE', "Then I'll tie on some more. Last guardian's down there. Keep walking."]),
@@ -160,10 +168,11 @@
     ],
     room_treasure: [
       L(null, ['TALLY', 'A clean mod. The ship is full of spares. Whoever packed it packed properly.']),
-      R((c) => c.loop > 4, ['TWO', 'Ooh. Presents.']),
+      R((c) => c.loop > 4, ['TWO', 'Ooh. Presents.'], ['ONE', 'Oldest first.']),
     ],
     room_shop: [
       L(null, ['TALLY', 'The Mod Shop. It takes echoes, which are loose seconds. So yes, time is money. Sorry.']),
+      L(coop, ['TWO', 'Can I borrow some echoes?'], ['ONE', 'No.'], ['TWO', "I'm telling Mom."], ['TALLY', 'Mom heard. No.']),
       R((c) => c.loop > 4, ['ODILE', "Don't haggle with the shop. I tried once. It put the price up."]),
     ],
     room_graft: [
@@ -172,11 +181,11 @@
     ],
     room_malign: [
       L(null, ['TALLY', 'These work very well and will also break something in you. I thought you should have both facts.']),
-      R((c) => c.loop > 4, ['TWO', "It's glowing red and it's humming. I say we touch it."]),
+      R((c) => c.loop > 4, ['TWO', "It's glowing red and it's humming. I say we touch it."], ['ONE', 'You said that about the toaster.']),
     ],
     boss_intro0: [
       L(null, ['GARDEN', 'LUNCH IS SERVED. 406 PLACES. SIT DOWN.']),
-      L(null, ['TALLY', 'That was the ship\'s kitchen garden. I have told it you are robots. It says you look thin.']),
+      L(null, ['TALLY', 'That was the ship\'s kitchen garden. I have told it you are robots. It says my boys look thin. The nerve.']),
       L((c) => c.depth >= 1, ['ODILE', "Don't feel bad about it. It'll have grown back by breakfast."]),
       R((c) => c.loop > 5, ['GARDEN', 'YOU LEFT WITHOUT FINISHING. SIT DOWN.']),
     ],
@@ -188,9 +197,10 @@
     ],
     boss_intro2: [
       L((c) => c.depth < 3, ['REC', 'Four hundred and four. Four hundred and five. Four hundred and... who is there?']),
+      L((c) => c.depth < 3, ['REC', 'You are late. Wipe your feet.'], ['TWO', 'Did it just tell us to wipe our feet?']),
       L((c) => c.depth < 3, ['REC', 'You again. Left foot first. Same as last time.']),
       L((c) => c.depth >= 3 && c.depth < 6, ['REC', 'Do not make me drop them. Please. I was told to hold.']),
-      L((c) => c.depth === 4 || c.depth === 5, ['REC', 'I know you two. Did I make you? I think I did that on a good day.']),
+      L((c) => c.depth === 4 || c.depth === 5, ['REC', 'I know you two. I made you, on a good day. One of you was four minutes early.']),
       R((c) => c.depth >= 6, ['REC', 'Is it you? Is it time? No. I had better make sure.']),
       R((c) => c.depth < 6, ['REC', 'You may not have the day. I am still using it.']),
     ],
@@ -206,6 +216,7 @@
       L(null, ['REC', 'I was told to hold. I am holding.']),
       L(null, ['REC', 'If I let go, they fall.']),
       L((c) => c.depth >= 3 && c.depth < 6, ['REC', "Is Odile well? No, don't tell me. I'm working."]),
+      L((c) => c.depth >= 3 && c.depth < 6, ['REC', 'Have you had breakfast? Answer quickly. I am holding something.']),
       R(null, ['REC', 'One more minute. One more. One more.']),
     ],
     boss_down0: [
@@ -219,26 +230,28 @@
     ],
     boss_down2: [
       R((c) => c.depth < 3, ['ODILE', 'You did it. You actually did it. Hold on tight, both lines coming up!']),
-      R((c) => c.depth >= 3 && c.depth < 6, ['REC', 'Oh. That was easier to put down than I expected.']),
+      R((c) => c.depth >= 3 && c.depth < 6, ['REC', 'Oh. That was easier to put down than I expected. Thank you, boys.']),
       R((c) => c.depth >= 6, ['TALLY', 'And that is me sorted out. Lovely work. Hold on, coming up.']),
     ],
     first_kill: [
       L((c) => c.loop === 1, ['TALLY', 'Those gold bits are echoes. Loose seconds. Pick them up, I hate waste.']),
+      L((c) => c.loop > 1 && c.coop, ['ONE', 'That one was mine.'], ['TWO', "We're not keeping score."], ['ONE', 'One to nothing.']),
       L((c) => c.loop > 1, ['ODILE', "That's one. Only all the others to go."]),
       R((c) => c.loop > 3, ['TALLY', 'It will be back tomorrow. So will you. It is a very fair system.']),
     ],
     low_hp: [
       L(null, ['TALLY', 'Your panel says you are fine. Your panel is being polite.']),
-      R(solo, ['TWO', "Hey. Slow is fine. Slow is still in one piece."]),
-      R(coop, ['ODILE', '{who} is in trouble down there. Somebody get in front.']),
+      R(solo, ['TWO', "Slow down. If you break, I'm the one who has to tell Mom."]),
+      R(coop, ['ODILE', '{who} is in trouble down there. Go and stand in front of your brother.']),
       R(null, ['ODILE', "You're leaking oil. Back off, cool down, then shoot."]),
     ],
     ally_down: [
-      L(null, ['TALLY', 'One of you is down. Stand close, hold on, and I can restart them. This is why I made two.']),
-      R(null, ['ODILE', 'Get to them! Nobody gets left down there.']),
+      L(null, ['TALLY', 'Your brother is down. Stand close, hold on, and I can restart him. This is why I made two.']),
+      R(null, ['ODILE', 'Get to your brother! Nobody gets left down there.']),
     ],
     ally_revived: [
       L(null, ['TWO', 'I had it under control.'], ['ONE', 'You were lying down.']),
+      L(null, ['ONE', "We don't have to tell Mom about that."], ['TALLY', 'This is an open channel, dear.']),
       R(null, ['TALLY', 'Two lines again. Good. I prefer an even number.']),
       R(null, ['ONE', 'Thanks. I could see the workbench for a second.']),
     ],
@@ -247,12 +260,12 @@
       R(null, ['ODILE', "That one's glitched. If you start smelling toast, that's normal."]),
     ],
     fault: [
-      L(null, ['TALLY', 'Fault logged. Your warranty ran out before you were built.']),
+      L(null, ['TALLY', 'Fault logged. There is no warranty, dear. I made you on a workbench with a butter knife.']),
       R(null, ['ODILE', 'Keep busy and it clears itself. Same as a bad mood.']),
     ],
     log_first: [L(null, ['TALLY', "You found somebody's notes. I will keep them in the Archive, up at the Terminal."])],
     log_half: [L(null, ['ODILE', "You're really reading all of those? Fine. Then I suppose we should talk. After."])],
-    log_all: [L(null, ['TALLY', 'That is every note there is. You are now the best-read robots in Tarry. There are two.'])],
+    log_all: [L(null, ['TALLY', 'That is every note there is. I am very proud. I would put it on the fridge, if we had a fridge.'])],
   };
   const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
   for (const k in LINES) for (const e of LINES[k]) e.id = hash(k + e.d[0][1]);
@@ -267,20 +280,20 @@
     { id: 'v3', f: 0, title: 'Lunch', speaker: 'Ines Quill, plant doctor', face: 'WOMAN',
       text: "All of it came from the ship's garden deck. It was built to feed a crowd, and it never got the order to stop. It still grows 406 lunches a day. When nobody turns up to eat, it goes out looking for them. So the Sporelings are, technically, lunch. I've asked the crew to stop calling them that. They have not stopped." },
     { id: 'v4', f: 0, title: 'Notice to Residents', speaker: 'Mayor Sol Addy', face: 'MAN',
-      text: "The clock in the square stopped at 6:12 last night. I've asked Penn to look at it. Until then, please guess. Also, would the owner of the two robots please stop them leaving oil on the chapel steps. Thank you.\n\nTALLY, added below: he has put this notice up 31 times. He is proud of it every time. It's a good notice." },
+      text: "The clock in the square stopped at 6:12 last night. I've asked Penn to look at it. Until then, please guess. Also, would the mother of the two robots please stop them leaving oil on the chapel steps. Thank you.\n\nTALLY, added below: he has put this notice up 31 times. He is proud of it every time. It's a good notice. I have spoken to the boys." },
     { id: 'v5', f: 0, title: 'Hold That', speaker: 'Odile Penn, winch boss', face: 'ODILE',
-      text: "We found the Terminal at the back of the wreck, bolted to the floor and still warm. It woke up when I said hello. I asked what it did. \"I hold things,\" it said. Hold what? \"What have you got?\" Then on Monday the black water came up, with 406 people standing right there, and about a minute left. So I pointed at the clock and said: hold that." },
+      text: "We found the Terminal at the back of the wreck, bolted to the floor and still warm. She woke up when I said hello. I asked what she did. \"I hold things,\" she said. Hold what? \"What have you got?\" Then on Monday the black water came up, with 406 people standing right there, and about a minute left. So I pointed at the clock and said: hold that." },
     { id: 'v6', f: 0, title: 'The Stamp', speaker: 'Harlan Voss, salvage crew', face: 'MAN',
-      text: "Every repaired plate in this ship has a little stamp on it. Three lines and a half circle. I took a rubbing and showed it round at breakfast. Penn went the colour of milk. She says it's a common stamp. It is not a common stamp. It's painted over her workshop door. She opened that workshop in the spring." },
+      text: "Every repaired plate in this ship has a little stamp on it. Three lines and a half circle. I took a rubbing and showed it round at breakfast. Penn went the color of milk. She says it's a common stamp. It is not a common stamp. It's painted over her workshop door. She opened that workshop in the spring." },
     { id: 'v7', f: 0, title: 'What Vestige Is', speaker: 'Tally, Loop Terminal', face: 'TALLY',
       text: "People waste time. I mean that kindly. Four minutes looking for keys. Ten minutes at a window. Nobody misses it, so I collect it. That is vestige, and it's the only thing that stays put when the day goes back. I did ask permission. Mrs Voss said, \"Take it, love. I was only waiting for the kettle.\" Then I asked if I could have the kettle." },
     { id: 'v8', f: 0, gate: 1, title: 'Taped Inside a Cupboard', speaker: 'Not signed', face: 'NOTE',
-      text: "To whoever opens this. Sorry about the landing. She flies herself, but she never learned to park. Everything you need is on board. Use the hull, the mods, the seeds, and the stubborn machine in the back. Please be nice to the machine. It waited a very long time. We got where we were going. It's lovely here. There are plums. Come and see." },
+      text: "To whoever opens this. Sorry about the landing. She flies herself, but she never learned to park. Everything you need is on board. Use the hull, the mods, the seeds, and the stubborn machine in the back. Please be nice to her. She waited a very long time. We got where we were going. It's lovely here. There are plums. Come and see." },
     // Floor 2 — The Glass Expanse
     { id: 'g1', f: 1, title: "There's a Sun Down Here", speaker: 'Harlan Voss, salvage crew', face: 'MAN',
-      text: "Eleven hundred metres down a hole, and there's a sun. Not a lamp. A sun. It comes up, it goes down, it burnt the back of my neck. The crew wanted a meeting about it, so we had a meeting about it. Findings: there is a sun down here. Motion to go home for tea and send the robots next time: carried, nine votes to none." },
+      text: "Eleven hundred meters down a hole, and there's a sun. Not a lamp. A sun. It comes up, it goes down, it burnt the back of my neck. The crew wanted a meeting about it, so we had a meeting about it. Findings: there is a sun down here. Motion to go home for tea and send the robots next time: carried, nine votes to none." },
     { id: 'g2', f: 1, title: 'Not a Crater', speaker: 'Ines Quill, plant doctor', face: 'WOMAN',
-      text: "The sand down here didn't melt slowly. It was one flash, hotter than any furnace, pointing straight down. The glass is nine metres thick in the middle and thin as a window at the edges. A perfect circle. I kept calling it a crater. It isn't one. Craters are made by something arriving. This was something leaving." },
+      text: "The sand down here didn't melt slowly. It was one flash, hotter than any furnace, pointing straight down. The glass is nine meters thick in the middle and thin as a window at the edges. A perfect circle. I kept calling it a crater. It isn't one. Craters are made by something arriving. This was something leaving." },
     { id: 'g3', f: 1, title: 'Postcard', speaker: 'Two, second line', face: 'TWO',
       text: "I stopped to charge on a ridge with a nice view. Three hills, and the middle one has a notch in it. It took me half a battery to work it out. That's the view from the chapel steps. Odile has it on a postcard over the winch. This place isn't like home, Odile. It is home. Somebody just took the town out of it." },
     { id: 'g4', f: 1, title: 'Down Is Later', speaker: 'Odile Penn, winch boss', face: 'ODILE',
@@ -288,9 +301,9 @@
     { id: 'g5', f: 1, title: 'It Ripples', speaker: 'Rafi Oye, engineer', face: 'MAN',
       text: "The mirror field is done! Nine thousand panes, all following the sun, all pointing at one spot, to give the ship a good hard shove. The kids call it the Leviathan, because of how it ripples. I gave it one instruction: chase the light and don't stop. Somebody should switch it off after we've gone. I'll add it to the list. It's a long list." },
     { id: 'g6', f: 1, title: 'No Receipt', speaker: 'Tally, Loop Terminal', face: 'TALLY',
-      text: "Two asked me who ordered two robots, so I checked the town books. People living in Tarry: 406. Winches, one. Mayors, one, thankfully. Robots ordered: none. Robots delivered: none. There is no crate, no receipt and no instruction leaflet, and yet there you both are, dripping on my floor. I told Odile I had checked. Odile said not to bring it up right before a dive." },
+      text: "Two asked me who ordered him. He had heard that robots get ordered. So I checked the town books. People living in Tarry: 406. Winches, one. Mayors, one, thankfully. Robots ordered: none. There is no crate, no receipt and no leaflet. He looked worried, so I told him the truth. Nobody ordered you, dear. I wanted you. Then he asked what I made him out of, and Odile said not to bring that up right before a dive." },
     { id: 'g7', f: 1, title: 'Chapel Roof', speaker: 'One, first line', face: 'ONE',
-      text: "When I was nine I fell off the chapel roof and landed in the mayor's roses. I've told that story a hundred times. Today Harlan told it. Same roof. Same roses. He's got a scar on his chin and everything. Everyone laughed, and I laughed too. Then I did some thinking. I'm a robot. I was never nine. I went and checked my chin anyway." },
+      text: "When I was nine I fell off the chapel roof and landed in the mayor's roses. I've told that story a hundred times. Today Harlan told it. Same roof. Same roses. He's got a scar on his chin and everything. Everyone laughed, and I laughed too. Then I did some thinking. I'm a robot. I was never nine. I'm not nine now. I told my brother, and he said it was him who fell off." },
     { id: 'g8', f: 1, gate: 1, title: 'Crowd Noise', speaker: 'Ines Quill, plant doctor', face: 'WOMAN',
       text: "The glass remembers sound, if you tap it. So we tapped it. Four hundred people, counting down from ten, all out of time. Somebody's giggling at six. Somebody shouts that they left the stove on, and everyone shouts back that it doesn't matter. Then there's a roar, and then just glass. They weren't screaming. I want that written down. They were cheering." },
     // Floor 3 — The Undertow
@@ -301,15 +314,15 @@
     { id: 'u3', f: 2, title: 'Marks on the Wall', speaker: 'One, first line', face: 'ONE',
       text: "Somebody's been keeping count on the wall. Neat little marks, in fives. I walked along them with the lamp for an hour and never got to the first one. The old marks are nearly worn away. The newest is still sharp. I think there's one for every time we've come down here. Today's is already done. I hadn't told anyone we were coming." },
     { id: 'u4', f: 2, title: 'Why Two', speaker: 'Odile Penn, winch boss', face: 'ODILE',
-      text: "You asked why it has to be two of you. It's because one of anybody always goes back to what worked last time. Same door, same foot, same trick. The thing at the bottom has seen every trick there is. But two of you argue. You bump into each other. You change the plan halfway. Nobody can guess what you're about to do. That's my whole plan. Sorry." },
+      text: "You asked why it has to be two of you. It's because one of anybody always goes back to what worked last time. Same door, same foot, same trick. The thing at the bottom has seen every trick there is. But brothers argue. You bump into each other. You change the plan halfway to win a bet. Nobody can guess what you're about to do. That's my whole plan. Sorry." },
     { id: 'u5', f: 2, title: 'What It Says', speaker: 'One, first line', face: 'ONE',
-      text: "I got close enough to hear it. I was expecting, I don't know, curses. It was counting. \"Four hundred and four. Four hundred and five. Four hundred and six.\" Then a stop, as if it had lost its place, and it went back to one. The thing is, I know that voice. I bought an upgrade from that voice this morning." },
+      text: "I got close enough to hear it. I was expecting, I don't know, curses. It was counting. \"Four hundred and four. Four hundred and five. Four hundred and six.\" Then a stop, as if it had lost its place, and it went back to one. The thing is, I know that voice. That voice told me to wipe my feet this morning." },
     { id: 'u6', f: 2, title: 'If Nobody Says Stop', speaker: 'Tally, Loop Terminal', face: 'TALLY',
-      text: "One asked me what I would do if nobody ever told me to stop. I said I would carry on. That is not me being stubborn. Somebody gave me something to hold. You can't put it down just because they've gone. That's when it matters most. One was quiet for a bit, and then said good night to me, which has not happened before." },
+      text: "One asked me what I would do if nobody ever told me to stop. I said I would carry on. That is not me being stubborn. Somebody gave me something to hold. You can't put it down just because they've gone. That's when it matters most. One was quiet for a bit, and then he hugged my cabinet. I have logged it as a stuck arm." },
     { id: 'u7', f: 2, gate: 1, title: 'A Kettle, a Bicycle, Half a Piano', speaker: 'Tally, Loop Terminal', face: 'TALLY',
-      text: "On the first night I had 406 people, and none to spare. So I asked each of them for one spare part and one minute they remembered well. I got a kettle, a bicycle, half a piano, and the time Harlan fell off the chapel. It came to a bit too much for one robot, so I built two. They started arguing at once. I took that as a good sign." },
+      text: "On the first night I had 406 people, and none to spare. So I asked each of them for one spare part and one minute they remembered well. I got a kettle, a bicycle, half a piano, and the time Harlan fell off the chapel. It came to a bit too much for one boy, so I built two. One was done first, by four minutes, and has mentioned it since. They started arguing at once. I took that as a good sign." },
     { id: 'u8', f: 2, gate: 1, title: 'The List', speaker: 'Odile Penn, winch boss', face: 'ODILE',
-      text: "Mend the hull, done. Fuel, done. Find Harlan, done, twice. Bring Tally. It won't come. It says somebody has to hold the door till we're all through, and it's the one with the grip. I said we'd come back for it. It asked how long. I said it might be a while. It said, \"I'm good at a while.\" So there's one thing left on the list. Go back for Tally." },
+      text: "Mend the hull, done. Fuel, done. Find Harlan, done, twice. Bring Tally. She won't come. She says somebody has to hold the door till we're all through, and she's the one with the grip. I asked what I'm supposed to tell the boys. She said, \"Tell them breakfast is in the oven.\" I said we'd come back for her. She said, \"I'm good at waiting.\" So there's one thing left on the list. Go back for Tally." },
   ];
   const LOG_BY_ID = {};
   LOGS.forEach((l, i) => { l.n = i + 1; LOG_BY_ID[l.id] = l; });
@@ -353,7 +366,7 @@
     { id: 'boss0', boss: 0, text: "THE KITCHEN. She was planted to feed a ship full of people and told never to let anybody go hungry. Then they all got off. She isn't angry. She's worried sick. She's sitting on the ship's green parts, because they're the only thing left that's warm." },
     { id: 'boss1', boss: 1, text: "THE MIRRORS. Nine thousand panes, built to push one ship into the sky on one very bright morning. It worked. Nobody came back to switch it off, so it's still chasing the light. You're covered in lights. You can see the problem." },
     { id: 'boss2', boss: 2, text: '"THAT WHICH WAS ALWAYS HERE." Nobody knows what it is. It lives at the very end of the shaft, counting up to 406 and starting over. It knows how you move. It really, really does not want to let go of Monday.',
-      text2: "TALLY. The same Tally that sells you upgrades, after ten thousand years of doing exactly what Odile asked. It held the day shut so the town could get out, and it held on so long it forgot how to stop. Be gentle. Well. Be thorough, and then be gentle." },
+      text2: "TALLY. Your mother. The same Tally who put your knees back on this morning, after ten thousand years of doing exactly what Odile asked. She held the day shut so the town could get out, and she held on so long that she forgot how to stop. Be gentle. Well. Be thorough, and then be gentle." },
   ];
   const foeDef = (f) => (f.boss != null ? (G.BOSSES || [])[f.boss] : (G.ENEMIES || {})[f.id]);
   function bestiary() {
@@ -369,13 +382,14 @@
     { c: (c) => c.boss === 0, t: ['The garden is glad you stayed for lunch.', "She'd laid a place for you and everything."] },
     { c: (c) => c.boss === 1, t: ['It was chasing the light. You were the light.', 'The Leviathan went back to looking for the sun.'] },
     { c: (c) => c.boss === 2 && c.depth < 3, t: ['It makes a small, neat mark on the wall.', 'It knew you would dodge left.'] },
-    { c: (c) => c.boss === 2 && c.depth >= 3, t: ['"Sorry," it says. "I\'m still holding."', 'Tally knows how you move. Tally built you.'] },
+    { c: (c) => c.boss === 2 && c.depth >= 3, t: ['"Sorry, dear," she says. "I am still holding."', 'Mom knows how you move. Mom built you.'] },
     { c: (c) => c.loop === 1, t: ['You wake up on a workbench in Tarry. It is Monday.'] },
-    { c: (c) => c.coop, t: ['Two lines came up empty. Two robots came down to breakfast.', 'You are both already blaming each other. Good. It worked.'] },
+    { c: (c) => c.coop, t: ['Two lines came up empty. Two brothers came down to breakfast.', 'You are each blaming the other one. Tally says it was both of you.'] },
+    { c: (c) => !c.coop, t: ['Two says he would have dodged that. Two was sitting down.', "Your brother saved you a seat at breakfast. It's the wobbly one."] },
     { c: (c) => c.floor === 0, t: ['The wreck grows over your footprints by teatime.', 'Something green is already nesting in your old chassis.'] },
     { c: (c) => c.floor === 1, t: ['The glass keeps the sound of you swearing. It always will.', 'You were nearly halfway. You were also nearly on fire.'] },
     { c: (c) => c.floor === 2, t: ['So close to the bottom that you could hear it counting.', 'The black water puts you back where it found you.'] },
-    { c: null, t: ['Tally has already found most of your screws.', 'The clock says 6:12. The clock always says 6:12.', "Tally kept your vestige. Tally didn't say a word about the rest.",
+    { c: null, t: ['Tally has already found most of your screws.', 'The clock says 6:12. The clock always says 6:12.', "Tally kept your vestige. She didn't say a word about the rest.",
       'Back up the rope. Same Monday, better plan.', 'Harlan bet on you. Harlan bets on you every time.', "You'll remember where that one was standing.",
       'The ship is still waiting. It is very good at waiting.', 'Nobody in town saw a thing. You looked cool, probably.', 'Same hole. New you. Mostly the same bolts.'] },
   ];
@@ -670,17 +684,25 @@
       ctx.fillStyle = dark; ctx.fill(); ctx.stroke();
     };
     if (id === 'ONE' || id === 'TWO') {
-      shoulders(18, 11);
+      // brothers: one family of head (flat crown, heavy brow, square jaw). ONE keeps his neat; TWO has a bent aerial, a chin patch and a raised brow.
+      const two = id === 'TWO', poly = (...q) => { ctx.beginPath(); for (let i = 0; i < q.length; i += 2) ctx.lineTo(q[i], q[i + 1]); ctx.closePath(); };
+      shoulders(21, 11);
       ctx.translate(0, bob);
-      ctx.fillStyle = mid; ctx.fillRect(-4, -15, 8, 5);
-      ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-13, -35, 26, 21, id === 'ONE' ? 5 : 9) : ctx.rect(-13, -35, 26, 21);
+      ctx.fillStyle = mid; ctx.fillRect(-6, -15, 12, 5);
+      ctx.beginPath(); ctx.moveTo(9, -37); if (two) ctx.lineTo(10, -40); ctx.lineTo(two ? 15 : 10, two ? -42 : -44); ctx.stroke();
+      ctx.beginPath(); ctx.arc(two ? 16 : 10, two ? -42.5 : -45, 1.8, 0, TAU); ctx.fillStyle = rim; ctx.fill();
+      for (const e of [-1, 1]) { poly(e * 13, -31, e * 16.5, -30, e * 16.5, -23, e * 13, -22); ctx.fillStyle = mid; ctx.fill(); ctx.stroke(); }
+      poly(-13.5, -34, -10, -38, 10, -38, 13.5, -34, 13.5, -20, 8, -13, -8, -13, -13.5, -20);
       ctx.fillStyle = dark; ctx.fill(); ctx.stroke();
       ctx.fillStyle = A(col, 0.9);
-      const eh = Math.sin(t * 1.3 + (id === 'TWO' ? 2 : 0)) > 0.98 ? 1 : 5;
-      ctx.fillRect(-8, -27, 5, eh); ctx.fillRect(3, -27, 5, eh);
-      ctx.beginPath(); const ax = id === 'ONE' ? 8 : -8;
-      ctx.moveTo(ax, -35); ctx.lineTo(ax + (id === 'ONE' ? 2 : -2), -42); ctx.stroke();
-      ctx.beginPath(); ctx.arc(ax + (id === 'ONE' ? 2 : -2), -43, 2, 0, TAU); ctx.fill();
+      const eh = Math.sin(t * 1.3 + (two ? 2 : 0)) > 0.98 ? 1 : 4;
+      ctx.fillRect(-9, -28, 6, eh); ctx.fillRect(3, -28, 6, eh);
+      ctx.fillStyle = A(col, 0.6);
+      poly(-11, -32.5, -1.5, -30.5, -1.5, -28.7, -11, -30);
+      ctx.fill();
+      const up = two ? -2.4 : 0; poly(11, -32.5 + up, 1.5, -30.5 + up * 0.5, 1.5, -28.7 + up * 0.5, 11, -30 + up); ctx.fill();
+      ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(-4.5, -17.5); ctx.lineTo(4.5, two ? -19 : -17.5); ctx.stroke();
+      if (two) { ctx.fillStyle = mid; ctx.fillRect(-11, -21, 5, 4); }
     } else if (id === 'TALLY') {
       ctx.fillStyle = dark;
       ctx.fillRect(-17, -40, 34, 30); ctx.strokeRect(-17, -40, 34, 30);
@@ -924,7 +946,7 @@
     ctx.restore();
   }
   function robot(ctx, x, y, s, col, o) {
-    // salvage robot: dark body, coloured edge light. ONE has a square head, TWO a round one.
+    // salvage robot: dark body, colored edge light. The brothers share a square-jawed head; ONE has a straight aerial, TWO a bent one.
     o = o || {};
     const body = o.body || '#0b131c', two = !!o.two;
     ctx.save(); ctx.translate(x, y); ctx.scale(s * (o.flip ? -1 : 1), s); ctx.rotate(o.rot || 0);
@@ -943,11 +965,11 @@
     else limb([[7, -23], [10 + (o.reach || 0) * 4, -17 - (o.reach || 0) * 6], [10 + (o.reach || 0) * 10, -11 - (o.reach || 0) * 12]], 3);
     part(() => { ctx.roundRect ? ctx.roundRect(-8, -26, 16, 17, 3.5) : ctx.rect(-8, -26, 16, 17); });
     limb([[-7, -23], [-11, -17], [-10, -11]], 3);
-    part(() => { const hr = two ? 6.5 : 2.5; ctx.roundRect ? ctx.roundRect(-7.5, -41, 15, 13, hr) : ctx.rect(-7.5, -41, 15, 13); });
+    part(() => { ctx.moveTo(-7.5, -39); ctx.lineTo(-5.5, -41); ctx.lineTo(6, -41); ctx.lineTo(8, -39); ctx.lineTo(8, -31); ctx.lineTo(5.5, -28); ctx.lineTo(-5, -28); ctx.lineTo(-7.5, -31); ctx.closePath(); });
     ctx.fillStyle = col; ctx.fillRect(-1.5, -37, 3, 4.4); ctx.fillRect(3, -37, 3, 4.4);
     ctx.fillStyle = A(col, 0.75); ctx.beginPath(); ctx.arc(0, -18, 2, 0, TAU); ctx.fill();
-    ctx.strokeStyle = A(col, 0.85); ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(two ? 0 : -4, -41); ctx.lineTo(two ? 0 : -5, -47); ctx.stroke();
-    ctx.beginPath(); ctx.arc(two ? 0 : -5, -48, 1.3, 0, TAU); ctx.fill();
+    ctx.strokeStyle = A(col, 0.85); ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(-4, -41); if (two) ctx.lineTo(-4.5, -45); ctx.lineTo(two ? -8 : -5, -47); ctx.stroke();
+    ctx.beginPath(); ctx.arc(two ? -9 : -5, two ? -47.5 : -48, 1.3, 0, TAU); ctx.fill();
     ctx.restore();
     light(ctx, x + 2 * s, y - 35 * s, 20 * s, col, 0.28);
   }
@@ -1536,8 +1558,8 @@
     { art: 'tarry', cap: "This is Tarry. Population 406. It's a small town built around a very big hole." },
     { art: 'wreck', cap: "Down the hole there's a ship. It's old, it's huge, and it could still fly, if it weren't missing nine parts." },
     { art: 'flood', cap: "On Monday, at 6:12 in the evening, black water came up the hole. The whole town had about a minute left." },
-    { art: 'hold', cap: "So Odile Penn switched on a strange machine from the wreck and told it: hold that. It did. Now every day is Monday." },
-    { art: 'goal', cap: "You're the town's two salvage robots. Beat the three guardians, bring back the nine parts, and fly everybody out. If you get smashed, you'll be rebuilt by breakfast.", hold: 1.5 },
+    { art: 'hold', cap: "So Odile Penn turned to Tally, a stubborn old machine from the wreck, and told her: hold that. She did. Now every day is Monday." },
+    { art: 'goal', cap: "Tally has two sons. That's you. You're brothers, you're robots, and you're good at holes. Beat the three guardians, bring back the nine parts, and fly everybody out. If you get smashed, Mom will have you rebuilt by breakfast.", hold: 1.5 },
   ];
   function endingPanels(d) {
     const n = haveParts();
@@ -1556,27 +1578,27 @@
     if (d === 3) return [
       { art: 'boarding', cap: 'Nine parts out of nine. All of Tarry goes aboard with one bag each, except for Harlan, who has four.' },
       { art: 'launch', cap: "They count down from ten, all out of time. The ship goes up so hot that the sand turns to glass. So that's what did that." },
-      { art: 'alone', cap: 'Then the radio crackles. "Four hundred and six, clear," says a small voice. The Recurrent is Tally. It has been holding Monday shut for ten thousand years, so you could all get out.' },
-      { art: 'made', cap: 'And there\'s this. On the first night, everyone in Tarry gave Tally one spare part and one good minute, and Tally built two robots out of them. You weren\'t bought. You were born in the loop.' },
-      { art: 'hover', cap: 'Odile parks the ship over the hills and lowers two lines. "Nobody goes down alone," she says, "and nobody gets left down there. Go and get Tally."' },
+      { art: 'alone', cap: 'Then the radio crackles. "Four hundred and six, clear," says a small voice. You both know that voice. The Recurrent is Mom. She has been holding Monday shut for ten thousand years, so you could all get out.' },
+      { art: 'made', cap: 'You always knew she made you. You never knew what from. On the first night, everyone in Tarry gave her one spare part and one good minute, and she turned them into two brothers. One of you was ready four minutes early.' },
+      { art: 'hover', cap: 'Odile parks the ship over the hills and lowers two lines. "Nobody goes down alone," she says, "and nobody gets left down there. Go and get your mother."' },
     ];
     if (d === 4) return [
-      { art: 'letgo', o: { tally: 1, open: 0.35 }, cap: '"I know you two," says the thing that used to be Tally. "I built you. That was a good day. Did everybody get out?"' },
-      { art: 'alone', cap: 'Everybody but you, you tell it. It thinks about that for a while. "Then I had better finish up," it says. One ring open. Two to go.' },
+      { art: 'letgo', o: { tally: 1, open: 0.35 }, cap: '"I know you two," says what is left of Tally. "You are my boys. You have got mud on you. Did everybody get out?"' },
+      { art: 'alone', cap: 'Everybody but you, Mom. She thinks about that for a while. "Then I had better finish up," she says. One ring open. Two to go.' },
     ];
     if (d === 5) return [
-      { art: 'letgo', o: { tally: 1, open: 0.65 }, cap: '"You came back again," says Tally. "I had a speech ready about why you shouldn\'t. I have lost my place."' },
+      { art: 'letgo', o: { tally: 1, open: 0.65 }, cap: '"You came back again," says Tally. "I had a speech ready about why you shouldn\'t. I have lost my place. Have you both eaten?"' },
       { art: 'hover', cap: 'Two rings open. One to go. Up on the ship, Harlan\'s choir has learned a second song. Nobody asked for a second song.' },
     ];
     if (d === 6) return [
-      { art: 'letgo', o: { tally: 1, open: 1 }, cap: '"Are they clear?" asks Tally. "All of them?" All of them. "Oh," it says. "Good." And after ten thousand years, it lets go.' },
-      { art: 'climb', cap: 'Monday ends. You carry Tally all the way back up on two lines, and it complains about the stairs. There are no stairs.' },
-      { art: 'plums', cap: 'The place they landed has two moons and a great many plums. Population: 409. Tally counts it twice, just for fun.' },
-      { art: 'sendback', cap: 'Then they sweep the floor, leave a note in the kitchen, put a spare Tally in the back, and send the ship to where it all began. Somebody is going to need it.' },
+      { art: 'letgo', o: { tally: 1, open: 1 }, cap: '"Are they clear?" asks Tally. "All of them?" All of them, Mom. "Oh," she says. "Good." And after ten thousand years, she lets go.' },
+      { art: 'climb', cap: 'Monday ends. You carry her all the way back up, one brother on each side, and she complains about the stairs. There are no stairs.' },
+      { art: 'plums', cap: 'The place they landed has two moons and a great many plums. Population: 409. Tally counts it twice, and then she makes everybody breakfast.' },
+      { art: 'sendback', cap: 'Then they sweep the ship, leave a note in the kitchen, and send it back to where it all began. Tally packs a copy of herself. "Somebody has to have the boys," she says.' },
     ];
     return [
       { art: 'beads', cap: "That's another Monday mended. There are more of them, strung out like beads, and in every one it's nearly 6:12." },
-      { art: 'plums', cap: `"That makes ${d - 6}," says Tally, from the good seat under the plum tree. "Same again?" You're already clipping on.` },
+      { art: 'plums', cap: `"That makes ${d - 6}," says Tally, from the good seat under the plum tree. "Off you go, then. Look after your brother." She says it to both of you.` },
     ];
   }
 

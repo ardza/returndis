@@ -7,27 +7,34 @@ The owner decided the trailer is only made once the game is done.
 - Dramatic scenes with the robots, played completely straight. The lines are the joke. The game itself is not a comedy.
 - A voice-over. Voices must be easy to understand; robot effects made an early test hard to follow.
 
-**Scenes:** one robot kneeling over the other in the rain; a slow walk away from an explosion; reaching for a hand over the edge and missing;
-back to back while surrounded; the flood rising behind the town clock; a hero shot on a ridge. Then breakfast. No spoilers about Tally or the ending.
+**Who is in it**
+- **The leads are two brother robots**, ONE and TWO, both guys, made by the same mother. ONE is older by four minutes and never lets it go.
+- **Their mother is Tally**, the old machine who rebuilds them every morning. She is fond of them and very dry (breakfast, wipe your feet, stop hitting your brother).
+- Everyone plays it completely straight, as a big family drama. Nobody winks at the camera.
+- **No deep narrator.** What the narrator used to say is now short text on a black screen, or Tally talking.
 
-**Script draft** (recorded once as a test with computer voices; the owner did not like the deep narrator; the American voices were better but still too monotone)
+**Scenes:** one brother kneeling over the other in the rain; a slow walk away from an explosion; reaching for a hand over the edge and missing;
+back to back while surrounded; the flood rising behind the town clock; a hero shot on a ridge. Then breakfast, with Mom.
+**No spoilers:** the trailer may show that Tally is their mother. It must not show who the last boss is, what the brothers were made from, or the ending.
 
-| Who | Line |
-|---|---|
-| Narrator | In a small town. Built around a very big hole. |
-| Narrator | One day, everything went wrong. So they did the day again. And again. And again. |
-| One | How many times have we died? |
-| Two | Today? |
-| Narrator | Two robots. Nine missing parts. One extremely large plant. |
-| Two | Relax. It's just a plant. |
-| One | It was not just a plant. |
-| Narrator | They will fight. They will fall. They will be back by breakfast. |
-| One | If I don't make it back, tell them, I was brave. |
-| Two | You'll be back in ten minutes. |
-| One | Tell them anyway. |
-| Odile | Bring me back something shiny. |
-| Narrator | From the makers of Monday. Comes, Monday. |
-| Narrator | NUTS & BOLTZ. Die. Breakfast. Repeat. |
+**Script** (about 75 seconds. The owner said it can be its own movie: somewhat relevant to the brothers, but above all catchy and entertaining.
+A rough read with American voices and sound effects, no music, was made. The owner found earlier test voices too monotone, and did not like a deep narrator.)
+
+| Shot | Who | Line |
+|---|---|---|
+| Black. One bolt drops on a workbench, bounces, rolls to a stop. An old metal hand picks it up. | Mom | I built you both... from the same box of parts. |
+| Two small robots asleep on a shelf, side by side. | Mom | There was one bolt left over. I never found out whose it was. |
+| Grown now, walking into a storm, shoulder to shoulder. | One / Two / One | Stay behind me. / You always say that! / And you never do it. |
+| A kitchen doorway, warm light behind her. | Mom / Two / Mom | Look after your brother. / Which one of us? / Yes. |
+| A ridge. The camera rises: the enemy goes on to the horizon. | Two / One | There's thousands of them. / Then we'd better get started. |
+| The battle, shot like a war film. It cuts to silence. One brother is down in the rain, in pieces. | Two / One / Two | No. No, no, no. Get up. Get UP! / If I don't make it... tell Mom I was brave. / Tell her yourself! |
+| Mom alone in the dark workshop. She opens a drawer. | Mom | You can break my boys. You can bend them. You can scatter them across the desert. But I kept... the instructions. |
+| Eyes light up. Two silhouettes in the smoke. | Two / One | Together? / Together. |
+| They run at the camera. Cut to black. | Title | NUTS & BOLTZ |
+| Afterwards, very quiet. Two holds up a single bolt. | Two / One | Hey. Is this yours? / No. |
+| One's arm falls off. | One | Yes. |
+
+Good spare lines from the story writer: "I had two sons. I have had them four hundred times." / "You'll be back in ten minutes." "Tell her anyway."
 
 **Voices:** made with the free Kokoro voice generator (`kokoro-onnx` on PyPI, model files from its GitHub releases). It has 54 voices in several accents,
 and pitch, speed and effects can be changed. Check its licence before release.

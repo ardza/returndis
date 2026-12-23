@@ -29,11 +29,11 @@ A bot finishes full loops, solo and co-op, without errors.
 
 **Premise.** Tarry is a salvage town of 406 people around a very big hole with an old, huge ship at the bottom. On Monday at 6:12 in the
 evening, black water came up the shaft. The winch boss, Odile Penn, told a strange machine from the wreck to "hold that", and it did, so every
-day is now Monday. The machine is Tally, the Loop Terminal. The heroes are the town's two salvage robots, ONE and TWO. When they get smashed,
-Tally rebuilds them by breakfast. In solo play TWO is on the radio.
+day is now Monday. The machine is Tally, the Loop Terminal. The heroes are the town's two salvage robots, ONE and TWO: two brothers, and Tally
+is their mother. When they get smashed, Mom rebuilds them by breakfast. In solo play TWO is on the radio.
 
 **Goal.** Beat the three guardians, bring back the nine ship parts (one per guardian beaten, kept across loops) and fly everybody out.
-Wins 1 to 3 fix and launch the ship, wins 4 to 6 go back for Tally, and win 7 onward mends other stuck Mondays.
+Wins 1 to 3 fix and launch the ship, wins 4 to 6 bring Mom home, and win 7 onward mends other stuck Mondays.
 
 **Twist.** The ship is the town's own, sent back through time. Going down the shaft is going later in time. The last boss, the Recurrent, is Tally,
 still holding Monday shut so everyone can get out. The robots were built on the first night, from one spare part and one good minute from each person.
