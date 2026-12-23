@@ -153,10 +153,18 @@
   // ------------------------------------------------------------------
   // Movement helpers (all work through e.vx/e.vy; core integrates)
   // ------------------------------------------------------------------
+  // A block between a slow monster and its target must not be a safe place to stand: after a second behind it, the
+  // monster walks round (G.steer finds the way) at a real pace, until it can see its target again.
+  function pace(e, dt, speed) {
+    const t = G.target(e), blocked = !!(G.rooms && G.rooms.way && G.rooms.way(e, t.x, t.y));
+    e.hid = blocked ? Math.min(2, (e.hid || 0) + dt) : Math.max(0, (e.hid || 0) - dt * 2);
+    return e.hid > 1 ? Math.max(speed, 80) : speed;
+  }
   // Roam between points near the target; close in quickly when far away.
   function wander(e, dt, speed, minPlayerDist) {
     const t = G.target(e);
     e.wt = (e.wt || 0) - dt;
+    speed = pace(e, dt, speed);
     if (distTo(e, t) > 560) {
       G.steer(e, t.x, t.y, speed * 1.8 + 40, dt);
       e.wx = null;
@@ -179,6 +187,7 @@
     dx /= d;
     dy /= d;
     const s = strafe || 0;
+    speed = pace(e, dt, speed);
     const p = inside(t.x + dx * want - dy * s, t.y + dy * want + dx * s, e.r + 6);
     G.steer(e, p.x, p.y, d > 600 ? speed * 1.8 + 30 : speed, dt);
   }

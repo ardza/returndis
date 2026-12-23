@@ -102,6 +102,7 @@ Or open `index.html` in a browser. The tools need Playwright (preinstalled in Cl
 | `character-sheet.js <folder> [--secrets]` | Makes the parts catalogue (pictures and a PDF); without `--secrets` it gives nothing away |
 | `balance.js`, `unlock-list.js` | Prices, item strength and how fast things unlock over many loops; what unlocks what |
 | `fair-fight.js <floor 0-2> <ok or weak> <seconds> <co-op 0 or 1>` | How much health normal rooms cost a simple dodging bot, with no healing |
+| `hiding.js <floor 0-2> <tries>` | Standing behind a block is never safe for long: every kind of monster comes round it |
 | `screenshots.js [floors]`, `shop-shot.js` | Pictures of real play |
 
 In the browser console, `G._dbg` exposes the game's insides (`newRun`, `startFloor`, `enterRoom`, `step`, `render`, `players`, `run`, `S`, ...).
