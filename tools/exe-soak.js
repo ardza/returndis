@@ -349,7 +349,15 @@ function finish() {
   md.push('', '### Memory', '| at s | part | JS heap MB | whole app MB | processes |', '|---|---|---|---|---|'); for (const m of R.mem.filter((_, i, a) => i % Math.ceil(a.length / 20) === 0 || i === a.length - 1)) md.push(`| ${m.at} | ${m.tag} | ${m.heapMB} | ${m.appMB} | ${m.procs} |`);
   md.push('', 'JS heap after garbage collection: ' + R.gcHeap.map((x) => `${x.tag} ${x.heapMB} MB`).join('; '));
   const logs = R.phases.map((p) => ({ name: p.name, e: p.errors.length, w: p.warnings.length }));
-  md.push('', '### Game log', logs.map((l) => `${l.name}: ${l.e} errors, ${l.w} warnings`).join('; '), '', 'The full log, screenshots and summary.json are in the artifact.');
+  md.push('', '### Game log', logs.map((l) => `${l.name}: ${l.e} errors, ${l.w} warnings`).join('; '));
+  { // the desktop app notes save writes that took over 100 ms (they happen just after the game is answered, so they no longer hold up a frame)
+    const all = logLines(), slow = all.map((l) => /saves: writing (\S+) took (\d+) ms/.exec(l)).filter(Boolean).map((m) => ({ key: m[1], ms: +m[2] }));
+    md.push('', `Save writes over 100 ms: ${slow.length}${slow.length ? `, longest ${Math.max(...slow.map((x) => x.ms))} ms (${slow.slice(0, 12).map((x) => x.key + ' ' + x.ms).join(', ')})` : ''}.`);
+    say(`save writes over 100 ms: ${slow.length}${slow.length ? ', longest ' + Math.max(...slow.map((x) => x.ms)) + ' ms' : ''}`);
+    const warns = [...new Set(all.filter((l) => /\[(warn|error|renderer)\]/.test(l)).map((l) => l.replace(/^\S+ /, '')))];
+    if (warns.length) md.push('', 'Every distinct warning and error line in the log:', '```', ...warns.slice(0, 30), '```');
+  }
+  md.push('', 'The full log, screenshots and summary.json are in the artifact.');
   fs.writeFileSync(path.join(OUT, 'report.md'), md.join('\n') + '\n');
   fs.writeFileSync(path.join(OUT, 'summary.json'), JSON.stringify(R, null, 1));
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md.join('\n') + '\n');
