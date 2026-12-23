@@ -12,7 +12,7 @@ A bot finishes full loops, solo and co-op, without errors.
 | Area | File | State |
 |---|---|---|
 | Engine, controls, auto-aim, saving, co-op | `core.js` | Working |
-| Robot heroes, customization | `hero.js` | Working; 19 characters drawn, Steel Boy included; some animations need polish |
+| Robot heroes, customization | `hero.js` | Working; 19 characters drawn, Stoker included; some animations need polish |
 | Monsters and bosses | `enemies.js` | Floor 1 and the Thornmother redrawn; **floors 2 and 3 still use flat stand-in shapes** |
 | Guns, alt-fires, traits | `weapons.js`, `items.js` | Done: 9 guns, 9 alt-fires, 28 traits |
 | Mods, Glitched Mods, Faults, gadgets, Mod Shop | `items.js`, `mods.js` | Done: 25, 15, 9 and 6 |
@@ -43,7 +43,7 @@ still holding Monday shut so everyone can get out. The robots were built on the 
 1. **Characters:** polish the animations (slide vault, melee, dash) and lower the drawing cost in `hero.js`.
    Core, the locker and achievements already use this layout. Show the owner the sheet.
 2. **Menu theme:** menus are being redone as a warm robot workshop (`ui.js` first, then `feats.js` and `story.js`).
-   Steel Boy is redrawn (smooth helmet, gold faceplate, round chest light). The owner wants him as close to Iron Man as possible: this is a
+   Stoker is redrawn (smooth helmet, gold faceplate, round chest light). The owner wants him as close to Iron Man as possible: this is a
    personal game that will not be sold. If it is ever shared publicly, change him first.
    Monsters are all redrawn. Riptide and Cinderwisp are small at game size; make them bigger if they are hard to see.
 3. **Drawing speed.** Measure on a real graphics card. In software rendering, robots cost about 3 ms each and lighting 14 to 21 ms at 2x size.

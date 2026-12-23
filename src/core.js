@@ -553,7 +553,7 @@ const PCOLORS = ['#7ff7ff', '#9dff7a'], PBUL = ['#8fffe0', '#d4ff9a'];
 const LOOK_ROWS = [['character', 'Character'], ['head', 'Head'], ['body', 'Body'], ['color', 'Color']];
 const lookOpts = k => (k === 'character' ? G.art && G.art.CHARACTERS : G.art && G.art.LOOKS && G.art.LOOKS[k]) || [];
 const lookLocked = (k, i) => k !== 'color' && locked('character', String(i));
-const NBLACK = () => lookOpts('color').length;                                                    // one more colour, only for Steel Boy
+const NBLACK = () => lookOpts('color').length;                                                    // one more colour, only for Stoker
 const colorAt = i => i === NBLACK() && i ? G.art.LOOKS.black : lookOpts('color')[i];
 const suitOn = i => !!(S.suit && S.suit[i] && suitIndex() >= 0);
 const pickedColor = i => suitOn(i) ? S.suit[i].c : save.looks[i].color;                           // null: a suit nobody chose a colour for yet
@@ -565,7 +565,7 @@ function fixLooks(who = 1) {                                                    
   for (const L of save.looks) for (const k of ['head', 'body', 'color']) { const n = lookOpts(k).length + (k === 'color' && si >= 0 && L.head === si && L.body === si ? 1 : 0); if (n && (L[k] >= n || lookLocked(k, L[k]))) L[k] = 0; }
   const n = lookOpts('color').length; if (!suitOn(who)) for (let g = 0; g < n && colorTaken(who, save.looks[who].color); g++) save.looks[who].color = (save.looks[who].color + 1) % n;
 }
-// The secret suit: hold L2 + R2 (or B + Y on the keyboard) while choosing Play, a game, or starting a loop, and that player is Steel Boy; both can.
+// The secret suit: hold L2 + R2 (or B + Y on the keyboard) while choosing Play, a game, or starting a loop, and that player is Stoker; both can.
 // It is never saved with the looks and never listed as locked, so nothing in the menus gives it away. S.suit[i] is null or { c: chosen colour or null }.
 // Nobody chose a colour: red, or black while the partner is red. Changing the character, head or body takes the suit off; the colour can be changed freely.
 const SUIT = 'steelboy';

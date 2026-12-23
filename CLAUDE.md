@@ -33,10 +33,10 @@ These are settled. Don't reopen them; build on them.
 - **Heroes:** sleek, human-sized **robots**, *not mechs*. Real animated characters with very smooth animation, never dots or blobs.
   The owner approved the style of the first six (Courier, Drifter, Seer, Duelist, Tinker, Sprinter) and wants more like them.
 - **Customization:** each player picks a **head**, a **body** and **one main color**. The accent color never changes.
-  Four characters are open at the start, and 15 to 20 in total are unlocked by playing (18 plus one special, Steel Boy). Unlocking a character gives its head and body.
+  Four characters are open at the start, and 15 to 20 in total are unlocked by playing (18 plus one special, Stoker). Unlocking a character gives its head and body.
   There are only 5 or 6 colors, all open. **The two players can never have the same color**; the same character build is fine.
   Robots can be changed **at any time**, also in the middle of a run (pause, then Robot locker).
-- **Steel Boy is a secret.** Nothing in the menus, locker, achievements or README may hint at him before he is earned. Holding **L2 + R2** (keyboard: B + Y)
+- **Stoker is a secret** (called Steel Boy at first; his id stays `steelboy`, never rename it). Nothing in the menus, locker, achievements or README may hint at him before he is earned. Holding **L2 + R2** (keyboard: B + Y)
   while choosing Play, a game, or starting a loop dresses the player holding them, and **both players can be him at once**, in different colors.
   He starts red; while the partner is red he is **black**, and red again when the partner changes. He can wear any color, and **black is his alone**.
   The suit stays on until the game is closed or that player changes robots.

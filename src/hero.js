@@ -46,7 +46,7 @@
     C('spotter', 'Spotter', 'Has already counted the bullets.', 0, 'Twin Lens', 'Padded Vest'),
     C('drip', 'Drip', 'Does its best thinking underwater.', 1, 'Fishbowl', 'Diving Shell'),
     C('tassel', 'Tassel', 'Calm hands, very quick feet.', 3, 'Topknot', 'Sash and Wraps'),
-    C('steelboy', 'Steel Boy', 'Built it himself. Still no pockets.', 3, 'Steel Mask', 'Jet Armor'),
+    C('steelboy', 'Stoker', 'Built it himself. Still no pockets.', 3, 'Steel Mask', 'Jet Armor'),
   ];
   const CHARACTERS = CAST.map(({ id, name, tag, color }) => ({ id, name, tag, color }));
   // hex = main paint, ui = bright version for outlines, panels and name tags
@@ -57,7 +57,7 @@
       paint('Marigold', '#dba122', '#ffd43d'), paint('Cobalt', '#2374dc', '#45a4ff'), paint('Fern', '#3c9548', '#5fe06a'),
       paint('Crimson', '#c2313a', '#ff5555'), paint('Porcelain', '#d0d7de', '#ffffff'), paint('Violet', '#8440b8', '#c67fff'),
     ],
-    black: paint('Black', '#30343d', '#cfdbea'),                 // Steel Boy's alone: color number 6, never in the list above
+    black: paint('Black', '#30343d', '#cfdbea'),                 // Stoker's alone: color number 6, never in the list above
   };
   // What each body is built from: chassis, back module, blade.
   const BODIES = [[3, 2, 0], [2, 10, 1], [0, 4, 3], [1, 1, 0], [4, 2, 0], [1, 3, 2], [0, 0, 0], [5, 1, 0], [6, 5, 5], [7, 6, 3], [8, 2, 4], [9, 4, 0], [10, 7, 1], [11, 2, 4], [12, 8, 5], [13, 2, 2], [14, 1, 0], [15, 5, 5], [16, 9, 6]];
@@ -87,7 +87,7 @@
     mats[CLOTH] = shades(mix(s, [240, 236, 226], 0.55));
     mats[GLASS] = [[14, 30, 48], [20, 42, 62], [28, 58, 82], [38, 76, 102], [58, 104, 130], [128, 184, 204]];
     mats[GOLD] = shades(suitHex === LOOKS.color[0].hex ? [150, 88, 30] : [240, 190, 72]);
-    if (shiny) { const R1 = [0.8, 0.62, 0.42, 0.2]; mats[SHELL] = polish(s, 0.3, 0.86, R1); mats[SHELL2] = polish(mix(s, [20, 16, 34], 0.5), 0.2, 0.9, R1); if (suitHex !== LOOKS.color[0].hex) mats[GOLD] = polish([236, 170, 46], 0, 1, [0.62, 0.44, 0.26, 0.1]); }      // Steel Boy's trim: one gold for every colour, but deep bronze-gold on Marigold
+    if (shiny) { const R1 = [0.8, 0.62, 0.42, 0.2]; mats[SHELL] = polish(s, 0.3, 0.86, R1); mats[SHELL2] = polish(mix(s, [20, 16, 34], 0.5), 0.2, 0.9, R1); if (suitHex !== LOOKS.color[0].hex) mats[GOLD] = polish([236, 170, 46], 0, 1, [0.62, 0.44, 0.26, 0.1]); }      // Stoker's trim: one gold for every colour, but deep bronze-gold on Marigold
     if (suitHex === LOOKS.black.hex) { mats[SHELL2] = polish([26, 28, 35], 0, 0.95, [0.8, 0.62, 0.42, 0.2]); mats[GOLD] = polish([150, 160, 178], 0, 1, [0.66, 0.48, 0.3, 0.12]); }      // black armor, gunmetal faceplate
     P = { c: [], mode, shiny, acc: accHex, dead, glow: css(glow), hot: css(mix(glow, WHITE, dead ? 0 : 0.6)), soft: `rgba(${a[0]},${a[1]},${a[2]},0.3)`, rim: `rgba(${u[0]},${u[1]},${u[2]},${dead ? 0.3 : 0.85})` };
     for (let m = 0; m < NMAT; m++) for (let t = 0; t < TONES; t++) P.c.push(css(mode === 1 ? mix(mats[m][t], WHITE, 0.62) : dead ? mix(mats[m][t], COLD, 0.25) : mats[m][t]));
