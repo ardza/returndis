@@ -3,10 +3,13 @@
 (() => {
 'use strict';
 const G = window.G = window.G || {};
-const VW = 960, VH = 640, T = 40, DOOR = 112, TAU = Math.PI * 2;
+// The view is 640 high and as wide as the screen: 960 (3:2) up to 1138 (16:9). Menus keep their 960 layout in the middle and G.VX is the strip on each side of it.
+const MW = 960, VWMAX = 1138, VH = 640; let VW = MW;
+const WIDE = /[?&]wide\b/.test(location.search);
+const T = 40, DOOR = 112, TAU = Math.PI * 2;
 const BH = 22;                              // drawn height of one block level
 const VAULTS = ['roll', 'hurdle', 'slide'];   // picked at random each time
-Object.assign(G, { VW, VH, W: VW, H: VH, T, DOOR, TAU });
+Object.assign(G, { VW, VX: 0, MW, VWMAX, VH, W: VW, H: VH, T, DOOR, TAU });
 G.ENEMIES = G.ENEMIES || {}; G.BOSSES = G.BOSSES || []; G.POOLS = G.POOLS || [];
 ['RELICS', 'GRAFTS', 'FAULTS', 'CONSUMABLES', 'ALTS', 'TRAITS'].forEach(k => { G[k] = G[k] || {}; });
 G.sfx = G.sfx || (() => {}); G.music = G.music || (() => {});
@@ -141,6 +144,7 @@ const ctx = cv.getContext('2d');
 let K = 1, softWas;
 function resize() {
   softWas = !!(G.light && G.light.software);
+  VW = WIDE ? clamp(Math.floor(innerWidth / Math.max(1, innerHeight) * VH / 2) * 2, MW, VWMAX) : MW; G.VW = VW; G.VX = (VW - MW) / 2;
   const s = Math.min(innerWidth / VW, innerHeight / VH);
   const dpr = Math.min(window.devicePixelRatio || 1, softWas ? 1 : 2);            // no graphics card: draw fewer pixels
   cv.style.width = Math.floor(VW * s) + 'px'; cv.style.height = Math.floor(VH * s) + 'px';
@@ -493,7 +497,7 @@ function genFloor(f, rng) {
     const sz = r.type === 'boss' ? [1440, 960] : r.type === 'start' ? [1120, 760] : r.type === 'combat' ? SIZES[Math.floor(rng() * SIZES.length)] : [1120, 760];
     r.w = sz[0]; r.h = sz[1]; r.hazards = [];
     const lay = G.rooms && G.rooms.pick ? safe(() => G.rooms.pick(r, f, rng)) : null;
-    if (lay && lay.w >= VW && lay.h >= VH) {
+    if (lay && lay.w >= MW && lay.h >= VH) {
       r.name = lay.name; r.w = Math.round(lay.w); r.h = Math.round(lay.h); r.hazards = lay.hazards || [];
       r.obstacles = (lay.obstacles || []).map((o, i) => Object.assign({ level: 2, seed: (r.seed + i * 7919) >>> 0 }, o));
       for (const c of lay.caches || []) for (let i = 0; i < c.n; i++) r.pickups.push({ k: 'echo', stash: true, x: c.x + Math.cos(i * 2.4) * 12, y: c.y + Math.sin(i * 2.4) * 12, vx: 0, vy: 0, v: 1 });
@@ -1500,7 +1504,7 @@ function updateMenu() {
   S.menuSel = clamp(S.menuSel, 0, items.length - 1);
   if (m.up) { S.menuSel = (S.menuSel + items.length - 1) % items.length; sfx('menu_move'); }
   if (m.down) { S.menuSel = (S.menuSel + 1) % items.length; sfx('menu_move'); }
-  const inR = q => q && mouse.x >= q.x && mouse.x <= q.x + q.w && mouse.y >= q.y && mouse.y <= q.y + q.h, hit = it => inR(it.rect);
+  const mx = mouse.x - G.VX, inR = q => q && mx >= q.x && mx <= q.x + q.w && mouse.y >= q.y && mouse.y <= q.y + q.h, hit = it => inR(it.rect);
   if (S.coop && (S.screen === 'locker' || S.screen === 'terminal')) {
     const k = S.screen === 'locker' ? 'lockP' : 'upP', j = m.click && S.menu.tabs ? S.menu.tabs.findIndex(inR) : -1;
     if (m.flip || j >= 0) { S[k] = j >= 0 ? j : S[k] ? 0 : 1; sfx('menu_ok'); S.menu = null; return; }
@@ -1508,7 +1512,7 @@ function updateMenu() {
   const cur = items[S.menuSel]; if (cur && (cur.kind === 'option' || cur.kind === 'setting') && (m.left || m.right)) { stepItem(cur, m.right ? 1 : -1); sfx('menu_move'); }
   else if (cur && (cur.kind === 'upgrade' || cur.kind === 'who') && S.coop && (m.left || m.right)) { S.upP = m.right ? 1 : 0; sfx('menu_move'); return; }
   const tab = m.click && items.find(i => i.tabRects && i.tabRects.some(inR)); if (tab) { S.upP = tab.tabRects.findIndex(inR); sfx('menu_ok'); return; }
-  const bar = m.click && items.find(i => i.bar != null && inR(i.barRect)); if (bar) { setBar(bar.key, (mouse.x - bar.barRect.x) / bar.barRect.w); sfx('menu_ok'); S.menuSel = items.indexOf(bar); return; }
+  const bar = m.click && items.find(i => i.bar != null && inR(i.barRect)); if (bar) { setBar(bar.key, (mx - bar.barRect.x) / bar.barRect.w); sfx('menu_ok'); S.menuSel = items.indexOf(bar); return; }
   const strip = m.click && items.find(i => i.swatchRects && i.swatchRects.some(inR));                // a click on a colour picks it, unless the partner wears it
   if (strip) { const j = strip.swatchRects.findIndex(inR), who = S.lockP || 0; if (colorTaken(who, j)) sfx('menu_move'); else { setColor(who, j); sfx('menu_ok'); } S.menuSel = items.indexOf(strip); S.menu = null; return; }
   const arrow = m.click && items.find(i => inR(i.rectL)); if (arrow) { stepItem(arrow, -1); sfx('menu_move'); S.menu.sel = S.menuSel = items.indexOf(arrow); return; }
@@ -1540,7 +1544,7 @@ function update(dt) {
     const m = menuInput(); logCard.t += dt; if (logCard.t > 0.4 && (m.ok || m.back || m.click || pressed.KeyF || pads.some(p => p.edge(2)))) { S.screen = 'play'; logCard = null; }
   } else if (S.screen === 'scene' || S.screen === 'codex' || S.screen === 'feats') {
     const m = menuInput(), c = S.screen === 'codex' ? G.story.codex : S.screen === 'feats' ? G.feats.screen : S.scene;
-    safe(() => c.update(dt, { up: m.up, down: m.down, left: m.left, right: m.right, ok: m.ok || (S.screen === 'scene' && m.click), back: m.back, click: m.click, mx: mouse.x, my: mouse.y }));
+    safe(() => c.update(dt, { up: m.up, down: m.down, left: m.left, right: m.right, ok: m.ok || (S.screen === 'scene' && m.click), back: m.back, click: m.click, mx: mouse.x - G.VX, my: mouse.y }));
     if (c.done) { if (S.screen !== 'scene') toTerminal(); else S.sceneNext(); }
   } else updateMenu();
   endFrameInput();
@@ -1743,19 +1747,21 @@ function pauseInfo() {
 }
 function endInfo() { return { floor: run.floor + 1, rooms: run.rooms, kills: run.kills, time: run.time, echoes: players.map(p => Math.floor(p.echoes)).join(' / '), coop: run.coop, vestigeBanked: run.vestigeBanked || 0, loop: run.loop, cause: run.cause || '', line: S.deathLine || '', depth: S.screen === 'win' ? run.depth : save.wins }; }
 function savesScreen(menu, info) {
-  ctx.fillStyle = 'rgba(4,8,18,0.86)'; ctx.fillRect(0, 0, VW, VH); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#eaffff'; ctx.font = '700 38px Rajdhani, system-ui, sans-serif'; ctx.fillText(info.mode === 'options' ? 'OPTIONS' : 'YOUR GAMES', VW / 2, 92);
-  ctx.fillStyle = 'rgba(190,220,235,0.7)'; ctx.font = '500 16px Rajdhani, system-ui, sans-serif'; ctx.fillText(info.mode === 'options' ? '' : 'Each game keeps its own unlocks, achievements, upgrades and robots.', VW / 2, 126);
+  ctx.fillStyle = 'rgba(4,8,18,0.86)'; ctx.fillRect(0, 0, MW, VH); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#eaffff'; ctx.font = '700 38px Rajdhani, system-ui, sans-serif'; ctx.fillText(info.mode === 'options' ? 'OPTIONS' : 'YOUR GAMES', MW / 2, 92);
+  ctx.fillStyle = 'rgba(190,220,235,0.7)'; ctx.font = '500 16px Rajdhani, system-ui, sans-serif'; ctx.fillText(info.mode === 'options' ? '' : 'Each game keeps its own unlocks, achievements, upgrades and robots.', MW / 2, 126);
   menu.items.forEach((it, i) => {
-    const w = 520, h = it.kind === 'slot' ? 84 : 48, x = (VW - w) / 2, y = 164 + i * (info.mode === 'options' ? 58 : 98), on = i === S.menuSel; it.rect = { x, y, w, h };
+    const w = 520, h = it.kind === 'slot' ? 84 : 48, x = (MW - w) / 2, y = 164 + i * (info.mode === 'options' ? 58 : 98), on = i === S.menuSel; it.rect = { x, y, w, h };
     ctx.globalAlpha = it.enabled ? 1 : 0.4; ctx.fillStyle = on ? 'rgba(60,150,170,0.42)' : 'rgba(16,30,44,0.85)'; ctx.fillRect(x, y, w, h);
     ctx.strokeStyle = it.confirm ? '#ffd36b' : on ? '#7ff7ff' : 'rgba(120,190,210,0.3)'; ctx.lineWidth = on ? 2 : 1; ctx.strokeRect(x, y, w, h);
-    ctx.fillStyle = it.confirm ? '#ffd36b' : '#eaffff'; ctx.font = '700 23px Rajdhani, system-ui, sans-serif'; ctx.fillText(it.kind === 'setting' ? it.label + ': ' + it.value : it.label, VW / 2, y + (it.sub ? 31 : h / 2));
-    if (it.sub) { ctx.fillStyle = 'rgba(190,220,235,0.8)'; ctx.font = '500 16px Rajdhani, system-ui, sans-serif'; ctx.fillText(it.sub, VW / 2, y + 58); }
+    ctx.fillStyle = it.confirm ? '#ffd36b' : '#eaffff'; ctx.font = '700 23px Rajdhani, system-ui, sans-serif'; ctx.fillText(it.kind === 'setting' ? it.label + ': ' + it.value : it.label, MW / 2, y + (it.sub ? 31 : h / 2));
+    if (it.sub) { ctx.fillStyle = 'rgba(190,220,235,0.8)'; ctx.font = '500 16px Rajdhani, system-ui, sans-serif'; ctx.fillText(it.sub, MW / 2, y + 58); }
     ctx.globalAlpha = 1;
   });
 }
 function ui(fn, ...a) { if (G.ui && G.ui[fn]) { ctx.save(); safe(() => G.ui[fn](ctx, ...a)); ctx.restore(); return true; } return false; }
+// Menus, story scenes and lists think the screen is 960 wide; their backgrounds reach G.VX further on both sides.
+function inMenuFrame(f) { ctx.save(); ctx.translate(G.VX, 0); G.VW = MW; try { f(); } finally { G.VW = VW; ctx.restore(); } }
 function draw() {
   if (!!(G.light && G.light.software) !== softWas) resize();
   ctx.setTransform(K, 0, 0, K, 0, 0);
@@ -1769,17 +1775,19 @@ function draw() {
     if (fade > 0) { ctx.fillStyle = `rgba(0,0,0,${fade})`; ctx.fillRect(0, 0, VW, VH); }
     if (players.some(p => p.hurtT > 0.6)) { ctx.fillStyle = 'rgba(255,30,60,0.12)'; ctx.fillRect(0, 0, VW, VH); }
   }
-  if (S.screen === 'title') ui('title', S.t, S.menu || buildMenu());
-  else if (S.screen === 'terminal') ui('terminal', S.t, S.menu || buildMenu(), { vestige: prof(S.coop ? S.upP : 0).vestige, vestiges: [save.vestige, save.p2.vestige], who: S.coop ? S.upP || 0 : 0, coop: S.coop, colors: lookColors(), loops: save.loops, bestFloor: save.bestFloor, wins: save.wins, kills: save.kills, playersLabel: S.coop ? '2 PLAYERS' : '1 PLAYER', pads: pads.length, progress: story('progress') });
-  else if (S.screen === 'saves') { const m = S.menu || buildMenu(), info = { mode: S.saveMode, inRun: false, slots: S.slots, deleting: !!S.fileDel }; if (!ui('saves', S.t, m, info)) savesScreen(m, info); }
-  else if (S.screen === 'locker') ui('locker', S.t, S.menu || buildMenu(), { player: S.lockP || 0, coop: S.coop, looks: [lookOf(0), lookOf(1)], lockedNext: nextLocked(), colors: lookColors(), keys: !pads.length ? ['Q', 'E'] : pads[0].xbox ? ['LB', 'RB'] : ['L1', 'R1'] });
-  else if (S.screen === 'options') { const m = S.menu || buildMenu(), info = { inRun: S.optFrom === 'pause' }; if (!ui('options', S.t, m, info)) savesScreen(m, { mode: 'options' }); }
-  else if (S.screen === 'log' && logCard) { ctx.save(); safe(() => G.story.logCard(ctx, logCard.log, Math.min(1, logCard.t * 4))); ctx.restore(); }
-  else if (S.screen === 'scene' || S.screen === 'codex' || S.screen === 'feats') { ctx.save(); safe(() => (S.screen === 'codex' ? G.story.codex : S.screen === 'feats' ? G.feats.screen : S.scene).draw(ctx, S.t)); ctx.restore(); }
-  else if (S.screen === 'pause') ui('pause', S.t, S.menu || buildMenu(), pauseInfo());
-  else if (S.screen === 'map') ui('map', mapView(), S.t);
-  else if (S.screen === 'dead') ui('death', S.t, endInfo());
-  else if (S.screen === 'win') ui('win', S.t, endInfo());
+  if (S.screen === 'map') ui('map', mapView(), S.t);
+  else if (S.screen !== 'play') inMenuFrame(() => {
+    if (S.screen === 'title') ui('title', S.t, S.menu || buildMenu());
+    else if (S.screen === 'terminal') ui('terminal', S.t, S.menu || buildMenu(), { vestige: prof(S.coop ? S.upP : 0).vestige, vestiges: [save.vestige, save.p2.vestige], who: S.coop ? S.upP || 0 : 0, coop: S.coop, colors: lookColors(), loops: save.loops, bestFloor: save.bestFloor, wins: save.wins, kills: save.kills, playersLabel: S.coop ? '2 PLAYERS' : '1 PLAYER', pads: pads.length, progress: story('progress') });
+    else if (S.screen === 'saves') { const m = S.menu || buildMenu(), info = { mode: S.saveMode, inRun: false, slots: S.slots, deleting: !!S.fileDel }; if (!ui('saves', S.t, m, info)) savesScreen(m, info); }
+    else if (S.screen === 'locker') ui('locker', S.t, S.menu || buildMenu(), { player: S.lockP || 0, coop: S.coop, looks: [lookOf(0), lookOf(1)], lockedNext: nextLocked(), colors: lookColors(), keys: !pads.length ? ['Q', 'E'] : pads[0].xbox ? ['LB', 'RB'] : ['L1', 'R1'] });
+    else if (S.screen === 'options') { const m = S.menu || buildMenu(), info = { inRun: S.optFrom === 'pause' }; if (!ui('options', S.t, m, info)) savesScreen(m, { mode: 'options' }); }
+    else if (S.screen === 'log' && logCard) { ctx.save(); safe(() => G.story.logCard(ctx, logCard.log, Math.min(1, logCard.t * 4))); ctx.restore(); }
+    else if (S.screen === 'scene' || S.screen === 'codex' || S.screen === 'feats') { ctx.save(); safe(() => (S.screen === 'codex' ? G.story.codex : S.screen === 'feats' ? G.feats.screen : S.scene).draw(ctx, S.t)); ctx.restore(); }
+    else if (S.screen === 'pause') ui('pause', S.t, S.menu || buildMenu(), pauseInfo());
+    else if (S.screen === 'dead') ui('death', S.t, endInfo());
+    else if (S.screen === 'win') ui('win', S.t, endInfo());
+  });
   if (G.feats && G.feats.draw && !['feats', 'scene', 'codex', 'map'].includes(S.screen)) { ctx.save(); safe(() => G.feats.draw(ctx, S.t)); ctx.restore(); }
   const showCursor = S.screen !== 'play' || (players[0] && players[0].aimSrc === 'mouse');
   if (showCursor) { if (!ui('cursor', mouse.x, mouse.y, S.screen === 'play' ? 'aim' : 'menu')) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(mouse.x, mouse.y, 7, 0, TAU); ctx.stroke(); } }

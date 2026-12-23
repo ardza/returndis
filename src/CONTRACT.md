@@ -142,6 +142,10 @@ those are shared (core ignores both now). Check with `tools/coop-fairness.js`.
 - `hud, banner, title, terminal, locker, pause, saves, death, win, cursor, promptCard`. Core builds `menu.items`; the UI sets `rect` (and `rectL` for left arrows) on each
   item so that the mouse works. Every screen has a plain fallback or is skipped if it is missing.
 
+## Screen size
+The view is 640 high and `G.VW` wide: 960 on a 3:2 window up to 1138 on 16:9. It can change while the game runs. Never write 960 for the screen in play: HUD, map, banners, notes and lighting use `G.VW`.
+Menus, story scenes, the archive, the achievement list, the pause, death and win screens keep a 960-wide layout: core draws them shifted by `G.VX`, with `G.VW` set to 960 meanwhile. Their backgrounds must reach from `-G.VX` to `960 + G.VX`.
+
 ## Big map (`core.js` drives it, `ui.js` draws it)
 `S.screen === 'map'` while it is open; the run waits. `G.ui.map(ctx, v, t)` draws it, `G.ui.mapPick(v)` gives the room nearest the middle of the view and `G.ui.mapAt(v, x, y)`
 the room under a point. `v` comes from `mapView()` in core: `minimap.rooms`, `sel`, `canTravel`, `reason`, `view { yaw, tilt, zoom, x, y }`, `players`, `keys`. `mapBlock(room)` says why you cannot jump there ('' = you can).
