@@ -1399,7 +1399,7 @@
     o = { cg, pg, bg, sg }; LAMPG.set(pool, o); return o;
   }
   // a hanging work lamp that swings a little, throwing a warm pool of light
-  function lamp(ctx, x, t, len = 26, pool = 1) {
+  function lamp(ctx, x, t, len = 26, pool = 1, coneOnly = false) {
     const a = Math.sin(t * 0.75) * 0.09;
     const hx = x + Math.sin(a) * len, hy = Math.cos(a) * len, LG = lampGrads(ctx, pool);
     if (pool > 0) {
@@ -1410,7 +1410,7 @@
       ctx.beginPath(); ctx.moveTo(hx - 16, 18); ctx.lineTo(hx + 16, 18); ctx.lineTo(hx + dx + 360, 620); ctx.lineTo(hx + dx - 360, 620); ctx.closePath(); ctx.fill();
       ctx.restore();
       const px = hx + dx * 0.4, pyy = 330;
-      ctx.translate(px, pyy); ctx.fillStyle = LG.pg; ctx.fillRect(-px, -pyy, VW(), VH());
+      if (!coneOnly) { ctx.translate(px, pyy); ctx.fillStyle = LG.pg; ctx.fillRect(-px, -pyy, VW(), VH()); }
       ctx.restore();
     }
     ctx.save();
@@ -1454,10 +1454,10 @@
     gear(ctx, W - 132, 104, 42, 10, -t * 0.12 * 1.6 + 0.2);
     gear(ctx, 24, H - 20, 86, 18, -t * 0.08);
     if (o.lamp !== false) lamp(ctx, o.lampX != null ? o.lampX : W * 0.5, t, o.lampLen != null ? o.lampLen : 2, o.pool != null ? o.pool : 0.9);
-    vignette(ctx);
+    wallVignette(ctx);
   }
   let VIG = null;
-  function vignette(ctx) {
+  function wallVignette(ctx) {
     const W = VW(), H = VH();
     if (!VIG || VIG.W !== W || VIG.H !== H) {
       const vg = ctx.createRadialGradient(W / 2, H * 0.45, H * 0.3, W / 2, H / 2, H * 0.95);
@@ -1985,9 +1985,10 @@
 
   // ---- static layers (drawn once)
   let TWALL = null, TBENCH = null;
-  function titleWall() {
-    if (TWALL) return TWALL;
-    const W = 960, H = 640, K2 = 2, c = mkCanvas(W * K2, H * K2), g = c.getContext('2d');
+  // made at the screen's own pixel size (k), so a frame copies it 1:1; the lamp's resting pool of light and the vignette are baked in
+  function titleWall(k) {
+    if (TWALL && TWALL.k === k) return TWALL.c;
+    const W = 960, H = 640, K2 = k, c = mkCanvas(Math.round(W * K2), Math.round(H * K2)), g = c.getContext('2d');
     g.drawImage(wallArt(), 0, 0, W * K2, H * K2); g.scale(K2, K2);
     // a clean bit of pegboard with a short steel rack for the three loose tools
     const py = 226, x0 = 604, x1 = 724;
@@ -2011,11 +2012,13 @@
     for (const yy of [60, 128, 196]) { g.fillStyle = '#4a3020'; g.fillRect(px - 8, yy, 16, 7); g.strokeRect(px - 8, yy, 16, 7); }
     g.beginPath(); g.arc(px - 18, 150, 10, 0, TAU); g.arc(px - 18, 150, 6.5, 0, TAU, true); g.fillStyle = '#c0392b'; g.fill('evenodd'); g.stroke();
     g.fillStyle = '#8a2a20'; g.fillRect(px - 19, 140, 2, 20); g.fillRect(px - 28, 149, 20, 2); g.fillRect(px - 12, 149, 6, 2);
-    TWALL = c; return c;
+    g.save(); g.globalCompositeOperation = 'lighter'; g.translate(W / 2, 330); g.fillStyle = lampGrads(g, 1.15).pg; g.fillRect(-W / 2, -330, W, H); g.restore();
+    const vg = g.createRadialGradient(W / 2, H * 0.45, H * 0.3, W / 2, H / 2, H * 0.95); vg.addColorStop(0, 'rgba(20,10,4,0)'); vg.addColorStop(1, 'rgba(20,10,4,0.55)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
+    TWALL = { c, k }; return c;
   }
-  function titleBench() {
-    if (TBENCH) return TBENCH;
-    const top = 500, W = 960, H = 640 - top, K2 = 2, c = mkCanvas(W * K2, H * K2), g = c.getContext('2d');
+  function titleBench(k) {
+    if (TBENCH && TBENCH.k === k) return TBENCH;
+    const top = 500, W = 960, H = 640 - top, K2 = k, c = mkCanvas(Math.round(W * K2), Math.round(H * K2)), g = c.getContext('2d');
     g.scale(K2, K2); g.translate(0, -top);
     const B = benchArt(); g.drawImage(B.c, 0, B.top - 10, W, 640 - B.top + 10);
     // bench grinder at the far right (its wheel is drawn live)
@@ -2027,7 +2030,7 @@
     g.fillStyle = 'rgba(0,0,0,0.25)'; for (let k = 0; k < 4; k++) g.fillRect(gx + 4 + k * 6, gy - 30, 2, 18);
     g.beginPath(); g.arc(gx - 16, gy - 24, 17, Math.PI * 0.95, Math.PI * 2.05); g.lineTo(gx - 1, gy - 6); g.lineTo(gx - 31, gy - 6); g.closePath(); g.fillStyle = '#6a7a72'; g.fill(); g.stroke();
     g.fillStyle = '#f2b21c'; g.fillRect(gx + 2, gy - 12, 9, 4);
-    TBENCH = { c, top }; return TBENCH;
+    TBENCH = { c, top, k }; return TBENCH;
   }
   let PUFF = null, EYEG = null;
   function puffSprite() {
@@ -2234,16 +2237,16 @@
     for (const a of TS.actors) { const L = looks[a.i] || {}, k = a.p.look; k.head = L.head; k.body = L.body; k.color = L.color; }
     ctx.save();
     // ---- the room
-    ctx.drawImage(titleWall(), 0, 0, W, H);
+    const k = clamp(Math.round((ctx.canvas && ctx.canvas.width ? ctx.canvas.width / W : 2) * 4) / 4, 1, 2);
+    ctx.drawImage(titleWall(k), 0, 0, W, H);
     gear(ctx, W - 26, 40, 74, 16, tt * 0.12);
     gear(ctx, W - 132, 104, 42, 10, -tt * 0.12 * 1.6 + 0.2);
     gear(ctx, 24, H - 20, 86, 18, -tt * 0.08);
     toolsDraw(ctx, dt);
     eyeDraw(ctx, still);
-    lamp(ctx, W / 2, tt, 16, 1.15);
-    vignette(ctx);
+    lamp(ctx, W / 2, tt, 16, 1.15, true);
     if (!still) steamDraw(ctx, clk);
-    const TB = titleBench(); ctx.drawImage(TB.c, 0, TB.top, W, H - TB.top);
+    const TB = titleBench(k); ctx.drawImage(TB.c, 0, TB.top, W, H - TB.top);
     const grind = !still && grinderDraw(ctx, clk);
     // ---- the brothers
     if (!still) {
