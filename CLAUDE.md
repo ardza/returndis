@@ -28,6 +28,8 @@ These are settled. Don't reopen them; build on them.
   **The Arc Longbow is the one exception:** you aim it yourself with the right stick (or mouse) and R2 draws and looses.
 - **Guns:** start with one, find the others. Each found gun rolls its own alt-fire. The guns are deliberately different from Returnal's.
 - **Melee:** yes. It also cuts bullets.
+- **No free ride:** holding R2 and mashing dash must not win the game. A vault uses up the dash, exactly like a dash does.
+- **Team move (L3 + R3):** both players clicking both sticks at once is saved for a co-op move. The owner said to hold off on it (2026-12-23): don't build it until asked.
 - **Monsters:** attack wind-ups must be easy to notice at real game size, from any angle (the owner found the first Lunger and Thornspire too subtle).
 - **Boxes:** one-high boxes are vaulted with a random animation (roll, hurdle or slide). Two-high and taller are solid cover. No bullet heights.
 - **Heroes:** sleek, human-sized **robots**, *not mechs*. Real animated characters with very smooth animation, never dots or blobs.
@@ -102,6 +104,7 @@ Or open `index.html` in a browser. The tools need Playwright (preinstalled in Cl
 | `character-sheet.js <folder> [--secrets]` | Makes the parts catalogue (pictures and a PDF); without `--secrets` it gives nothing away |
 | `balance.js`, `unlock-list.js` | Prices, item strength and how fast things unlock over many loops; what unlocks what |
 | `fair-fight.js <floor 0-2> <ok or weak> <seconds> <co-op 0 or 1>` | How much health normal rooms cost a simple dodging bot, with no healing |
+| `roll-spam.js <place 0-3> <spam, walk, hop or dodge> <rooms or boss> <seconds>` | Holding fire and mashing dash, or hopping over one box, must not be a way to win |
 | `hiding.js <floor 0-2> <tries>` | Standing behind a block is never safe for long: every kind of monster comes round it |
 | `screenshots.js [floors]`, `shop-shot.js` | Pictures of real play |
 

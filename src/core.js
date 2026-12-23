@@ -689,7 +689,7 @@ function updVault(p, dt) {
   p.x = lerp(v.x0, v.x1, k); p.y = lerp(v.y0, v.y1, k);
   p.vx = (v.x1 - v.x0) / v.dur; p.vy = (v.y1 - v.y0) / v.dur;
   const arc = Math.sin(Math.PI * k); p.z = v.style === 'hurdle' ? arc * 46 : Math.min(1, arc * 1.7) * (v.style === 'roll' ? BH + 6 : BH + 1);
-  if (k >= 1) { p.vault = null; p.z = 0; p.landT = 0.15; p.vx *= 0.4; p.vy *= 0.4; sfx('land', p); G.particles(p.x, p.y, 5, '#ffffff', 70, 0.2, 2); }
+  if (k >= 1) { p.vault = null; p.z = 0; p.landT = 0.15; p.dashCd = Math.max(p.dashCd, p.stats.dashCd * 0.6); p.vx *= 0.4; p.vy *= 0.4; sfx('land', p); G.particles(p.x, p.y, 5, '#ffffff', 70, 0.2, 2); }
 }
 function updPlayer(p, dt) {
   const s = p.stats;
@@ -718,7 +718,7 @@ function updPlayer(p, dt) {
   p.dashBuf = inp.dash ? 0.13 : (p.dashBuf || 0) - dt; if (p.dashBuf > 0) inp.dash = true;   // early presses still count
   let ddx = mx, ddy = my; if (Math.hypot(ddx, ddy) < 0.1) { ddx = Math.cos(p.aim); ddy = Math.sin(p.aim); }
   const dl = Math.hypot(ddx, ddy); ddx /= dl; ddy /= dl;
-  const vt = p.vault ? null : p.dashT > 0 ? findVault(p, p.dashDx, p.dashDy, 14) : inp.dash ? findVault(p, ddx, ddy, 34) : null;
+  const vt = p.vault ? null : p.dashT > 0 ? findVault(p, p.dashDx, p.dashDy, 14) : inp.dash && p.dashCd <= 0 ? findVault(p, ddx, ddy, 34) : null;   // a vault uses the dash, so hopping over one box again and again is no hiding place
   if (vt) { if (p.dashT > 0) startVault(p, vt, p.dashDx, p.dashDy); else startVault(p, vt, ddx, ddy); }
   else if (inp.dash && p.dashCd <= 0 && p.dashT <= 0 && !p.vault) {
     p.dashDx = ddx; p.dashDy = ddy; p.dashT = 0.18; p.dashBuf = 0; p.dashCd = s.dashCd; sfx('dash', p); emit(p, 'dash');
