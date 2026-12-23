@@ -3,6 +3,7 @@
   python sound.py [samples dir] [out dir]      writes mix.wav, music.wav, effects.wav, mix_no_music.wav (48 kHz stereo)
 
 The owner's rules: no horns or brass, nothing tinkly or chiming, metal is low, dull and short, and the battle must not sound chaotic.
+No static: no hiss, no steady noise bed that anyone would notice, no crackle. Rain is dark and far away, and quiet is really quiet.
 
 Music: written for this trailer. Five notes (A D C G F) are the brothers' theme. The last note is always the one that "comes home":
 it lands when their eyes light up, both times. In the battle it is left out on purpose, because the brothers get cut off.
@@ -111,7 +112,8 @@ _c = {}
 def load(p):
     if p not in _c:
         sr, x = wavfile.read(p); x = x / (32768.0 if x.dtype == np.int16 else 2.0 ** 31); x = x if x.ndim > 1 else np.stack([x, x], 1)
-        e = np.abs(x).max(1); on = np.argmax(e > 0.06 * e.max()); _c[p] = (sr, x[max(0, on - int(0.006 * sr)):])
+        e = np.abs(x).max(1); on = np.argmax(e > 0.06 * e.max()); x = x[max(0, on - int(0.006 * sr)):][:14 * sr]; k = min(len(x) // 4, int(0.05 * sr)); x[-k:] *= np.linspace(1, 0, k)[:, None]; k = int(0.002 * sr); x[:k] *= np.linspace(0, 1, k)[:, None]
+        _c[p] = (2 * sr, np.stack([resample_poly(x[:, c], 2, 1) for c in (0, 1)], 1))
     return _c[p]
 
 
@@ -136,7 +138,14 @@ def play(p, ratio, d, bend=None):
 def note(name, m, d, soft=False, att=0.01, rel=0.12, rr=0, bend=None):
     b = bank(name); v = (min if soft else max)(b); k = min(b[v], key=lambda q: (abs(q - m), q)); c = b[v][k]
     x = play(c[rr % len(c)], 2 ** ((m - k + r.normal(0, 0.03)) / 12), d + rel, bend); e = np.minimum(1, tt(d + rel)[:len(x)] / att) * np.clip((d + rel - tt(d + rel)[:len(x)]) / rel, 0, 1) ** 1.5
-    b0 = load(c[rr % len(c)])[1]; lv = np.sqrt((b0[:int(1.5 * 44100)] ** 2).mean()); return x * e[:, None] * (0.1 / lv)
+    b0 = load(c[rr % len(c)])[1]; lv = np.sqrt((b0[:int(1.5 * 88200)] ** 2).mean()); return x * e[:, None] * (0.1 / lv)
+
+
+def clean(x, m, floor=0.0, att=0.05):
+    """Takes the recording's hiss out from between the tones of one note: only the note's own harmonics stay, plus its first moment."""
+    from scipy.signal import stft, istft
+    f, t, Z = stft(x.T, SR, nperseg=4096, noverlap=3072); f0 = 440 * 2 ** ((m - 69) / 12); h = np.maximum(1, np.round(f / f0)); off = np.abs(f - h * f0); w = np.minimum(14 + 0.012 * f, 0.26 * f0); k = np.clip(1.6 - off / w, 0, 1); k = floor + (1 - floor) * k; y = istft(Z * k[None, :, None], SR, nperseg=4096, noverlap=3072)[1].T[:len(x)]; y = np.vstack([y, np.zeros((len(x) - len(y), 2))])
+    a = np.exp(-np.maximum(tt(len(x) / SR + 0.01)[:len(x)] - 0.015, 0) / att)[:, None]; return y * (1 - a) + x * a
 
 
 def drum(path, d, ratio=1.0, hi=None):
@@ -162,47 +171,41 @@ def clickw(f):
 
 
 def turn(bus, at, d, clicks, g, pan=0.0, f=430, send=0.1):
-    """One turn of the wrist: clicks that speed up and slow down, with dry friction under them."""
+    """One turn of the wrist: clicks that speed up and slow down, nothing under them."""
     u = (np.arange(clicks) + 0.5) / clicks; p = np.arccos(1 - 2 * u) / np.pi
     for k, a in enumerate(p): bus.put(clickw(f * r.uniform(0.94, 1.06) * (1 + 0.05 * k / clicks)), at + a * d + r.normal(0, 0.003), g * 1.35 * r.uniform(0.7, 1.0), pan, send)
-    n = noise(d); q = tt(d) / d; bus.put(flt(n, 180, 1100) * np.sin(np.pi * q) ** 1.5 * wander(len(n), 45, 0.1, 1) * 0.16, at, g, pan, send)
 
 
-def grains(d, dens, f, dec, pan=0.6):
-    """Thousands of tiny drops or bits of grit: random clicks, each shaped by a short burst of noise. dens = number a second (a curve is fine)."""
-    n = int(d * SR); y = np.zeros((n, 2)); k = int(6 * dec * SR); q = np.arange(k) / SR
-    for _ in range(5):
-        g = flt(r.standard_normal(k + 400), f[0] * r.uniform(0.8, 1.3), f[1] * r.uniform(0.6, 1.1))[400:] * np.exp(-q / dec / r.uniform(0.6, 1.4)) * np.minimum(1, q / 0.0004); g = norm(g)
-        t = (r.random(n) < np.broadcast_to(dens, n) / SR / 5) * r.random(n) ** 3.0; p = r.uniform(-pan, pan, n)
-        for c in (0, 1): y[:, c] += fftconvolve(t * (1 + (2 * c - 1) * p), g)[:n]
-    return y
+def drop():
+    """One raindrop on a shoulder plate: a dull pat."""
+    d = 0.12; q = tt(d); f = r.uniform(190, 420); return norm(flt(modes(d, [f, f * 1.6, f * 2.2], 0.014) + flt(noise(d), 200, 900) * np.exp(-q / 0.006) * 0.8, 90, 1100, 3) * np.minimum(1, q / 0.001) * np.clip((d - q) / 0.04, 0, 1))
 
 
-def rain(d, close=0.0):
-    """Rain on mud. close: how much of it lands right by the ear, on their bodies: dull pats, not pings."""
-    n = int(d * SR); w = np.stack([flt(r.standard_normal(n), 350, 5200, 1) + 0.9 * flt(r.standard_normal(n), 120, 700, 1) for _ in (0, 1)], 1) * 0.020 * (wander(n, 0.7, 0.75, 1.2) * wander(n, 3, 0.92, 1.08))[:, None]
-    y = w + grains(d, 1500, (900, 6500), 0.0016) * 0.10 + grains(d, 160, (400, 2600), 0.005) * 0.12
-    if close: y += grains(d, 26, (220, 1300), 0.012, 0.4) * 0.30 * close + grains(d, 60, (600, 3500), 0.003, 0.8) * 0.18 * close
-    return y
+def rain(bus, bus2, a, b, bed=1.0, every=0.45, g=1.0):
+    """Rain far away: a dark, soft bed (all of it below about 1 kHz) and now and then one close drop."""
+    n = int((b - a) * SR)
+    if bed: e = np.minimum(1, np.minimum(np.arange(n), n - np.arange(n)) / (0.05 * SR)); bus2.put(np.stack([flt(flt(r.standard_normal(n), 140, 850, 2), None, 1100, 3) for _ in (0, 1)], 1) * (wander(n, 0.6, 0.8, 1.15) * e)[:, None] * 0.009 * bed, a, 1.0)
+    t = a + r.exponential(every)
+    while t < b - 0.1: bus.put(drop(), t, 0.050 * g * r.uniform(0.35, 1), r.uniform(-0.7, 0.7), 0.35); t += 0.12 + r.exponential(every)
 
 
-def wind(d, f=300, deep=0.6):
-    n = int(d * SR); return np.stack([sweep(flt(r.standard_normal(n), 45), wander(n, 0.5, f * 0.5, f * 1.7)) * wander(n, 0.6, 1 - deep, 1.0) for _ in (0, 1)], 1) * 0.2
+def wind(d, f=180, deep=0.6):
+    n = int(d * SR); return np.stack([flt(sweep(flt(r.standard_normal(n), 50), wander(n, 0.5, f * 0.6, f * 1.5)), None, 500, 3) * wander(n, 0.6, 1 - deep, 1.0) for _ in (0, 1)], 1) * 0.09
 
 
 def step(weight=1.0, wet=1.0):
     """A heavy robot foot in shallow water and mud."""
     d = 0.7; q = tt(d); f = r.uniform(0.92, 1.08); thud = np.sin(2 * np.pi * (52 * f * q + 0.9 * (1 - np.exp(-q / 0.03)))) * np.exp(-q / 0.075) * weight; mud = flt(noise(d), 90, 520) * np.exp(-q / 0.05) * np.minimum(1, q / 0.003) * 1.3
     x = np.stack([drive(thud + mud * 0.8, 1.4)] * 2, 1); e = np.exp(-np.maximum(q - 0.03, 0) / 0.11) * np.minimum(1, q / 0.035) ** 2
-    sp = np.stack([sweep(flt(noise(d), 350), 5200 * np.exp(-q / 0.2) + 500) for _ in (0, 1)], 1) * (e * wander(len(q), 60, 0.25, 1))[:, None] * 0.55 + grains(d, 900 * np.exp(-np.maximum(q - 0.06, 0) / 0.14) * (q > 0.05), (500, 3800), 0.004) * 0.35
+    sp = np.stack([flt(sweep(flt(noise(d), 220), 1500 * np.exp(-q / 0.12) + 250), None, 1800, 2) for _ in (0, 1)], 1) * (e * wander(len(q), 14, 0.6, 1))[:, None] * 0.62
     body = modes(d, [118 * f, 171 * f, 246 * f], 0.03) * np.minimum(1, q / 0.004) * 0.22; return x + sp * wet + body[:, None]
 
 
 def burst(d, size=1.0):
     """The roar of an explosion: every band has its own speed, lows last longest, with a rough, tearing surface."""
     q = tt(d); n = len(q); y = np.zeros((n, 2))
-    for lo, hi, a, dec, g in ((32, 90, 0.05, 1.1, 1.2), (80, 260, 0.03, 0.85, 1.5), (240, 800, 0.02, 0.6, 1.05), (700, 2400, 0.010, 0.36, 0.62), (2000, 7000, 0.004, 0.18, 0.34)):
-        for c in (0, 1): z = flt(r.standard_normal(n), lo, hi); z /= z.std(); y[:, c] += z * g * np.minimum(1, q / a) * (0.88 * np.exp(-q / (dec * size * 0.8)) + 0.12 * np.exp(-q / (dec * size * 2.2))) * np.exp(wander(n, 22, -0.7, 0.45))
+    for lo, hi, a, dec, g in ((32, 90, 0.05, 1.1, 1.2), (80, 260, 0.03, 0.85, 1.5), (240, 800, 0.02, 0.6, 1.05), (700, 2000, 0.010, 0.26, 0.50), (1800, 4500, 0.004, 0.07, 0.30)):
+        for c in (0, 1): z = flt(r.standard_normal(n), lo, hi); z /= z.std(); y[:, c] += z * g * np.minimum(1, q / a) * (np.exp(-q / (dec * size * 0.85)) if lo > 500 else 0.88 * np.exp(-q / (dec * size * 0.8)) + 0.12 * np.exp(-q / (dec * size * 2.2))) * np.exp(wander(n, 11, -0.6, 0.4))
     return drive(y * 0.32, 1.7) * np.clip((d - q) / (0.4 * d), 0, 1)[:, None]
 
 
@@ -226,16 +229,14 @@ def scrape(d, lo=140, hi=1100, rate=70): n = noise(d); q = tt(d) / d; return flt
 
 
 def build_effects():
-    shop, field, close = Bus(), Bus(), Bus()
+    shop, field, close, bed = Bus(), Bus(), Bus(), Bus()
 
     # 1. the workshop: a quiet room, a hand, a ratchet, two knocks
-    e6 = cut('2_match'); d = e6 + 0.02; rt = np.stack([flt(noise(d), 60, 420, 1) for _ in (0, 1)], 1) * 0.010; shop.put(rt * curve(d, 0, 0, 0.9, 1, d - 0.1, 1, d, 0)[:, None], 0, 1, 0, 0)
-    fire = grains(d, 7, (180, 1100), 0.007, 0.5) * 0.10; shop.put(fire * curve(d, 0, 0, 1, 1, d - 0.05, 1, d, 0)[:, None], 0, 1, 0, 0.3)
+    e6 = cut('2_match')
     c1 = cut('1a_hands', True)
     for t in (0.35, 0.52): shop.put(flt(clickw(240), None, 900), c1 * t / 3.4, 0.10, -0.3, 0.4)                                                 # the lamp catches
-    for k, (a, w, c) in enumerate(((0.55, 0.70, 9), (1.60, 0.60, 7), (2.50, 0.55, 5))): turn(shop, a * c1 / 3.4, w * c1 / 3.4, c,      # three turns, as shot_workshop.py plays them
+    for k, (a, w, c) in enumerate(((0.55, 0.70, 5), (1.60, 0.60, 4), (2.50, 0.55, 3))): turn(shop, a * c1 / 3.4, w * c1 / 3.4, c,      # three turns, as shot_workshop.py plays them
         0.15 + 0.02 * k, 0.08 - 0.05 * k, 430 - 25 * k, 0.35)
-    shop.put(scrape(0.16, 120, 600) * 0.5, c1 * 0.93, 0.16, 0, 0.3)
     tap = [knock(178, 0.036, 0.5, 0.85), knock(171, 0.038, 0.45, 0.9)]
     for a, x, g in ((TAP1, tap[0], 0.40), (TAP2, tap[1], 0.44)): shop.put(x, a, g, 0.03, 0.45)
     hum = lambda d, f: sum(np.sin(2 * np.pi * f * k * tt(d) * (1 + 0.0007 * r.normal()) + r.random() * 6) / k ** 1.6 for k in (1, 2, 3, 4)) * wander(int(d * SR), 5, 0.8, 1)
@@ -244,7 +245,7 @@ def build_effects():
 
     # 2-3. the storm: rain, wind, steps, the tower
     a, b = e6, FLASH + 0.06; d = b - a; lvl = curve(d, 0, 1.25, 0.8, 1.0, d, 1.0)
-    field.put(rain(d, 0.35) * lvl[:, None], a, 1.0, 0, 0.15); field.put(wind(d, 260) * lvl[:, None], a, 0.75, 0, 0.1); field.put(flt(burst(3.0, 1.2), None, 260), a - 0.02, 0.15, 0, 0.4)     # the cut lands with a roll of thunder
+    rain(field, bed, a, b); bed.put(wind(d) * lvl[:, None], a, 1.0, 0, 0.1); field.put(flt(burst(3.0, 1.2), None, 260), a - 0.02, 0.15, 0, 0.4)     # the cut lands with a roll of thunder
     beat = 0.6; k0 = math.ceil((cut('3a_walk') - BOOM) / beat)
     for k in range(-4, int((cut('3b_horizon', True) - BOOM) / beat) + 1):                                                                        # they walk on the beat, one a hair after the other
         at = BOOM + k * beat
@@ -253,7 +254,6 @@ def build_effects():
             for off, pan, w in ((0.0, -0.28, 1.0), (0.065, 0.30, 0.85)): field.put(step(w), at + off + r.normal(0, 0.006), g, pan, 0.18)
     field.put(thump(1.6, 78, 30, 0.45, 2.6), BOOM, 0.80, 0, 0.25); field.put(drum('drums/bass/bdrum3_fff_1', 2.5, 0.62, 500), BOOM, 0.55, 0, 0.3)
     dd = 5.0; field.put(whoosh(0.5, 0.92, 60, 500), BOOM - 0.03, 0.4, 0, 0.1); field.put(burst(dd, 1.25), BOOM + 0.22, 0.85, 0, 0.25); field.put(burst(2.4, 0.7), BOOM + 0.62, 0.24, 0.35, 0.3); field.put(burst(2.2, 0.8), BOOM + 1.12, 0.14, -0.4, 0.4)
-    q = tt(3.6); dens = np.interp(q, [0, 0.7, 1.3, 3.6], [0, 0.4, 1, 0]) ** 1.3; field.put(grains(3.6, 420 * dens, (250, 2600), 0.006, 0.9), BOOM + 0.3, 0.22, 0, 0.15)
     for _ in range(15): t = r.triangular(0.8, 1.4, 3.3); s = r.uniform(0.3, 1) ** 1.5; x = flt(thump(0.5, 95, 55, 0.05 + 0.04 * s, 1.5) + 0.5 * flt(noise(0.5), 120, 900) * np.exp(-tt(0.5) / 0.05), 35, 1300); field.put(x, BOOM + t, 0.26 * s, r.uniform(-0.9, 0.9), 0.3)
 
     # 3b. the horizon wakes up: many far-off feet, a low charge rising as the red eyes light
@@ -273,11 +273,11 @@ def build_effects():
 
     # 4b. few hits, each with room around it
     c = cut('4b_clash'); mallet = lambda at, g, pan: field.put(drum('drums/other/ethnic/giant/mallet/EthnicLargeMallet_hit_ff_1', 1.2, 0.8, 900), at, g, pan, 0.3)
-    for at, pan, g in ((CUT1, 0.25, 0.72), (FIST, -0.1, 0.80)): field.put(whoosh(0.50, 0.92, 80, 1500, 2.4), at - 0.46, 0.45, -pan, 0.1); field.put(crash(1.1), at, g, pan, 0.3); mallet(at, 0.25, pan)
+    for at, pan, g in ((CUT1, 0.25, 0.72), (FIST, -0.1, 0.80)): field.put(whoosh(0.50, 0.92, 80, 1000, 2.4), at - 0.46, 0.45, -pan, 0.1); field.put(crash(1.1), at, g, pan, 0.3); mallet(at, 0.25, pan)
     field.put(scrape(0.22, 180, 1500, 90), CUT1 + 0.02, 0.40, 0.25, 0.2)                                                                            # the blade goes through
     close.put(knock(150, 0.045, 0.7, 1.0, 1600), BOLT, 0.85, 0.0, 0.25); close.put(thump(0.5, 85, 45, 0.10, 1.6), BOLT, 0.35, 0, 0.2)              # the bolt from the workshop takes a hit and holds: the same knock, harder
     field.put(thump(1.4, 82, 32, 0.4, 2.4), FIELD, 0.70, 0, 0.2); field.put(burst(2.2, 0.9), FIELD + 0.05, 0.70, 0, 0.35)                          # the whole field goes up, in slow motion
-    x = whoosh(0.8, 0.45, 100, 1300); field.put(x * np.stack([np.linspace(1, 0.1, len(x)), np.linspace(0.1, 1, len(x))], 1), FIELD + 0.25, 0.5, 0, 0.2)      # wreckage past the lens
+    x = whoosh(0.8, 0.45, 100, 900); field.put(x * np.stack([np.linspace(1, 0.1, len(x)), np.linspace(0.1, 1, len(x))], 1), FIELD + 0.25, 0.5, 0, 0.2)      # wreckage past the lens
 
     # 4c. slow motion: the world drops an octave, something is coming, white
     a = cut('4c_save'); d = FLASH - a; field.put(whoosh(1.3, 0.22, 55, 420, 1.3), a - 0.1, 1.0, 0, 0.4); field.put(thump(1.6, 58, 27, 0.6, 1.8), a, 0.50, 0, 0.2)
@@ -285,36 +285,34 @@ def build_effects():
     for t in (0.42, 0.62): field.put(flt(thump(0.5, 70, 44, 0.08, 1.5), 30, 300), a + t * d, 0.40, 0, 0.1)
     field.put(thump(0.9, 110, 36, 0.20, 3.0), FLASH, 0.95, 0, 0.1); field.put(burst(0.7, 0.3), FLASH, 0.95, 0, 0.08)
 
-    # 5. ears shut, then only rain
-    a = FLASH + 0.05; b = cut('5c_eyes', True); d = b - a; x = rain(d, 1.0); q = tt(d); op = np.clip((q - 0.35) / 2.4, 0, 1)[:, None] ** 1.5; muf = flt(x, None, 260) * 1.5
-    x = (muf * (1 - op) + x * op) * curve(d, 0, 0.0, 0.4, 0.5, 2.6, 1.0, FLICK - a - 0.5, 0.72, d, 0.9)[:, None]; close.put(x, a, 1.0, 0, 0.06)
-    q = tt(1.9); close.put(np.stack([flt(noise(1.9), 700, 1050, 4) for _ in (0, 1)], 1) * (np.minimum(1, q / 0.12) * (1 - q / 1.9) ** 2)[:, None], FLASH + 0.12, 0.045, 0, 0)     # deaf ears: a soft, dull hush, no whistle
+    # 5. silence. A few drops, nothing under them
+    rain(close, bed, FLASH + 1.0, FLICK - 0.35, 0, 0.62, 0.9)
     close.put(flt(step(0.6, 0.6), None, 1500), cut('5a_silence') + 1.75, 0.20, 0.2, 0.15); close.put(scrape(0.45, 90, 500, 20), cut('5a_silence') + 1.85, 0.22, 0.2, 0.1)                              # he kneels
     a, e = cut('5b_bolt'), TAP3; w = e - a
-    for k, (t, c, f, g) in enumerate(((0.18, 7, 350, 0.13), (0.38, 6, 360, 0.12), (0.66, 7, 380, 0.13), (0.83, 5, 355, 0.15))): turn(close, a + t * w, 0.14 * w, c, g, (0.15, 0.15, -0.08, -0.08)[k], f, 0.05)
+    for k, (t, c, f, g) in enumerate(((0.18, 4, 350, 0.13), (0.38, 4, 360, 0.12), (0.66, 4, 380, 0.13), (0.83, 3, 355, 0.15))): turn(close, a + t * w, 0.14 * w, c, g, (0.15, 0.15, -0.08, -0.08)[k], f, 0.05)
     for at, x, g in ((TAP3, tap[0], 0.40), (TAP4, tap[1], 0.44)): close.put(x, at, g, -0.05, 0.10)                                      # the same two knocks as in the workshop
-    for t, dd, g in ((0, 0.07, 0.8), (0.12, 0.04, 0.5), (0.30, 0.10, 0.7), (EYES2 - FLICK - 0.13, 0.09, 1.0)): q = tt(dd); bz = np.sign(np.sin(2 * np.pi * 60 * q)) * 0.4 + noise(dd) * 0.8 * (r.random(len(q)) < 0.25); close.put(flt(bz, 90, 1500) * np.minimum(1, q / 0.002) * np.clip((dd - q) / 0.02, 0, 1), FLICK + t, 0.16 * g, 0.05, 0.12)
+    for t, dd, g in ((0, 0.07, 0.8), (0.12, 0.04, 0.5), (0.30, 0.10, 0.7), (EYES2 - FLICK - 0.13, 0.09, 1.0)): q = tt(dd + 0.04); close.put(flt(hum(dd + 0.04, 98), 60, 480, 3) * np.minimum(1, q / 0.006) * np.clip((dd + 0.04 - q) / 0.03, 0, 1), FLICK + t, 0.10 * g, 0.05, 0.12)      # the eye tries: short, low hums, no crackle
     eyes(close, EYES2, 0.42, 1.3, 0.25); close.put(thump(0.9, 70, 40, 0.2, 1.4), EYES2, 0.20, 0, 0.2)
 
     # 6. up, around, into the light
-    a, b = cut('6_charge'), TITLE - 0.10; d = b - a; g = curve(d, 0, 0.6, 1.0, 1.0, d - 0.03, 1.2, d, 0)[:, None]; field.put(rain(d, 0.3) * g, a, 1.3, 0, 0.12); field.put(wind(d, 300) * g, a, 0.9, 0, 0.1)
+    a, b = cut('6_charge'), TITLE - 0.10; d = b - a; g = curve(d, 0, 0.6, 1.0, 1.0, d - 0.03, 1.2, d, 0)[:, None]; rain(field, bed, a, b); bed.put(wind(d) * g, a, 1.0, 0, 0.1)
     close.put(knock(140, 0.04, 0.7, 1.0, 1400), a + 0.12, 0.60, 0, 0.3); field.put(step(1.0), a + 0.42, 0.42, 0.1, 0.2)
     x = whoosh(1.9, 0.5, 90, 900, 1.2); p = np.linspace(-1.2, 1.2, len(x)) * 0.8; aa = (np.clip(p, -1, 1) + 1) * math.pi / 4; field.put(x * np.stack([np.cos(aa), np.sin(aa)], 1) * 1.3, a + 0.55, 0.9, 0, 0.15)      # the camera circles
     k = 0; a2 = a + 0.62 * d
     while a2 + k * 0.19 < b - 0.06: field.put(step(1.0, 1.0), a2 + k * 0.19 + r.normal(0, 0.008), 0.38 + 0.015 * k, (-0.35, 0.35)[k % 2], 0.12); k += 1
-    d2 = b - a2; field.put(whoosh(d2, 0.985, 70, 2600, 1.8), a2, 1.0, 0, 0.0)
+    d2 = b - a2; field.put(whoosh(d2, 0.985, 70, 1100, 1.8), a2, 1.0, 0, 0.0)
 
     # title: the heaviest thing in the film, then its echo dies
     field.put(thump(2.6, 98, 38, 0.6, 3.2), TITLE, 0.62, 0, 0.3); field.put(crash(1.5), TITLE, 1.1, 0, 0.9); field.put(flt(burst(2.4, 0.8), 90), TITLE, 0.8, 0, 0.7); field.put(drum('drums/bass/bdrum_fff_1', 3.0, 0.7, 700), TITLE, 0.6, 0, 0.5)
 
     # 7. morning, played completely straight
-    a = cut('7_arm'); d = LEN - a; g = curve(d, 0, 0, 0.7, 1, d - 0.35, 1, d - 0.02, 0)[:, None]; close.put(wind(d, 170, 0.5) * g, a, 0.34, 0, 0.1); close.put(grains(d, 5, (250, 1400), 0.009, 0.8) * g, a, 0.13, 0, 0.3)
+    a = cut('7_arm'); d = LEN - a; g = curve(d, 0, 0, 0.7, 1, d - 0.35, 1, d - 0.02, 0)[:, None]; bed.put(wind(d, 120, 0.5) * g, a, 0.10, 0, 0.1)
     d = 0.42; q = tt(d); ph = np.cumsum(np.interp(q, [0, 0.2, 0.42], [34, 58, 41]) * np.exp(wander(len(q), 30, -0.15, 0.15))) / SR; pulses = np.diff(np.floor(ph), prepend=0); body = modes(0.05, [265, 410, 640, 905], 0.007); cr = fftconvolve(pulses * r.uniform(0.6, 1, len(q)), body)[:len(q)]
     close.put(flt(cr, 150, 1700) * np.sin(np.pi * q / d) ** 0.7, CREAK, 0.17, 0.12, 0.15)
     fall = FLOOR; close.put(clickw(300), ARM, 0.26, 0.12, 0.1); close.put(norm(crash(0.8)[:, 0]) * 0.9 + 0, fall, 0.50, 0.15, 0.2); close.put(scrape(0.34, 110, 900, 60), fall + 0.12, 0.50, 0.2, 0.1)
     d = min(0.95, LEN - fall - 0.62); q = tt(d); ph = np.cumsum(np.interp(q, [0, d], [17, 6])) / SR; x = flt(noise(d), 110, 480) * (0.35 + 0.65 * np.sin(np.pi * ph) ** 6) * (1 - q / d) ** 0.7; close.put(x, fall + 0.52, 0.46, np.linspace(0.2, 0.55, len(q)), 0.1); close.put(knock(210, 0.022, 0.3, 0.6, 1100), fall + 0.52 + d - 0.03, 0.20, 0.55, 0.12)     # the bolt rolls off and stops
     far = field.dry + verb(field.wet, room([2.6, 2.1, 1.4, 0.7, 0.35], 0.03, ((0.09, 0.4, -0.7), (0.17, 0.3, 0.7)))); far *= np.interp(T, [FLASH + 0.12, FLASH + 0.35, FLASH + 1.2, EYES2, EYES2 + 0.1], [1, 0.07, 0, 0, 1])[:, None]      # the battle is gone in a blink
-    return far + shop.dry + verb(shop.wet, room([0.45, 0.4, 0.32, 0.22, 0.12], 0.004, ((0.007, 0.5, -0.5), (0.013, 0.4, 0.5), (0.021, 0.3, -0.2)))) + close.dry + verb(close.wet, room([0.9, 0.8, 0.6, 0.35, 0.2], 0.01))
+    return bed.dry, far + shop.dry + verb(shop.wet, room([0.45, 0.4, 0.32, 0.22, 0.12], 0.004, ((0.007, 0.5, -0.5), (0.013, 0.4, 0.5), (0.021, 0.3, -0.2)))) + close.dry + verb(close.wet, room([0.9, 0.8, 0.6, 0.35, 0.2], 0.01))
 
 
 # ---------- music ----------
@@ -325,10 +323,10 @@ def build_music():
     felt, orch, drums = Bus(), Bus(), Bus()
 
     def pno(m, at, g=1.0, d=3.0):
-        x = flt(note('piano', m, d, True, 0.004, 1.2), 60, 1300, 1); x *= 0.1 / np.sqrt((x[:SR] ** 2).mean()); q = tt(len(x) / SR + 0.01)[:len(x)]; felt.put(x * (np.exp(-q / 2.2) * np.clip((len(q) - np.arange(len(q))) / (0.3 * SR), 0, 1))[:, None], at, 0.60 * g, 0, 0.35)
+        x = flt(flt(clean(note('piano', m, d, True, 0.004, 1.2), m, 0.0, 0.03), 60, 1300, 1), None, 2600, 2); x *= 0.1 / np.sqrt((x[:SR] ** 2).mean()); q = tt(len(x) / SR + 0.01)[:len(x)]; felt.put(x * (np.exp(-q / 2.2) * np.clip((len(q) - np.arange(len(q))) / (0.3 * SR), 0, 1))[:, None], at, 0.60 * g, 0, 0.35)
 
     def st(name, m, at, d, g=1.0, a=0.08, rel=0.25, soft=False, swell=None, pan=0.0, send=0.35, bend=None):
-        x = note(name, m, d, soft, a, rel, bend=bend); x = x if swell is None else x * np.interp(np.linspace(0, 1, len(x)), np.linspace(0, 1, len(swell)), swell)[:, None]
+        x = note(name, m, d, soft, a, rel, bend=bend); x = x if bend is not None else clean(x, m, 0.12, 0.08); x = x if swell is None else x * np.interp(np.linspace(0, 1, len(x)), np.linspace(0, 1, len(swell)), swell)[:, None]
         w = np.array([1 - max(0, pan), 1 + min(0, pan)]); orch.put(x * w, at, 0.5 * g, 0, send)
 
     def big(m, at, d, g, top=True, low=True):
@@ -345,7 +343,7 @@ def build_music():
     # 1. four notes while she works; the fifth when their eyes open
     c1 = cut('1a_hands', True)
     for m, f, g in zip(THEME, (0.24, 0.44, 0.64, 0.87), (0.85, 0.95, 0.85, 1.0)): pno(m, f * c1, g)
-    pno(50, 0.44 * c1, 0.5); pno(48, 0.64 * c1, 0.45); st('cello', 50, 0.44 * c1, TAP1 - 0.44 * c1, 0.10, 0.9, 1.2, True); st('viola', 57, 0.64 * c1, TAP2 - 0.64 * c1, 0.07, 1.0, 1.0, True)
+    pno(50, 0.44 * c1, 0.5); pno(48, 0.64 * c1, 0.45);
     end = cut('2_match') - EYES1; pno(THEME[4], EYES1, 1.1); pno(53, EYES1, 0.6); pno(57, EYES1 + 0.02, 0.45); st('cello', 41, EYES1 - 0.1, end, 0.22, 0.5, 0.2, True, (0.6, 1, 1.6)); st('viola', 60, EYES1, end - 0.05, 0.14, 0.5, 0.2, True, (0.6, 1, 1.6))
 
     # 2. grown up: the floor drops out
@@ -403,7 +401,7 @@ def build_music():
     boom(TITLE, 1.5, True); drums.put(drum('drums/other/ethnic/giant/mallet/EthnicLargeMallet_hit_ff_1', 2.4, 0.6, 1200), TITLE, 0.9, 0, 0.6)
     for name, m, g in (('bass', 29, 1.0), ('cello', 41, 1.0), ('cello', 48, 0.8), ('viola', 53, 0.6), ('viola', 60, 0.5)): st(name, m, TITLE, 0.35, g, 0.01, 1.3, send=0.7)
 
-    hall = room([2.6, 2.4, 2.0, 1.4, 0.8], 0.025, ((0.031, 0.3, -0.6), (0.043, 0.3, 0.6))); o = flt(orch.dry + drums.dry * 0.75, 32) + verb(flt(orch.wet + drums.wet * 0.7, 60, 7000), hall) * 0.75
+    hall = room([2.6, 2.4, 2.0, 1.4, 0.8], 0.025, ((0.031, 0.3, -0.6), (0.043, 0.3, 0.6))); o = flt(orch.dry + drums.dry * 0.75, 32, 5500) + verb(flt(orch.wet + drums.wet * 0.7, 60, 4500), hall) * 0.75
     gate = np.ones(N); i, j = int(cutoff * SR), int(cut('5a_silence') * SR); gate[i:] = 0; k = int((EYES2 - 0.02) * SR); gate[k:] = 1; gate[k - 480:k] = np.linspace(0, 1, 480); gate[i - 720:i] = np.linspace(1, 0, 720)                                              # cut dead, reverb too
     g1, g2 = int((TITLE - 0.13) * SR), int(TITLE * SR); gate[g1:g2] *= np.interp(np.arange(g2 - g1), [0, (g2 - g1) * 0.4, g2 - g1], [1, 0.12, 0.05])                                                                                             # a breath before the title
     g3 = int(cut('7_arm') * SR); gate[g3 - SR // 2:g3] *= np.linspace(1, 0, SR // 2); gate[g3:] = 0
@@ -436,8 +434,9 @@ def save(name, x): wavfile.write(f'{OUT}/{name}.wav', SR, (np.clip(x, -1, 1) * 3
 
 
 def main():
-    fetch(); fx = build_effects(); orch, felt = build_music()
-    env = np.sqrt(uniform_filter1d((flt(fx, 60, 4000) ** 2).sum(1), int(0.05 * SR))); duck = 1 / (1 + (env / 0.40) ** 1.5) ** 0.33; duck = uniform_filter1d(minimum_filter1d(duck, int(0.06 * SR)), int(0.12 * SR)); mus = orch * 3.4 * duck[:, None] + felt      # the music steps back under the big hits
+    fetch(); bed, fx = build_effects(); fx = flt(fx, None, 7000, 2); orch, felt = build_music()
+    env = np.sqrt(np.maximum(0, uniform_filter1d((flt(fx, 60, 4000) ** 2).sum(1), int(0.05 * SR)))); duck = 1 / (1 + (env / 0.40) ** 1.5) ** 0.33; duck = uniform_filter1d(minimum_filter1d(duck, int(0.06 * SR)), int(0.12 * SR)); mus = orch * 3.4 * duck[:, None] + felt      # the music steps back under the big hits
+    env = np.sqrt(np.maximum(0, uniform_filter1d(((mus + fx) ** 2).sum(1), int(0.15 * SR)))); fx = fx + bed * uniform_filter1d(1 / (1 + env / 0.06), int(0.3 * SR))[:, None]                               # rain and wind sink under everything else
     mix = fx + mus; g = master(mix)[:, None]; save('mix', mix * g); save('music', mus * g); save('effects', fx * g); g2 = master(fx, -18.0)[:, None]; save('mix_no_music', fx * g2)
     print('%.2f s  %.1f LUFS  peak %.2f dB' % (len(mix) / SR, loudness(mix * g), 20 * np.log10(np.abs(mix * g).max())))
 
