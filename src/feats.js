@@ -185,7 +185,7 @@
   const progress = (f) => { const s = sv(); return s.done[f.id] ? f.goal : Math.min(f.goal, Math.floor(num(s.n[f.stat]))); };
 
   const KIND = {
-    relic: () => (G.TERMS && G.TERMS.relic) || 'Mod', graft: () => (G.TERMS && G.TERMS.graft) || 'Glitched Mod', weapon: () => 'Gun', alt: () => 'Alt-fire', consumable: () => 'Consumable',
+    relic: () => (G.TERMS && G.TERMS.relic) || 'Mod', graft: () => (G.TERMS && G.TERMS.graft) || 'Glitched Mod', weapon: () => 'Gun', alt: () => 'Alt-fire', consumable: () => 'Gadget',
   };
   const character = (i) => (G.art && G.art.CHARACTERS && G.art.CHARACTERS[i]) || null;
   function info(r) {                                        // display name and type of one reward, by id
@@ -544,7 +544,7 @@
       // header
       plate(ctx, 676, 18, 244, 62, GOLD, { r: 8 });
       txt(ctx, 'ACHIEVEMENTS', 40, 56, 34, WHITE, 'left', 700, 6);
-      txt(ctx, 'EARN THEM TO UNLOCK NEW GEAR AND CHARACTERS', 42, 78, 12, DIM, 'left', 600, 2);
+      txt(ctx, 'UNLOCKED GEAR STARTS TURNING UP IN YOUR RUNS, FOR BOTH PLAYERS', 42, 78, 12, DIM, 'left', 600, 2);
       const cw2 = tw(ctx, ' / ' + sum.total, 20, 700); txt(ctx, ' / ' + sum.total, 908, 54, 20, DIM, 'right', 700); txt(ctx, String(sum.done), 908 - cw2, 54, 34, GOLD, 'right', 700);
       bar(ctx, 688, 66, 220, 6, sum.done / sum.total, GOLD);
       // category tabs
