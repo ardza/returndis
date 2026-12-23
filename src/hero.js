@@ -59,7 +59,7 @@
     ],
   };
   // What each body is built from: chassis, back module, blade.
-  const BODIES = [[3, 2, 0], [2, 0, 1], [0, 4, 3], [1, 1, 0], [4, 2, 0], [1, 3, 2], [0, 0, 0], [5, 1, 0], [6, 5, 5], [7, 6, 3], [8, 2, 4], [9, 4, 0], [10, 7, 1], [11, 2, 4], [12, 8, 5], [13, 2, 2], [14, 1, 0], [15, 5, 5], [16, 9, 6]];
+  const BODIES = [[3, 2, 0], [2, 10, 1], [0, 4, 3], [1, 1, 0], [4, 2, 0], [1, 3, 2], [0, 0, 0], [5, 1, 0], [6, 5, 5], [7, 6, 3], [8, 2, 4], [9, 4, 0], [10, 7, 1], [11, 2, 4], [12, 8, 5], [13, 2, 2], [14, 1, 0], [15, 5, 5], [16, 9, 6]];
 
   // ================================================================ palettes
   // Materials, each with 6 tones from dark to light.
@@ -71,8 +71,10 @@
   // cel ramp: shadows drift to deep blue, highlights to warm white
   const shades = (c) => [mix(c, COLD, 0.72), mix(c, COLD, 0.52), mix(c, COLD, 0.34), mix(c, COLD, 0.16), c, mix(c, WARM, 0.24)];
   const palCache = new Map();
-  function palette(suitHex, accHex, mode) {              // mode 0 normal, 1 flash, 2 powered down
-    const key = suitHex + accHex + mode; let P = palCache.get(key); if (P) return P;
+  // polished metal: deeper base, hard dark-to-bright steps, highlights stay saturated instead of going pastel
+  const polish = (c, sat, dim, ramp) => { const g = (c[0] + c[1] + c[2]) / 3, b = c.map((v) => clamp((v + (v - g) * sat) * dim, 0, 255)), hi = b.map((v) => min(255, v * 1.22 + 10)); return [...ramp.map((k) => mix(b, COLD, k)), b, hi]; };
+  function palette(suitHex, accHex, mode, shiny) {       // mode 0 normal, 1 flash, 2 powered down
+    const key = suitHex + accHex + mode + (shiny ? 's' : ''); let P = palCache.get(key); if (P) return P;
     const s = rgb(suitHex), a = rgb(ACCENT), u = rgb(accHex), dead = mode === 2, glow = dead ? mix(a, [40, 48, 66], 0.72) : a, mats = [];
     mats[SHELL] = shades(s);
     mats[SHELL2] = shades(mix(s, [30, 34, 60], 0.52));
@@ -83,8 +85,9 @@
     mats[FACE] = [[8, 11, 24], [10, 14, 30], [13, 18, 36], [18, 25, 46], [28, 38, 62], [52, 66, 96]];
     mats[CLOTH] = shades(mix(s, [240, 236, 226], 0.55));
     mats[GLASS] = [[14, 30, 48], [20, 42, 62], [28, 58, 82], [38, 76, 102], [58, 104, 130], [128, 184, 204]];
-    mats[GOLD] = shades(suitHex === LOOKS.color[0].hex ? [150, 88, 30] : [240, 190, 72]);      // Steel Boy's trim: one gold for every colour, but deep bronze-gold on Marigold
-    P = { c: [], acc: accHex, dead, glow: css(glow), hot: css(mix(glow, WHITE, dead ? 0 : 0.6)), soft: `rgba(${a[0]},${a[1]},${a[2]},0.3)`, rim: `rgba(${u[0]},${u[1]},${u[2]},${dead ? 0.3 : 0.85})` };
+    mats[GOLD] = shades(suitHex === LOOKS.color[0].hex ? [150, 88, 30] : [240, 190, 72]);
+    if (shiny) { const R1 = [0.8, 0.62, 0.42, 0.2]; mats[SHELL] = polish(s, 0.3, 0.86, R1); mats[SHELL2] = polish(mix(s, [20, 16, 34], 0.5), 0.2, 0.9, R1); if (suitHex !== LOOKS.color[0].hex) mats[GOLD] = polish([236, 170, 46], 0, 1, [0.62, 0.44, 0.26, 0.1]); }      // Steel Boy's trim: one gold for every colour, but deep bronze-gold on Marigold
+    P = { c: [], shiny, acc: accHex, dead, glow: css(glow), hot: css(mix(glow, WHITE, dead ? 0 : 0.6)), soft: `rgba(${a[0]},${a[1]},${a[2]},0.3)`, rim: `rgba(${u[0]},${u[1]},${u[2]},${dead ? 0.3 : 0.85})` };
     for (let m = 0; m < NMAT; m++) for (let t = 0; t < TONES; t++) P.c.push(css(mode === 1 ? mix(mats[m][t], WHITE, 0.62) : dead ? mix(mats[m][t], COLD, 0.25) : mats[m][t]));
     if (palCache.size > 120) palCache.clear();
     palCache.set(key, P); return P;
@@ -108,7 +111,8 @@
     });
     const E = [], seen = new Map();
     F.forEach((f, k) => { for (let i = 0; i < f.length; i++) { const a = f[i], b = f[(i + 1) % f.length], q = seen.get(b * 4096 + a); if (q !== undefined) E.push(b, a, q, k); else seen.set(a * 4096 + b, k); } });
-    return { n, V, F, N: Float64Array.from(N), M, E, c: [cx, cy, cz] };
+    const H = []; for (let k = 0; k < E.length; k += 4) { const a = E[k + 2] * 3, b = E[k + 3] * 3; if (N[a] * N[b] + N[a + 1] * N[b + 1] + N[a + 2] * N[b + 2] < 0.8) H.push(E[k], E[k + 1], E[k + 2], E[k + 3]); }      // hard creases, for polished highlights
+    return { n, V, F, N: Float64Array.from(N), M, E, H, c: [cx, cy, cz] };
   }
   // Rings along an axis. ring = [along, front/back radius, side radius, front offset, side offset].
   // ax 'z': along = up, front = +x.   ax 'x': along = +x, front = +z.   mat(ringIndex, angle; 0 = front, + = right side)
@@ -177,7 +181,7 @@
   function putFn(fn, d) { const it = push(); it.me = null; it.fn = fn; it.d = d; }
   const depth = (q) => q[1] + KY * q[2];
 
-  const CUT = 65535, ENDS = [], CNT = new Int16Array(NMAT * TONES);
+  const CUT = 65535, ENDS = [], CNT = new Int16Array(NMAT * TONES), HL = new Uint16Array(512);
   const loop = (c, it) => { let first = true; for (let k = it.l0; k < it.l1; k++) { const v = LP[k]; if (v === CUT) { c.closePath(); first = true; } else if (first) { c.moveTo(SX[v], SY[v]); first = false; } else c.lineTo(SX[v], SY[v]); } if (!first) c.closePath(); };
   // Parts that lie completely inside a bigger part add nothing to the figure's outline: skip them there.
   function buried() {
@@ -237,6 +241,9 @@
       if (it.fn) { it.fn(ctx, ox, oy, pal); continue; }
       const me = it.me, F = me.F, k0 = it.k0;
       ctx.beginPath(); loop(ctx, it); ctx.strokeStyle = INK; ctx.lineWidth = 0.8; ctx.stroke();
+      let gleam = 0; if (pal.shiny && !pal.dead && zoom > 0.9) for (let k = 0, E = me.H; k < E.length; k += 4) {      // bright line where two visible plates meet on the lit side
+        const p = KEY[k0 + E[k + 2]], q = KEY[k0 + E[k + 3]]; if (p < 0 || q < 0 || p === q) continue; const mt = p / TONES | 0; if (mt !== SHELL && mt !== GOLD || max(p, q) % TONES < 5 || abs(p - q) < 1) continue; HL[gleam++] = it.v0 + E[k]; HL[gleam++] = it.v0 + E[k + 1];
+      }
       let best = -1, n = 0; for (let a = 0; a < F.length; a++) { const key = KEY[k0 + a]; if (key >= 0) { const m = ++CNT[key]; if (m > n) { n = m; best = key; } } }
       if (best < 0) continue; for (let a = 0; a < F.length; a++) if (KEY[k0 + a] >= 0) CNT[KEY[k0 + a]] = 0;
       ctx.fillStyle = pal.c[best]; ctx.fill();             // base coat in the commonest tone: hides hairline seams and saves drawing those faces
@@ -246,6 +253,7 @@
         for (let b = a; b < F.length; b++) if (KEY[k0 + b] === key) { const f = F[b]; ctx.moveTo(SX[it.v0 + f[0]], SY[it.v0 + f[0]]); for (let j = 1; j < f.length; j++) ctx.lineTo(SX[it.v0 + f[j]], SY[it.v0 + f[j]]); ctx.closePath(); KEY[k0 + b] = -1; }
         ctx.fill();
       }
+      if (gleam) { ctx.beginPath(); for (let k = 0; k < gleam; k += 2) { ctx.moveTo(SX[HL[k]], SY[HL[k]]); ctx.lineTo(SX[HL[k + 1]], SY[HL[k + 1]]); } ctx.strokeStyle = 'rgba(255,244,226,0.75)'; ctx.lineWidth = 0.3; ctx.stroke(); }
     }
   }
 
@@ -255,15 +263,27 @@
   // (front radius, side radius, centre z, half height, eye angle, eye half width, slant, style)
   const discs = (y, z, r, m = METAL, g = GLOW) => [1, -1].flatMap((s) => [{ m: loft('z', 10, [[z - r, r * 0.6, 0.8, -0.6, s * y], [z - r * 0.5, r, 0.9, -0.6, s * y], [z + r * 0.5, r, 0.9, -0.6, s * y], [z + r, r * 0.6, 0.8, -0.6, s * y]], m), b: 0.3 }, { m: box(-0.6, s * (y + 0.9), z, 0.8, 0.25, 0.8, g), b: 0.7 }]);
   const FACEBAND = (lo, hi, w) => (r, a) => (r >= lo && r < hi && front(a, w) ? FACE : SHELL);
+  // The angular gold faceplate: rows from chin to brow = [height, half width, front x, x at the edge]. visor(u, z) is a point on it (u -1..1).
+  const VROWS = [[0.35, 1.35, 4.35, 3.9], [1.5, 1.95, 4.95, 4.15], [2.45, 2.2, 5.05, 4.2], [3.15, 3.15, 5, 3.55], [4.7, 3.4, 4.85, 3.4], [5.6, 3.55, 5.1, 3.4], [6.85, 3.2, 3.8, 2.5]], VCOL = [-1, -0.72, -0.3, 0, 0.3, 0.72, 1];
+  const visorAt = (r, u, dip) => { const w = u * u, e = w * w; return [r[2] - (r[2] - r[3]) * (0.25 * w + 0.75 * e), u * r[1], r[0] - (dip ? 0.85 * (1 - min(1, abs(u) / 0.72)) : 0) + (dip ? 0.25 : 0)]; };
+  const visor = (y, z) => { let i = 0; while (i < VROWS.length - 2 && z > VROWS[i + 1][0]) i++; const A = VROWS[i], B = VROWS[i + 1], k = clamp((z - A[0]) / (B[0] - A[0]), 0, 1), r = [z, lerp(A[1], B[1], k), lerp(A[2], B[2], k), lerp(A[3], B[3], k)], q = visorAt(r, clamp(y / r[1], -1, 1), false); q[0] += 0.06; return q; };
+  function visorMesh() {
+    const n = VCOL.length, m = VROWS.length, V = [], F = [], M = [], rim = []; VROWS.forEach((r, i) => VCOL.forEach((u) => V.push(visorAt(r, u, i === m - 1))));
+    for (let i = 0; i < m - 1; i++) for (let j = 0; j < n - 1; j++) { F.push([i * n + j, i * n + j + 1, (i + 1) * n + j + 1, (i + 1) * n + j]); M.push(GOLD); }
+    for (let j = 0; j < n; j++) rim.push(j); for (let i = 1; i < m; i++) rim.push(i * n + n - 1); for (let j = n - 2; j >= 0; j--) rim.push((m - 1) * n + j); for (let i = m - 2; i > 0; i--) rim.push(i * n);
+    const base = V.length; for (const k of rim) V.push([V[k][0] - 0.9, V[k][1] * 0.96, V[k][2]]); rim.forEach((k, i) => { const j = (i + 1) % rim.length; F.push([k, rim[j], base + j, base + i]); M.push(GOLD); }); F.push(rim.map((_, i) => base + i)); M.push(GOLD);
+    return mesh(V, F, M);
+  }
   const HEADS = [
     // Scout: smooth egg, wide glossy face, small ear discs with a nub antenna
     () => ({ eyes: { rf: 5.05, rs: 4.75, z: 4.5, h: 1.5, a: 0.44, w: 0.2, slant: 0, of: 0.15 }, parts: [
       loft('z', 16, [[0, 2.6, 2.5], [0.9, 3.9, 3.6, 0.1], [2.2, 4.8, 4.4, 0.15], [4.6, 5.1, 4.8, 0.1], [6.7, 4.9, 4.7, 0], [8.3, 4, 3.9, -0.2], [9.5, 2.2, 2.2, -0.4]], FACEBAND(1, 4, 1.05)),
       ...discs(4.7, 4.8, 1.6), { m: box(-1, 5, 8, 0.35, 0.35, 2.4, METAL, 0.7, 0.7, -0.8), b: 0.2 }, { m: box(-1.9, 5, 10.7, 0.6, 0.6, 0.6, GLOW), b: 0.3 }] }),
-    // Lynx: narrow chin, slanted eyes, two swept ear blades
-    () => ({ eyes: { rf: 5.2, rs: 4.6, z: 4.5, h: 1.15, a: 0.46, w: 0.25, slant: 0.6, of: 0.3 }, parts: [
-      loft('z', 16, [[0, 2.2, 1.9, 0.7], [1, 3.8, 2.9, 0.7], [2.6, 5, 4.1, 0.4], [4.8, 5.3, 4.7, 0.2], [6.6, 4.9, 4.6, -0.1], [8.1, 3.8, 3.7, -0.5], [9, 2.2, 2.3, -0.9]], FACEBAND(1, 4, 0.98)),
-      ...[1, -1].flatMap((s) => [{ m: plate([[1.4, s * 3.6, 6.6], [-3, s * 4.4, 5.6], [-7.6, s * 6, 11.8], [-3, s * 5, 10.2]], [0.15, 0.55, 0.1], SHELL, SHELL2), b: 0.5 }, { m: plate([[-0.6, s * 4.9, 7.6], [-2.4, s * 5.2, 7.2], [-5.8, s * 6.1, 10.7]], [0, 0.3, 0], GLOW), b: 0.9 }])] }),
+    // Lynx: squared jaw with a chin guard, two short mechanical ears. Same eyes as his brother Courier
+    () => ({ eyes: { rf: 5.05, rs: 4.75, z: 4.2, h: 1.05, a: 0.46, w: 0.28, slant: 0.1, of: 0.25 }, parts: [
+      loft('z', 16, [[0, 2.9, 2.8, 0.5], [0.9, 4.4, 4, 0.5], [2.5, 5, 4.6, 0.3], [5.5, 5.1, 4.8, 0.1], [6.9, 4.8, 4.6, -0.1], [8.2, 3.8, 3.8, -0.4], [9, 2.4, 2.5, -0.6]], (r, a) => (r === 1 && front(a, 0.8) ? SHELL2 : r === 2 && front(a, 1.15) ? FACE : SHELL), { sq: 2.4 }),
+      { m: plate([[4.9, -3.1, 5.9], [5.7, 0, 6.2], [4.9, 3.1, 5.9], [3.7, 3.3, 7.4], [4.2, 0, 7.9], [3.7, -3.3, 7.4]], [0.35, 0, 0.2], SHELL2), b: 1.4 },
+      ...[1, -1].flatMap((s) => [{ m: turned([-0.8, s * 4.2, 4.4], [0, s, 0], [[0, 1.7], [0.7, 1.6]], METAL, 8), b: 0.3 }, { m: plate([[0.9, s * 4.5, 6.4], [-2.4, s * 4.7, 6.2], [-3.4, s * 5.1, 9.6], [-1.5, s * 5, 10.4]], [0.1, 0.5, 0.05], SHELL, SHELL2), b: 0.5 }, { m: plate([[-0.2, s * 5.1, 7], [-1.7, s * 5.2, 6.9], [-2.1, s * 5.5, 9.1]], [0, 0.25, 0], GLOW), b: 0.9 }])] }),
     // Monocle: round-backed head built around one big lens
     () => ({ eyes: { mono: true, x: 5.5, z: 4.7, r: 2.1 }, parts: [
       loft('z', 14, [[0, 2.6, 2.6], [1.2, 4, 4.1, -0.1], [3.4, 4.6, 4.8, -0.2], [6.2, 4.6, 4.8, -0.3], [8.4, 3.6, 3.8, -0.5], [9.4, 2, 2.2, -0.7]], (r) => (r === 0 ? SHELL2 : SHELL)),
@@ -334,11 +354,10 @@
       loft('z', 16, [[0, 2.4, 2.2, 0.1], [1, 3.9, 3.5, 0.2], [2.4, 4.7, 4.3, 0.2], [5, 4.9, 4.5, 0], [6.4, 4.7, 4.4, -0.1], [8.2, 3.5, 3.3, -0.4], [9.2, 1.8, 1.8, -0.6]], (q, a) => (q === 3 ? CLOTH : q > 0 && q < 3 && front(a, 1) ? FACE : SHELL)),
       { m: loft('z', 8, [[8.6, 1.3, 1.3, -1.4], [9.8, 1.4, 1.4, -1.6]], GLOW), b: 0.6 }, { m: loft('z', 10, [[9.6, 1.6, 1.6, -1.8], [11, 2.9, 2.9, -2], [13, 2.8, 2.8, -2.2], [14.4, 1.4, 1.4, -2.3]], SHELL2), b: 0.8 }, { m: rod([-2.1, -6.4, 13.6], [-2.1, 6.4, 10.4], 0.45, 0.45, METAL), b: 0.9 }, { m: box(-2.1, -6.6, 13.7, 0.7, 0.7, 0.7, GLOW), b: 1.2 },
       ...[1, -1].map((q) => ({ m: plate([[-4.4, q * 0.4, 6.2], [-4.4, q * 1.2, 5], [-9.6, q * 3.4, 0.4], [-10.4, q * 2, 2.4]], [0.1, 0.3, 0.1], CLOTH), b: 0.2 }))] }),
-    // Steel Mask: smooth round helmet, one clean gold faceplate from brow to chin, slit eyes and a thin mouth line
-    () => ({ eyes: { rf: 2.62, rs: 3.85, z: 4.75, h: 0.52, a: 0.55, w: 0.31, slant: 0.34, of: 2.6, socket: true, mouth: 2.05 }, parts: [
-      loft('z', 20, [[0, 2.5, 2.3, 0.3], [0.8, 3.7, 3.1, 0.4], [2, 4.6, 4, 0.3], [3.6, 5, 4.6, 0.1], [5.6, 5, 4.8, 0], [7, 4.6, 4.5, -0.15], [8.3, 3.5, 3.5, -0.3], [9.1, 1.9, 2, -0.45]], SHELL),
-      { m: loft('z', 18, [[0.5, 1.2, 1.5, 2.3], [1.4, 2.1, 2.7, 2.5], [3.2, 2.6, 3.7, 2.6], [5.2, 2.6, 3.9, 2.55], [6.3, 2.35, 3.6, 2.4], [6.9, 1.7, 2.9, 2.2]], GOLD, { sq: 2.5 }), b: 1 },
-      ...[1, -1].map((s) => ({ m: turned([-0.8, s * 4.3, 4.6], [0, s, 0], [[0, 1.9], [0.6, 1.8], [0.75, 1.3]], (q) => (q === 0 ? SHELL2 : SHELL), 12), b: 0.4 }))] }),
+    // Steel Mask: close red helmet around a flat, angular gold faceplate: squared brow that dips in the middle, stepped cheeks, narrow jaw
+    () => ({ eyes: { plate: visor }, parts: [
+      loft('z', 18, [[0, 2.5, 2.4, 0.2], [0.7, 3.5, 3, 0.3], [2, 4.2, 3.7, 0.15], [3.6, 4.6, 4.2, 0], [5.4, 4.7, 4.4, -0.05], [6.8, 4.35, 4.15, -0.15], [7.8, 3.3, 3.25, -0.3], [8.3, 1.9, 1.9, -0.4]], (q, a) => (abs(a) > 2.6 && q < 3 ? SHELL2 : SHELL), { sq: 2.25 }),
+      { m: visorMesh(), b: 1.4 }, ...[1, -1].map((s) => ({ m: turned([-0.7, s * 3.9, 4.3], [0, s, 0], [[0, 1.75], [0.5, 1.7], [0.65, 1.25]], (q) => (q === 0 ? SHELL2 : SHELL), 12), b: 0.4 }))] }),
   ];
 
   // ---- limbs. x runs down the bone, z = front/outside. Slim shells over a dark frame, ball joints between.
@@ -363,19 +382,25 @@
   const LEAFCAP = () => loft('z', 6, [[-3.4, 1.4, 0.8], [-1.2, 3, 2.2], [0.8, 2.7, 2], [3, 0.6, 0.5]], (q) => (q === 1 ? SHELL2 : SHELL));
   const HIPS = (m = SHELL) => loft('z', 12, [[-3, 1.6, 1.5], [-1.4, 2.5, 3], [0.4, 2.8, 3.8], [1.4, 2.3, 3.1]], (r, a) => (r > 0 && r < 3 ? m : FRAME), { sq: 2.3 });
   const CHEST = (mat, k = 1) => loft('z', 14, [[2.9, 2.1, 2.7], [4.4, 3.1 * k, 3.9, 0.2], [7.2, 3.8 * k, 5, 0.25], [9.4, 3.4 * k, 4.9, 0], [10.8, 2.2, 3.1, -0.2]], mat, { sq: 2.25 });
+  // The two brothers, Courier and Duelist, come out of the same mould: squared shoulders, straight waist, and mother Tally's stamp.
+  const BROHIPS = (m = SHELL) => loft('z', 12, [[-3, 1.7, 1.8], [-1.4, 2.5, 3], [0.4, 2.8, 3.4], [1.4, 2.6, 3.3]], (r) => (r > 0 && r < 3 ? m : FRAME), { sq: 2.5 });
+  const BROWAIST = () => [0, 1, 2].map((i) => ({ m: loft('z', 10, [[-0.6 + i * 1.35, 2.2, 2.9 + i * 0.15], [0.1 + i * 1.35, 2.5, 3.3 + i * 0.2], [0.65 + i * 1.35, 2.2, 2.9 + i * 0.15]], i === 1 ? METAL : FRAME, { sq: 2.4 }), b: -0.2 + i * 0.05 }));
+  const BROCHEST = (mat) => loft('z', 14, [[2.8, 2.4, 3.3], [4.3, 3.3, 4.6, 0.2], [7.2, 3.9, 5.6, 0.25], [9.6, 3.5, 5.5, 0], [10.9, 2.2, 3.4, -0.2]], mat, { sq: 2.5 });
+  const BROCAP = (m = SHELL, e = SHELL2) => loft('z', 10, [[-2, 2.6, 2.2], [-1, 2.95, 2.5], [1, 2.75, 2.35], [2, 1.6, 1.4]], (q) => (q === 0 ? e : m), { sq: 2.8 });
+  const STAMP = [3.75, 2.75, 8.35];
   const SUITS = [
     // Runner: clean teardrop shell, single core
     () => ({ pelvis: [HIPS()], chest: [...WAIST(), CHEST((r, a) => (abs(a) > 2.3 ? SHELL2 : SHELL)), ...CORE(4, 7)], cap: [CAP(2.5), CAP(2.5)], thigh: THIGH(), shin: SHIN(1, true), upper: UPPER(), fore: FORE() }),
     // Filament: shell cut away, light running through the frame
-    () => ({ pelvis: [HIPS(SHELL2), { m: loft('z', 10, [[-0.6, 2.9, 3.7], [0.1, 2.95, 3.9]], GLOW), b: 0.4 }], chest: [...WAIST(GLOW), loft('z', 14, [[2.9, 1.9, 2.4], [4.6, 2.8, 3.6, 0.1], [5.3, 3, 3.9, 0.1], [7.3, 3.4, 4.6, 0.1], [8, 3.4, 4.7], [9.8, 2.9, 4.4, -0.1], [10.8, 1.9, 2.8, -0.2]], (r, a) => (r === 1 || r === 3 ? GLOW : r > 3 ? SHELL : FRAME), { sq: 2.2 })],
-      cap: [ball(2, GLOW), ball(2, GLOW)], thigh: [loft('x', 8, [[0, 1.2, 1.2], [L1, 1.1, 1.1]], GLOW), { m: loft('x', 8, [[1.2, 1.6, 1.6], [2, 2, 1.9], [4, 1.9, 1.8]], SHELL), b: 0.2 }, { m: loft('x', 8, [[5.2, 1.8, 1.7], [8.4, 1.4, 1.3]], SHELL2), b: 0.2 }], shin: [loft('x', 8, [[0, 1, 1], [L2, 0.95, 0.95]], GLOW), { m: loft('x', 8, [[1, 1.5, 1.4], [2.6, 1.9, 1.7, -0.3], [4.4, 1.7, 1.6, -0.2]], SHELL), b: 0.2 }, { m: loft('x', 8, [[5.6, 1.6, 1.5], [8.8, 1.2, 1.2]], SHELL2), b: 0.2 }],
+    () => ({ pelvis: [HIPS(SHELL2), { m: loft('z', 10, [[-0.6, 2.9, 3.7], [0.1, 2.95, 3.9]], GLOW), b: 0.4 }], chest: [...WAIST(GLOW), loft('z', 14, [[2.9, 2.1, 2.9], [4.6, 2.9, 4, 0.1], [5.3, 3.1, 4.3, 0.1], [7.3, 3.4, 4.6, 0.1], [8, 3.4, 4.7], [9.8, 2.9, 4.4, -0.1], [10.8, 1.9, 2.8, -0.2]], (r, a) => (r === 1 || r === 3 ? GLOW : r > 3 ? SHELL : FRAME), { sq: 2.2 })],
+      cap: [ball(2.25, GLOW), ball(2.25, GLOW)], thigh: [loft('x', 8, [[0, 1.2, 1.2], [L1, 1.1, 1.1]], GLOW), { m: loft('x', 8, [[1.2, 1.6, 1.6], [2, 2, 1.9], [4, 1.9, 1.8]], SHELL), b: 0.2 }, { m: loft('x', 8, [[5.2, 1.8, 1.7], [8.4, 1.4, 1.3]], SHELL2), b: 0.2 }], shin: [loft('x', 8, [[0, 1, 1], [L2, 0.95, 0.95]], GLOW), { m: loft('x', 8, [[1, 1.5, 1.4], [2.6, 1.9, 1.7, -0.3], [4.4, 1.7, 1.6, -0.2]], SHELL), b: 0.2 }, { m: loft('x', 8, [[5.6, 1.6, 1.5], [8.8, 1.2, 1.2]], SHELL2), b: 0.2 }],
       upper: [loft('x', 8, [[0, 0.95, 0.95], [A1, 0.9, 0.9]], GLOW), { m: loft('x', 8, [[2.4, 1.5, 1.4], [6, 1.3, 1.25]], SHELL2), b: 0.2 }], fore: FORE() }),
-    // Fencer: high collar, one draped shoulder, split hip skirts
-    () => ({ pelvis: [HIPS(SHELL2), ...[1, -1].map((s) => ({ m: plate([[2.2, s * 3.5, 0.6], [-2.2, s * 3.6, 0.6], [-3.4, s * 5.4, -6.6], [0.6, s * 5.2, -5.4]], [0, 0.35, 0], SHELL, GLOW), b: 0.9 }))], chest: [...WAIST(), CHEST((r, a) => (a > 0.1 && a < 2.3 ? SHELL2 : SHELL)), ...CORE(4, 6.4, 1.1),
-      { m: loft('z', 12, [[9.8, 3, 3.7, -0.2], [13, 3.8, 4.5, -0.8]], (r, a) => (r > 0 ? FRAME : SHELL)), b: -1.4 }], cap: [loft('z', 10, [[-3.4, 3.3, 2.4], [-2.6, 3.5, 2.6], [0.8, 3, 2.3], [2.4, 1.3, 1]], (r) => (r === 0 ? GLOW : SHELL)), CAP(2.3, SHELL2)], thigh: THIGH(0.95), shin: SHIN(1.05), upper: UPPER(SHELL), fore: FORE(1.05, false) }),
+    // Fencer: high collar, buttoned plastron, one big guard shoulder and guard glove
+    () => ({ stamp: STAMP, pelvis: [BROHIPS(SHELL2), { m: loft('z', 12, [[0.2, 2.95, 3.6], [1.4, 2.85, 3.5]], METAL, { sq: 2.4 }), b: 0.4 }, { m: box(2.9, 0, 0.8, 0.4, 0.9, 0.7, GLOW), b: 1.2 }], chest: [...BROWAIST(), BROCHEST((r, a) => (a < -0.35 && a > -2.3 ? SHELL2 : SHELL)), { m: loft('x', 8, [[3.6, 1.25, 1.25, 6.2], [4.4, 1.05, 1.05, 6.2]], FRAME), b: 1.6 }, { m: loft('x', 8, [[4, 0.95, 0.95, 6.2], [4.6, 0.7, 0.7, 6.2]], GLOW), b: 2.2 },
+      { m: loft('z', 12, [[9.9, 3, 3.9, -0.2], [12.4, 3.4, 4.3, -0.7]], (r, a) => (r > 0 ? FRAME : SHELL), { sq: 2.4 }), b: -1.4 }], cap: [loft('z', 10, [[-3.4, 3, 2.4], [-2.7, 3.4, 2.8], [0.6, 3.2, 2.7], [2.2, 1.8, 1.6]], (r) => (r === 0 ? GLOW : SHELL), { sq: 3 }), BROCAP(SHELL)], thigh: THIGH(), shin: SHIN(), upper: UPPER(), fore: FORE(1.1), foreR: FORE() }),
     // Satchel: messenger strap, pouch and a cloth wrap
-    () => ({ pelvis: [HIPS(), { m: loft('z', 10, [[-1, 3, 3.9], [0.5, 3.1, 4.1]], CLOTH), b: 0.4 }, { m: box(-0.8, 5, -1.9, 2.3, 1.2, 2, SHELL2, 0.9, 0.9), b: 0.9 }, { m: box(-0.8, 5.4, -0.4, 2.5, 1.2, 0.7, CLOTH), b: 1.3 }], chest: [...WAIST(), CHEST((r, a) => (abs(a) > 2.3 ? SHELL2 : SHELL)),
-      { m: plate([[3, 4.6, 3.6], [4.4, 1.6, 5], [4.1, -2.4, 9.6], [2.4, -3.6, 11], [2.2, -2.2, 11.4], [4.3, -0.4, 9.4], [4.6, 3, 5.4]], [0.35, 0, 0], CLOTH), b: 1.8 }, { m: loft('x', 8, [[3.4, 0.9, 0.9, 5.4, -1.8], [4.3, 0.7, 0.7, 5.4, -1.8]], GLOW), b: 2 }], cap: [CAP(2.5, CLOTH, SHELL2), CAP(2.4)], thigh: THIGH(), shin: SHIN(), upper: UPPER(), fore: FORE() }),
+    () => ({ stamp: STAMP, pelvis: [BROHIPS(), { m: loft('z', 10, [[-0.9, 2.9, 3.6], [0.5, 2.95, 3.7]], CLOTH, { sq: 2.4 }), b: 0.4 }, { m: box(-0.8, 5, -1.9, 2.3, 1.2, 2, SHELL2, 0.9, 0.9), b: 0.9 }, { m: box(-0.8, 5.4, -0.4, 2.5, 1.2, 0.7, CLOTH), b: 1.3 }], chest: [...BROWAIST(), BROCHEST((r, a) => (abs(a) > 2.3 ? SHELL2 : SHELL)),
+      { m: plate([[3, 4.6, 3.6], [4.4, 1.6, 5], [4.1, -2.4, 9.6], [2.4, -3.6, 11], [2.2, -2.2, 11.4], [4.3, -0.4, 9.4], [4.6, 3, 5.4]], [0.35, 0, 0], CLOTH), b: 1.8 }, { m: loft('x', 8, [[3.4, 0.9, 0.9, 5.4, -1.8], [4.3, 0.7, 0.7, 5.4, -1.8]], GLOW), b: 2 }], cap: [BROCAP(CLOTH), BROCAP()], thigh: THIGH(), shin: SHIN(), upper: UPPER(), fore: FORE() }),
     // Poncho: short cloth drape over the shoulders, simulated panels
     () => ({ drape: { on: 'chest', a0: 0, a1: TAU, n: 14, k: 1, b: 3.4, mat: SHELL, lining: SHELL2, rows: [[3.2, 5.4, 10.2, 0], [6.2, 9.4, (c, s, i) => lerp(0, 2.8, abs(s)) - (c < 0 ? 2.4 : 0) + (i % 2 ? 0.7 : -0.7), 0.6]] }, pelvis: [HIPS(), { m: box(2.9, 0, 0, 0.5, 1.1, 0.8, GLOW), b: 1 }], chest: [...WAIST(), CHEST(SHELL2), { m: loft('z', 12, [[9.4, 3.9, 5.2, -0.1], [11, 3.2, 3.9, -0.1], [12.6, 3.3, 3.6, -0.3]], SHELL), b: 1.8 }], cap: [ball(1.8, FRAME), ball(1.8, FRAME)], thigh: THIGH(1, SHELL2), shin: SHIN(1, true), upper: UPPER(), fore: FORE() }),
     // Cable Runner: two-tone socks and gloves, knee guards
@@ -418,15 +443,17 @@
     () => ({ pelvis: [HIPS(SHELL2), { m: loft('z', 12, [[-0.8, 3.1, 4], [1.6, 2.9, 3.8]], CLOTH), b: 0.6 }, ...[0.6, 2].map((y, i) => ({ m: plate([[3, -y, 0.4], [3, -y - 1.3, 0.2], [4.4, -y - 2.2 - i, -7.4 + i * 1.6], [4.4, -y - 0.6 - i, -8 + i * 1.6]], [0.25, 0, 0], CLOTH, SHELL2), b: 1.8 }))],
       chest: [loft('z', 12, [[0, 2.5, 3.3], [3.8, 2.8, 3.7]], SHELL), CHEST(SHELL), { m: plate([[3.6, 2.6, 2.4], [4.1, 0.8, 3.2], [3.9, -3, 9.8], [2.8, -1.4, 11.2]], [0.3, 0, 0], CLOTH), b: 1.6 }, { m: plate([[3.8, 0.2, 6.6], [4, 1.4, 7.2], [3.6, 3.2, 10], [2.6, 1.4, 11.2]], [0.3, 0, 0], CLOTH), b: 1.5 }], cap: [CAP(2.6, SHELL, SHELL2), CAP(2.6, SHELL, SHELL2)],
       thigh: [FRAMEROD(L1, 1.2), { m: loft('x', 10, [[0.4, 2.1, 1.9], [4, 2.7, 2.5], [9.8, 2.8, 2.7]], SHELL), b: 0.2 }], shin: [FRAMEROD(L2, 0.9), { m: loft('x', 10, [[-0.6, 2.7, 2.6], [3.4, 3.2, 3, -0.2], [6, 3.5, 3.2, -0.3]], (q) => (q === 2 ? SHELL2 : SHELL)), b: 0.3 }, ...[6.4, 7.8].map((x) => ({ m: loft('x', 8, [[x, 1.3, 1.2], [x + 0.7, 1.5, 1.4], [x + 1.3, 1.3, 1.2]], CLOTH), b: 0.1 }))], upper: [FRAMEROD(A1, 0.95), { m: loft('x', 10, [[0.8, 1.7, 1.6], [6.6, 2.3, 2.1]], SHELL), b: 0.2 }], fore: WRAPS(A2, 1.7, 1.4, CLOTH, FRAME) }),
-    // Jet Armor: smooth plates, round chest core, gold upper arms and thighs. Flies flat out when it dashes
-    () => ({ fly: true, pelvis: [HIPS(SHELL), { m: plate([[2.9, -1.5, 0.9], [2.9, 1.5, 0.9], [2.6, 0, -3]], [0.4, 0, 0.1], SHELL2), b: 0.9 }],
-      chest: [...[0, 1, 2].map((i) => ({ m: loft('z', 12, [[-0.7 + i * 1.5, 2.3 + i * 0.15, 2.8 + i * 0.25], [0.6 + i * 1.5, 2.6 + i * 0.15, 3.3 + i * 0.25], [0.9 + i * 1.5, 2 + i * 0.1, 2.6 + i * 0.2]], (q, a) => (q !== 0 ? FRAME : front(a, 0.55) ? GOLD : SHELL)), b: -0.2 + i * 0.05 })), CHEST((q, a) => (abs(a) > 2.5 ? SHELL2 : SHELL), 1.04),
-        ...[1, -1].map((q) => ({ m: plate([[4.1, q * 1.6, 4.4], [3.4, q * 4, 5.4], [3.3, q * 4.5, 8.6], [2.6, q * 3.2, 10.6], [4, q * 2.2, 9.6]], [0.25, 0, 0.1], SHELL), b: 1.2 })),
-        { m: loft('x', 16, [[3.4, 2.5, 2.5, 7.1], [4.6, 2.3, 2.3, 7.1]], SHELL2), b: 2 }, { m: loft('x', 16, [[4.2, 2, 2, 7.1], [4.9, 1.8, 1.8, 7.1]], METAL), b: 2.4 }, { m: loft('x', 16, [[4.5, 1.65, 1.65, 7.1], [5.2, 1.35, 1.35, 7.1]], GLOW), b: 2.8 }],
-      cap: [0, 1].map(() => loft('z', 12, [[-2.6, 2.6, 2.2], [-1.6, 2.95, 2.5], [0.8, 2.6, 2.2], [2.1, 1.2, 1]], (q) => (q === 0 ? SHELL2 : SHELL))), thigh: THIGH(0.98, GOLD),
-      shin: [{ m: FRAMEROD(L2, 1), b: -1 }, { m: loft('x', 10, [[0.4, 1.7, 1.6, 0.2], [2.4, 2.35, 2, -0.2], [5.6, 1.85, 1.7, -0.1]], (q, a) => (abs(a) > 2.2 ? SHELL2 : SHELL)), b: 0.4 }, { m: loft('x', 10, [[5.2, 1.7, 1.6], [6, 2.15, 2], [8.8, 2.3, 2.2], [9.3, 1.8, 1.7]], (q) => (q === 0 ? SHELL2 : q === 2 ? GLOW : SHELL)), b: 1.2 }],
-      upper: UPPER(GOLD), fore: [FRAMEROD(A2, 0.9), { m: loft('x', 10, [[0.6, 1.4, 1.3], [2.4, 2.15, 2], [6, 2.05, 1.9], [7.3, 2.2, 2.05]], (q, a) => (q === 2 ? SHELL2 : SHELL)), b: 0.2 }],
-      hand: loft('x', 6, [[-0.7, 1.2, 1.2], [0.5, 1.65, 1.6], [1.6, 1.6, 1.5], [2.7, 1.1, 1]], (q) => (q === 1 ? GLOW : SHELL)), foot: FOOT(GLOW) }),
+    // Jet Armor: polished plates, broad chest over a narrow dark waist, round reactor, gold upper arms and thighs, flared gauntlets and boots
+    () => ({ fly: true, shiny: true, reactor: [4.9, 0, 7.3], pelvis: [loft('z', 12, [[-3, 1.6, 1.5], [-1.4, 2.4, 2.9], [0.5, 2.5, 3.4], [1.3, 2, 2.6]], (r) => (r > 0 && r < 3 ? SHELL : FRAME), { sq: 2.3 }), ...[1, -1].map((q) => ({ m: plate([[1.6, q * 3.1, 0.8], [-1.8, q * 3.2, 0.8], [-1.4, q * 3.9, -2.6], [1, q * 3.9, -2.9]], [0, 0.3, 0], SHELL, GOLD), b: 0.7 }))],
+      chest: [...[0, 1, 2].map((i) => ({ m: loft('z', 12, [[-0.7 + i * 1.4, 1.9 + i * 0.16, 2.3 + i * 0.3], [0.5 + i * 1.4, 2.1 + i * 0.16, 2.6 + i * 0.3], [0.8 + i * 1.4, 1.8, 2.2 + i * 0.2]], (q, a) => (q !== 0 ? FRAME : front(a, 0.75) ? GUN : front(a, 1.75) ? GOLD : SHELL2)), b: -0.2 + i * 0.05 })),
+        loft('z', 14, [[2.8, 2, 2.6], [4.4, 3, 4], [7, 3.9, 5.5, 0.2], [9.3, 3.5, 5.4, 0], [10.9, 2.2, 3.2, -0.2]], (q, a) => (abs(a) > 2.5 || front(a, 0.42) ? SHELL2 : SHELL), { sq: 2.35 }),
+        ...[1, -1].map((q) => ({ m: plate([[3.5, q * 0.5, 10.3], [4.25, q * 0.5, 9.7], [4.4, q * 2.5, 8.1], [4.2, q * 2.6, 6], [3, q * 4.6, 5.8], [2.8, q * 5.3, 8.4], [2.8, q * 3.6, 10.3]], [0.35, 0, 0.1], SHELL), b: 1.3 })),
+        { m: loft('x', 16, [[3.4, 2.45, 2.45, 7.3], [4.5, 2.2, 2.2, 7.3]], GUN), b: 2.2 }, { m: loft('x', 16, [[4.1, 1.95, 1.95, 7.3], [4.75, 1.8, 1.8, 7.3]], GLOW), b: 2.6 }],
+      cap: [0, 1].map(() => loft('z', 12, [[-3.2, 2.5, 2.1], [-2.5, 3, 2.55], [-1.3, 3.15, 2.75], [-0.9, 2.85, 2.5], [0.9, 2.55, 2.25], [2.1, 1.2, 1]], (q) => (q === 0 || q === 2 ? SHELL2 : SHELL))),
+      thigh: [FRAMEROD(L1, 1.2), { m: loft('x', 10, [[0.8, 1.9, 1.8], [2.6, 2.5, 2.25, 0.2], [6, 2.2, 2, 0.2], [8.4, 1.55, 1.45, 0.2]], (q, a) => (abs(a) > 2.3 ? SHELL2 : GOLD)), b: 0.2 }],
+      shin: [{ m: FRAMEROD(L2, 1), b: -1 }, { m: loft('x', 10, [[0.6, 1.5, 1.4], [1, 1.75, 1.65], [3.2, 2.6, 2.3, -0.35], [6, 1.9, 1.75, -0.1]], (q, a) => (q === 0 ? GOLD : abs(a) > 2.3 ? SHELL2 : SHELL)), b: 0.4 }, { m: loft('x', 10, [[5.7, 1.8, 1.7], [6.2, 2.1, 2], [9, 2.45, 2.35], [9.4, 1.9, 1.8]], (q) => (q === 0 ? GOLD : q === 2 ? GLOW : SHELL)), b: 1.2 }, { m: box(0.1, 0, 1.7, 1.9, 1.45, 0.75, SHELL, 0.6, 0.65), b: 1.4 }],
+      upper: UPPER(GOLD), fore: [FRAMEROD(A2, 0.9), { m: loft('x', 10, [[0.3, 1.3, 1.25], [0.8, 1.6, 1.5], [3, 1.85, 1.75], [6.6, 2.55, 2.4], [7.7, 2.35, 2.2]], (q) => (q === 0 ? GOLD : q === 3 ? SHELL2 : SHELL)), b: 0.2 }],
+      hand: [loft('x', 6, [[-0.7, 1.2, 1.2], [0.6, 1.6, 1.55], [2, 1.5, 1.4], [3, 1, 0.9]], SHELL), { m: turned([1.1, 0, 1], [0, 0, 1], [[0, 1.15], [0.55, 0.95]], GLOW, 10), b: 0.7 }], foot: FOOT(GLOW) }),
   ];
   const NECK = loft('z', 8, [[9.8, 1.4, 1.4, -0.1], [13.6, 1.3, 1.3, 0]], FRAME), JOINT = ball(1.75, METAL), JOINT2 = ball(1.45, METAL), HIPJ = ball(1.8, FRAME);
 
@@ -475,6 +502,7 @@
     () => [{ m: loft('x', 10, [[2.4, 1.3, 1.3, 9.8, -3.2], [3.6, 1, 1, 9.8, -3.2]], GLOW), b: 2.6 }],
     () => [{ m: box(-3.5, 0, 7.4, 0.8, 3, 1.4, SHELL2, 0.85, 0.85), b: 0.5 }, ...[1, -1].map((q) => ({ m: turned([-3.6, q * 2, 7.4], [-1, q * 0.3, 0.2], [[0, 1.4], [1.4, 1.2]], GLOW), b: 0.8 }))],
     () => [{ m: box(-3.7, 0, 6.8, 0.7, 2.6, 2.4, SHELL2, 0.8, 0.85), b: 0.5 }, ...[1, -1].map((q) => ({ m: turned([-3.8, q * 1.5, 4.6], [-0.35, 0, -1], [[0, 1.1], [1.6, 1.3], [2, 1]], (e) => (e === 2 ? GLOW : SHELL2), 8), b: 0.6 }))]);
+  PACKS.push(() => [{ m: box(-3.7, 0, 7.6, 0.8, 2.4, 1.9, SHELL2, 0.85, 0.85), b: 0.5 }, { m: turned([-5, 4.6, 12.6], [0, -8.2, -13], [[0, 1.05], [2.2, 1.05], [2.8, 0.85], [14.4, 0.6]], (q) => (q === 0 ? GLOW : q === 1 ? METAL : SHELL), 6), b: 0.9 }]);    // Duelist's scabbard, slung across the back
   const CAPE = { on: 'chest', a0: -3.7, a1: -0.75, n: 8, k: 1, b: 2.6, mat: CLOTH, lining: SHELL2, rows: [[3.2, 5.6, 10.6, 0], [5, 8.2, 3, -0.4], [7, 9, -7, -1]] };
   HILTS.push(() => [loft('x', 8, [[-2.8, 0.8, 0.8], [2.4, 0.9, 0.9], [3.4, 1.8, 0.7]], (q) => (q === 1 ? GLOW : GUN))], () => [loft('x', 6, [[-3.4, 0.55, 0.55], [3, 0.6, 0.6], [3.4, 1.5, 1.5], [3.9, 1.4, 1.4]], (q) => (q === 2 ? GLOW : METAL))], () => []);
   const cache = {}; const part = (kind, list, i) => { const k = kind + i; return cache[k] || (cache[k] = (list[i] || list[0])()); };
@@ -491,7 +519,7 @@
 
   const newFoot = () => ({ x: 0, y: 0, yaw: 0, s: 1, fx: 0, fy: 0, fyaw: 0, z: 0 });
   const newState = (p, t) => ({ t, x: num(p.x), y: num(p.y), phase: 0, mv: 0, sx: 0, sy: 0, back: false, pyaw: null, breathe: (num(p.id) * 1.7) % TAU,
-    feet: [newFoot(), newFoot()], init: false, eye: 1, blinkT: 1.5 + num(p.id) * 0.9, dash: 0, down: 0, sp: new Float64Array(NS), sv: new Float64Array(NS), heat: 0, dashA: 9, brake: 0, swing: null, fin: 0, finV: 0, jet: 0, soles: [null, null], palm: null, swx: 0, swy: 0, sw2x: 0, sw2y: 0, legs: [], svx: 0, svy: 0 });
+    feet: [newFoot(), newFoot()], init: false, eye: 1, blinkT: 1.5 + num(p.id) * 0.9, dash: 0, down: 0, sp: new Float64Array(NS), sv: new Float64Array(NS), heat: 0, calm: 0, dashA: 9, brake: 0, swing: null, fin: 0, finV: 0, jet: 0, soles: [null, null], palm: null, swx: 0, swy: 0, sw2x: 0, sw2y: 0, legs: [], svx: 0, svy: 0 });
 
   // Servo springs: position + speed pairs, slightly underdamped so parts overshoot a touch and settle.
   let J = 0; const S_PYAW = J++, S_CYAW = J++, S_HYAW = J++, S_LX = J++, S_LY = J++, S_HX = J++, S_HY = J++, S_Z = J++, S_JZ = J++, S_JY = J++, S_JX = J++, S_JT = J++, NS = J;
@@ -571,6 +599,7 @@
   function tilt(P, x, y, w, head = 0.5) { P[PTX] += x * w * 0.5; P[PTY] += y * w * 0.5; P[CTX] += x * w; P[CTY] += y * w; P[HTX] += x * w * head; P[HTY] += y * w * head; }
   // Blade angle around the aim over time: small wind-up, fast strike, a little overshoot, then it drifts back.
   const swingAt = (q) => { const k = clamp((q - 0.025) / 0.125, 0, 1); return -1.15 - 0.4 * smooth(q / 0.03) + 3.02 * (1 - Math.pow(1 - k, 2.2)) * smooth(k * 3) - 0.35 * smooth((q - 0.17) / 0.25); };
+  const br0 = (st) => sin(st.breathe) * 0.4;
   const root = { a: 0, x: 1, y: 0, z: 17, dz: 0, tuck: 0 };
   function actions(P, p, st, dt, yA, fly) {
     const F0 = cos(yA), F1 = sin(yA), R0 = -F1, R1 = F0; root.a = 0; root.dz = 0; root.tuck = 0; st.swing = null;
@@ -615,6 +644,8 @@
         toward(P, GX, F0 * 5 - S0 * 3 - M0 * 4, w); toward(P, GY, F1 * 5 - S1 * 3 - M1 * 4, w); toward(P, GZ, 15, w); hand(P, st.vHand, -S0 * 8 - M0 * lerp(4, 11, k), -S1 * 8 - M1 * lerp(4, 11, k), 0.6, w * (1 - drop));
       }
     }
+    // flying suit at rest: the free hand drops off the gun and shows its lit palm
+    if (fly) { const calm = num(p.sinceFire, 9) > 0.7 && st.mv < 0.2 && !dashing && !v && !p.downed && num(p.meleeCd) <= 0.1 ? 1 : 0; st.calm += (calm - st.calm) * damp(calm ? 7 : 22, dt); if (st.calm > 0.02) { const w = st.calm, k = smooth(w); hand(P, LH, lerp(F0 * 10, -R0 * 10.5 + F0 * 5, k), lerp(F1 * 10, -R1 * 10.5 + F1 * 5, k), lerp(21, 18, k) + br0(st), k); } }
     // landing squash
     const ld = clamp(num(p.landT) / 0.15, 0, 1); if (ld > 0) { const q = sin(PI * ld); P[Z_] -= 5.5 * q; P[GZ] -= 4 * q; tilt(P, F0 * 0.25, F1 * 0.25, q); }
     // energy blade: cock back, whip across the aim, carry through and settle; hips and chest lead, the arm follows
@@ -688,6 +719,18 @@
   // The face display: glowing eyes painted onto the curved face. `open` 0..1.4 scales their height.
   function putEyes(head, e, open, squint) {
     const c = at(head, 5, 0, 4), d = depth(c) + 6;
+    if (e.plate) {                                          // eye slits, mouth and cheek seams on the angular faceplate
+      const f = dirOf(head, 1, 0, 0), l = dirOf(head, 0, 1, 0), sees = (s, k) => f[1] + KY * f[2] + s * k * (l[1] + KY * l[2]) > 0.06; if (!sees(1, 0.9) && !sees(-1, 0.9)) return;
+      putFn((ctx, ox, oy, pal) => {
+        const P = (y, z) => { const q = at(head, ...e.plate(y, z)); ctx.lineTo(ox + q[0], oy + q[1] * KY - q[2]); }, seam = pal.c[GOLD * TONES];
+        for (const s of [1, -1]) if (sees(s, 0.45)) {
+          const k = max(0.18, open) * (1 - squint * 0.3), Z = (z, g) => 4.85 + (z - 4.6) * k + g, slit = (g) => { ctx.beginPath(); P(s * (0.72 - g), Z(4.36, -g)); P(s * (0.85 - g), Z(4.72, g)); P(s * 1.9, Z(4.92, g)); P(s * (2.75 + g), Z(5.02, g)); P(s * (2.6 + g), Z(4.5, -g)); P(s * 1.7, Z(4.34, -g)); ctx.closePath(); ctx.fill(); };
+          ctx.fillStyle = INK; slit(0.24); ctx.fillStyle = pal.hot; slit(0);
+          ctx.strokeStyle = seam; ctx.lineWidth = 0.3; ctx.beginPath(); P(s * 2.35, 4); P(s * 2.05, 2.9); P(s * 1.45, 2.1); P(s * 1.3, 0.9); ctx.stroke();
+        }
+        if (f[1] > -0.75) { ctx.strokeStyle = INK; ctx.lineWidth = 0.42; ctx.beginPath(); for (const y of [-1.25, -0.5, 0, 0.5, 1.25]) if (sees(sign(y), abs(y) * 0.4)) P(y, 1.75); ctx.stroke(); }
+      }, d); return;
+    }
     if (e.mono) {
       const n = dirOf(head, 1, 0, 0); if (n[1] + KY * n[2] < 0.05) return;
       putFn((ctx, ox, oy, pal) => {
@@ -703,11 +746,6 @@
         ctx.fillStyle = pal.soft; trace(0.45); ctx.fill(); ctx.fillStyle = pal.hot; trace(0); ctx.fill();
       }, d); return;
     }
-    if (e.mouth && dirOf(head, 1, 0, 0)[1] > -0.75) putFn((ctx, ox, oy, pal) => {
-      const line = (t0, z0, t1, z1, bend) => { ctx.beginPath(); for (let i = 0; i < 7; i++) { const u = i / 6, a = lerp(t0, t1, u), th = clamp(a, seen - 1.4, seen + 1.4), q = at(head, e.of + cos(th) * (e.rf - 0.1), sin(th) * e.rs * 0.93, lerp(z0, z1, u) + bend * abs(u - 0.5)); ctx.lineTo(ox + q[0], oy + q[1] * KY - q[2]); } ctx.stroke(); };
-      ctx.strokeStyle = INK; ctx.lineWidth = 0.42; line(-0.5, e.mouth, 0.5, e.mouth, 0.25);
-      ctx.strokeStyle = pal.c[GOLD * TONES + 1]; ctx.lineWidth = 0.34; for (const s of [1, -1]) if (abs(s - seen) < 1.5) line(s * 1.02, 3.7, s * 0.78, 1.9, 0);      // mouth and cheek seams
-    }, d);
     for (const s of [1, -1]) {
       const n = e.flat ? dirOf(head, 1, 0, 0) : dirOf(head, cos(e.a) / e.rf, s * sin(e.a) / e.rs, 0); if (n[1] + KY * n[2] < 0.008) continue;
       putFn((ctx, ox, oy, pal) => {
@@ -715,7 +753,7 @@
         const trace = (gw, gh) => { ctx.beginPath(); for (let i = 0; i < 12; i++) { const a = i / 12 * TAU, cu = cos(a), sv = sin(a), u = sign(cu) * Math.pow(abs(cu), pw), v = sign(sv) * Math.pow(abs(sv), pw);
           const zz = e.z + v * (h + gh) + u * e.slant * 1.1 - (v > 0 ? squint * h * (0.9 - u * 0.9) : 0), th = e.flat ? 0 : clamp(s * (e.a + u * (ew + gw)), seen - 1.5, seen + 1.5);
           const q = e.flat ? at(head, e.flat, s * (e.a + u * (ew + gw * 4)), zz) : at(head, (e.of || 0) + cos(th) * (e.rf + 0.05), sin(th) * (e.rs + 0.05), zz); ctx.lineTo(ox + q[0], oy + q[1] * KY - q[2]); } ctx.closePath(); };
-        ctx.fillStyle = e.socket ? INK : pal.soft; trace(e.socket ? 0.08 : 0.09, e.socket ? 0.34 : 0.5); ctx.fill(); ctx.fillStyle = pal.hot; trace(0, 0); ctx.fill();
+        ctx.fillStyle = pal.soft; trace(0.09, 0.5); ctx.fill(); ctx.fillStyle = pal.hot; trace(0, 0); ctx.fill();
       }, d);
     }
   }
@@ -839,7 +877,7 @@
       const tgt = mixV([P[o], P[o + 1], P[o + 2]], grip, P[o + 3]), [el, ha] = ik(sh, tgt, A1, A2, dirOf(chest, -0.35, sd * 0.7, -0.75));
       if (i) st.hand = ha; else st.palm = P[o + 3] < 0.6 ? ha : null;
       const out = dirOf(chest, 0, sd, 0.4); putAll(i && suit.upperR || suit.upper, limbFrame(sh, el, out), 0); const ff = limbFrame(el, ha, out); putAll(i && suit.foreR || suit.fore, ff, 0.4);
-      const same = (q) => setBasis(frame(), dirOf(ff, 1, 0, 0), dirOf(ff, 0, 1, 0), dirOf(ff, 0, 0, 1), q); put(JOINT2, same(el), 0.4); put(suit.hand || handM, same(ha), 0.9);
+      const same = (q) => setBasis(frame(), dirOf(ff, 1, 0, 0), dirOf(ff, 0, 1, 0), dirOf(ff, 0, 0, 1), q); put(JOINT2, same(el), 0.4); if (suit.hand) putAll(suit.hand, same(ha), 0.9); else put(handM, same(ha), 0.9);
       // shoulder: ball joint with a small shell cap that follows the arm halfway
       const up = norm(sub(sh, mixV(at(chest, 0, 0, 7), el, 0.4))), fx = dirOf(chest, 1, 0, 0), Yp = norm(cross(up, fx));
       put(suit.cap[i], setBasis(frame(), cross(Yp, up), Yp, up, at(loose, 0, sd * (SHY + 0.2), SHZ + 0.2)), 1);
@@ -850,6 +888,13 @@
     } else putAll(part('b', HILTS, L.blade), setBasis(frame(), dirOf(pel, -0.5, 0, -0.86), dirOf(pel, 0, 1, 0), dirOf(pel, 0.86, 0, -0.5), at(pel, -1.4, -4.3, -1)), 0.6);
     applyRoot();
     if (st.swing) putBlade(st, st.hand, L.blade, px, py);
+    if (suit.stamp) {                                       // maker's mark: a half circle over three short lines
+      const n = dirOf(chest, 0.92, 0.38, 0.1); if (n[1] + KY * n[2] > 0.12) {
+        const o = at(chest, ...suit.stamp), u = dirOf(chest, -0.38, 0.92, 0), w = dirOf(chest, -0.1, 0, 0.99);
+        putFn((ctx, ox, oy, pal) => { const T = (a, b, f) => ctx[f](ox + o[0] + u[0] * a + w[0] * b, oy + (o[1] + u[1] * a + w[1] * b) * KY - (o[2] + u[2] * a + w[2] * b)); ctx.beginPath(); for (let i = 0; i <= 6; i++) { const a = i / 6 * PI; T(cos(a) * 1.05, 0.15 + sin(a) * 1.05, i ? 'lineTo' : 'moveTo'); } for (const x of [-0.75, 0, 0.75]) { T(x, -0.35, 'moveTo'); T(x, -1.25, 'lineTo'); } ctx.strokeStyle = pal.hot; ctx.lineWidth = 0.42; ctx.stroke(); }, depth(o) + 2.4);
+      }
+    }
+    if (suit.reactor) { const c = at(chest, ...suit.reactor), f = dirOf(chest, 1, 0, 0), v = f[1] + KY * f[2]; if (v > 0.1) putFn((ctx, ox, oy, pal) => { const x = ox + c[0], y = oy + c[1] * KY - c[2]; const g = ctx.createRadialGradient(x, y, 1, x, y, 6); g.addColorStop(0, 'rgba(150,240,255,0.55)'); g.addColorStop(0.45, 'rgba(127,230,255,0.28)'); g.addColorStop(1, 'rgba(127,230,255,0)'); ctx.globalAlpha = pal.dead ? 0 : min(1, v * 1.6); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 6, 0, TAU); ctx.fill(); ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.ellipse(x, y, 1.05 * max(0.35, abs(f[1]) * 1.0), 1.05, 0, 0, TAU); ctx.fill(); ctx.globalAlpha = 1; }, depth(c) + 3.4); }
     // face
     putEyes(head, hd.eyes, st.open, st.squint);
     if (hd.halo) {
@@ -894,7 +939,7 @@
     const dt = clamp(t - st.t, 0, 0.05); st.t = t;
     if (hypot(px - st.x, py - st.y) > 120) { st.x = px; st.y = py; st.init = false; }
     const L = resolve(p), acc = L.color.ui;
-    const pal = palette(L.color.hex, acc, p.downed ? (st.down < 0.5 && floor(t * 22) % 2 ? 0 : 2) : st.down > 0 && floor(t * 26) % 3 === 0 ? 2 : num(p.hurtT) > 0.77 || (num(p.hurtT) > 0 && floor(num(p.hurtT) * 11) % 2) ? 1 : 0), yA = worldYaw(num(p.aim));
+    const pal = palette(L.color.hex, acc, p.downed ? (st.down < 0.5 && floor(t * 22) % 2 ? 0 : 2) : st.down > 0 && floor(t * 26) % 3 === 0 ? 2 : num(p.hurtT) > 0.77 || (num(p.hurtT) > 0 && floor(num(p.hurtT) * 11) % 2) ? 1 : 0, !!part('s', SUITS, L.suit).shiny), yA = worldYaw(num(p.aim));
     // face: blink now and then, narrow while shooting, widen when hurt, go dim when down
     st.blinkT -= dt; if (st.blinkT < -0.16) st.blinkT = 1.6 + ((t * 7.3) % 1) * 3.2;
     const shooting = num(p.sinceFire, 9) < 0.45, want = p.downed ? 0.1 : num(p.hurtT) > 0.3 ? 1.4 : 1, bl = st.blinkT < 0 ? abs(st.blinkT + 0.08) / 0.08 : 1;

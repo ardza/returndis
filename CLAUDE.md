@@ -38,7 +38,8 @@ These are settled. Don't reopen them; build on them.
   They are bought in the *Mod Shop*. All player-facing words come from `G.TERMS`.
 - **Co-op fairness:** a catch or a Fault only ever affects the player who carries it. Nothing bad may touch shared things
   (enemy bullets, health drops). `tools/coop-fairness.js` checks this.
-- **Story:** light and fun, with a clear goal the players are trying to reach. Not deep or heavy.
+- **Story:** light and fun, with a clear goal the players are trying to reach. Not deep or heavy. The two heroes are **two brother robots**
+  (both guys) made by the same **mother bot**, Tally.
 - **Saving:** manual saves in slots. Loading or dying never deletes a save. (There is also a hidden crash backup.)
 - **Achievements** unlock new items and new characters.
 - **Delivery:** a Windows .exe. It must not crash.
@@ -72,6 +73,7 @@ Or open `index.html` in a browser. The tools need Playwright (preinstalled in Cl
 | `separate.js` | Co-op wallets, loot and upgrades are separate; the Options menu |
 | `guns.js`, `items.js` | Every gun, alt-fire and item |
 | `perf.js` | Drawing cost per part |
+| `fair-fight.js <floor 0-2> <ok or weak> <seconds> <co-op 0 or 1>` | How much health normal rooms cost a simple dodging bot, with no healing |
 | `screenshots.js [floors]`, `shop-shot.js` | Pictures of real play |
 
 In the browser console, `G._dbg` exposes the game's insides (`newRun`, `startFloor`, `enterRoom`, `step`, `render`, `players`, `run`, `S`, ...).

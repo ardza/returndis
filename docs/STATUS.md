@@ -68,5 +68,7 @@ still holding Monday shut so everyone can get out. The robots were built on the 
 
 - `docs/art/` holds the pictures the owner has seen. `tools/` holds the checks (table in `CLAUDE.md`).
 - The 14% of dashes into low boxes that don't vault are mostly boxes too wide to cross (over 260 px) or with no room to land. Not confirmed.
-- In headless tests the bot heals the players, so it proves stability, not difficulty.
+- The playthrough bot heals the players and adds damage, so it proves stability, not difficulty. For difficulty use `tools/fair-fight.js`: its bot dodges worse
+  than a person, so compare floors with it rather than trusting the exact numbers. No monster needs to be "exposed" to be hurt: glowing is only a warning.
+- Crowds take turns: past 4 monsters (5 in co-op) each attacks less often (`updEnemy`).
 - A test that removes boxes must also clear `room.walls` and `room.low`, or players bump into invisible walls.

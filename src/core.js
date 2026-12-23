@@ -819,7 +819,9 @@ function spawnBoss() {
 function updEnemy(e, dt) {
   if (e.spawnT > 0) { e.spawnT -= dt; return; }
   e.t += dt; if (e.flash > 0) e.flash -= dt;
-  const rate = run.diff.rate * (e.elite ? 1.25 : 1);
+  // A crowd takes turns: past a handful of monsters each one attacks less often, so more bodies never means a wall of attacks.
+  const crowd = enemies.reduce((n, o) => n + (o.dead || o.isBoss || o.spawnT > 0 ? 0 : 1), 0), calm = players.length > 1 ? 5 : 4;
+  const rate = run.diff.rate * (e.elite ? 1.25 : 1) * (!e.isBoss && crowd > calm ? Math.pow(calm / crowd, 0.85) : 1);
   safe(() => e.def.update(e, dt, rate));
   if (e.dead) return;
   e.hitWall = false;
@@ -871,7 +873,7 @@ function makeWaves() {
   const f = run.floor, big = room.w * room.h > 1600 * 1040;
   const nW = Math.random() < 0.35 + 0.15 * f + (big ? 0.2 : 0) ? 2 : 1, waves = [];
   for (let i = 0; i < nW; i++) {
-    const n = Math.min(10, 3 + f + randi(0, 2) + (big ? 1 : 0) + Math.min(2, run.depth) + (run.coop ? 2 : 0));
+    const n = Math.min(9, 3 + Math.min(f, 1) + randi(0, 2) + (big ? 1 : 0) + Math.min(2, run.depth) + (run.coop ? 2 : 0));
     const pool = G.POOLS[f] || G.POOLS[0] || Object.keys(G.ENEMIES).map(k => [k, 1]);
     const list = []; for (let k = 0; k < n; k++) list.push(weighted(pool));
     waves.push(list);
@@ -1001,7 +1003,7 @@ function startFloor(f) {
   run.floor = f; run.bossDown = false; save.bestFloor = Math.max(save.bestFloor, f + 1); writeSave();
   run.map = genFloor(f, mulberry32(run.seed + f * 7919)); run.theme = THEMES[f];
   const d = run.depth;
-  run.diff = { hp: (1 + 0.45 * f + 0.3 * d) * (run.coop ? 1.5 : 1), dmg: 1 + 0.2 * f + 0.2 * d, bspd: 1 + 0.06 * f + 0.05 * d, rate: 1 + 0.08 * f + 0.08 * d };
+  run.diff = { hp: (1 + 0.45 * f + 0.3 * d) * (run.coop ? 1.5 : 1), dmg: 1 + 0.15 * f + 0.2 * d, bspd: 1 + 0.06 * f + 0.05 * d, rate: 1 + 0.08 * f + 0.08 * d };
   for (const p of players) emit(p, 'floor');
   enterRoom(run.map.start, null);
   G.banner('FLOOR ' + (f + 1), THEMES[f].name); G.music(f);
