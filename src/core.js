@@ -1201,7 +1201,7 @@ function collect(p, k) {
 // ---------------------------------------------------------------- menus
 function buildMenu() {
   if (S.screen === 'title') {
-    const items = [{ label: 'Play', id: 'go', enabled: true }, { label: 'Players: ' + (S.coop ? '2 (co-op)' : '1'), id: 'players', enabled: true, sub: 'Same-screen co-op' }, { label: 'Robot locker', id: 'locker', enabled: true }, { label: 'Options', id: 'options', enabled: true }];
+    const items = [{ label: 'Play', id: 'go', enabled: true }, { label: 'Couch play: ' + (S.coop ? 'on' : 'off'), id: 'players', on: !!S.coop, enabled: true }, { label: 'Robot locker', id: 'locker', enabled: true }, { label: 'Options', id: 'options', enabled: true }];
     if (window.loopbornDesktop && window.loopbornDesktop.quit) items.push({ label: 'Quit game', id: 'quit', enabled: true });
     return { items };
   }
