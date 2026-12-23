@@ -33,6 +33,9 @@ These are settled. Don't reopen them; build on them.
   Four characters are open at the start, and 15 to 20 in total are unlocked by playing (18 plus one special, Steel Boy). Unlocking a character gives its head and body.
   There are only 5 or 6 colors, all open. **The two players can never have the same color**; the same character build is fine.
   Robots can be changed **at any time**, also in the middle of a run (pause, then Robot locker).
+- **Steel Boy is a secret.** Nothing in the menus, locker, achievements or README may hint at him before he is earned. Holding **L2 + R2** (keyboard: B + Y)
+  while starting or continuing a loop dresses only the player holding them. The suit stays on until the game is closed or that player changes robots.
+- **Character sheet (after the trailer, once the characters are finished):** a glossary *outside* the game with every character, head, body and item, and what unlocks each.
 - **Co-op is separate:** each player has their own echoes, vestige, upgrades, gun mastery, Faults, rebuilds and their own copy of every item on the ground.
   A pickup pays both players in full, so nobody races for it. **Only character unlocks (and the achievement list) are shared.**
 - **Start-up:** the Ardza Studios intro (rocket launch, `src/intro.js`, the owner's own, with its "dark" sound) plays first; any button skips it. Then the main menu, which is a gently animated workshop scene.
@@ -75,6 +78,7 @@ Or open `index.html` in a browser. The tools need Playwright (preinstalled in Cl
 | `intro.js` | The studio intro plays, ends on the title, can be skipped, never blocks the game |
 | `vault.js` | Vaulting low boxes, never crossing tall ones |
 | `coop-doors.js` | The partner is brought along through doors |
+| `secret-suit.js` | The hidden suit: who gets it, that nothing gives it away, colors |
 | `customize.js` | Head, body and color choices, locks, players never sharing a color |
 | `light-bench.js`, `light-fuzz.js` | Lighting cost and robustness |
 | `coop-fairness.js` | No item's catch reaches the partner |

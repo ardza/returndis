@@ -544,7 +544,21 @@ function fixLooks(who = 1) {                                                    
   for (const L of save.looks) for (const k of ['head', 'body', 'color']) { const n = lookOpts(k).length; if (n && (L[k] >= n || lookLocked(k, L[k]))) L[k] = 0; }
   const n = lookOpts('color').length; for (let g = 0; g < n && colorTaken(who, save.looks[who].color); g++) save.looks[who].color = (save.looks[who].color + 1) % n;
 }
-function applyLook(p) { p.look = Object.assign({}, save.looks[p.id]); const c = lookOpts('color')[p.look.color]; p.color = c && (c.ui || c.hex) || PCOLORS[p.id]; }
+// The secret suit: hold L2 + R2 (or B + Y on the keyboard) while starting or continuing a loop, and that player is Steel Boy.
+// It is never saved with the looks and never listed as locked, so nothing in the menus gives it away. Changing robots takes it off.
+const SUIT = 'steelboy';
+const suitIndex = () => lookOpts('character').findIndex(c => c.id === SUIT);
+const lookSecret = (k, i) => k !== 'color' && i === suitIndex() && lookLocked(k, i);
+function checkSuit() {
+  const n = S.coop ? 2 : 1; S.suit = S.suit || [false, false];
+  for (let i = 0; i < n; i++) { const d = devicesFor(i, n), g = d.pad != null && pads[d.pad]; if ((g && g.btn(6) && g.btn(7)) || (d.kbm && keys.KeyB && keys.KeyY)) S.suit[i] = true; }
+}
+function dropSuit(who) { if (S.suit) S.suit[who] = false; if (run && run.suit) run.suit[who] = false; }
+function applyLook(p, plain) {
+  p.look = Object.assign({}, save.looks[p.id]);
+  const s = !plain && run && run.suit && run.suit[p.id] ? suitIndex() : -1;
+  if (s >= 0) { const c = lookOpts('character')[s].color, q = save.looks[1 - p.id]; p.look.head = p.look.body = s; if (!(run.coop && (q.color === c || (run.suit[1 - p.id] && p.id === 1)))) p.look.color = c; }
+  const c = lookOpts('color')[p.look.color]; p.color = c && (c.ui || c.hex) || PCOLORS[p.id]; }
 function makePlayer(id) {
   const p = { id, label: 'P' + (id + 1), x: 0, y: 0, r: 10, vx: 0, vy: 0, hp: 100, maxHp: 100, bonusHp: 0, growth: 0, color: PCOLORS[id], bulletColor: PBUL[id],
     weapon: { id: 'carbine', grade: 1, alt: null, traits: [] }, w: null, fireCd: 0, heat: 0, oh: null, overclockT: 0, sinceFire: 9,
@@ -987,6 +1001,7 @@ function resumeRun(k = RUN_KEY) {
   const d = peekRun(k); if (!d) return false;
   try {
     run = G.run = Object.assign(d.run, { boss: null, theme: THEMES[d.run.floor] });
+    S.coop = run.coop; checkSuit(); run.suit = [0, 1].map(i => !!((run.suit && run.suit[i]) || S.suit[i]));
     const rooms = new Map(); for (const r of d.rooms) rooms.set(key(r.gx, r.gy), r);
     run.map = { rooms, start: rooms.get(key(4, 4)), N: 9 };
     players.length = 0;
@@ -1009,7 +1024,7 @@ function newRun() {
   save.loops++; fixLooks(); writeSave();
   const coop = S.coop;
   run = G.run = { id: 'r' + Date.now().toString(36), loop: save.loops, seed: (Math.random() * 2 ** 32) >>> 0, floor: 0, depth: save.wins, kills: 0, rooms: 0, time: 0, coop,
-    poolSeen: {}, vestige: 0, diff: null, boss: null, cause: '' };
+    poolSeen: {}, vestige: 0, diff: null, boss: null, cause: '', suit: [...(S.suit || [])] };
   players.length = 0; players.push(makePlayer(0)); if (coop) players.push(makePlayer(1));
   for (const p of players) {
     recalc(p); p.hp = p.maxHp;
@@ -1209,7 +1224,7 @@ function buildMenu() {
     const who = S.lockP || 0, look = save.looks[who], items = [];
     for (const [k, label] of LOOK_ROWS) {
       const o = lookOpts(k); if (!o.length) continue; const i = k === 'character' ? charOf(look) : look[k], v = o[i];
-      items.push({ kind: 'option', id: 'look', key: k, label, value: v ? v.name || v : 'Custom', sub: v && v.tag || '', index: i, count: o.length, open: o.filter((_, j) => !lookLocked(k, j)).length, swatch: v && v.hex || null, swatches: k === 'color' ? o.map(c => c.hex) : null, taken: k === 'color' && S.coop ? save.looks[1 - who].color : -1, enabled: true });
+      items.push({ kind: 'option', id: 'look', key: k, label, value: v ? v.name || v : 'Custom', sub: v && v.tag || '', index: i, count: o.filter((_, j) => !lookSecret(k, j)).length, open: o.filter((_, j) => !lookLocked(k, j)).length, swatch: v && v.hex || null, swatches: k === 'color' ? o.map(c => c.hex) : null, taken: k === 'color' && S.coop ? save.looks[1 - who].color : -1, enabled: true });
     }
     items.push({ kind: 'random', id: 'lookRandom', label: 'Randomize', enabled: true }, { kind: 'back', id: 'lockBack', label: 'Done', enabled: true });
     return { items, tabs: S.coop ? S.lockTabs || (S.lockTabs = [{}, {}]) : null };         // L1 / R1 (Q / E) or a click on a tab changes whose robot is on the bench
@@ -1262,15 +1277,16 @@ function stepSetting(it, d, press) {
 }
 const stepItem = (it, d, press) => it.kind === 'setting' ? stepSetting(it, d, press) : stepLook(it, d);
 function toTerminal() { S.screen = 'terminal'; S.saved = peekRun(); S.menu = null; const m = buildMenu().items, i = m.findIndex(x => x.id === (S.saved ? 'continue' : 'begin')); S.menuSel = Math.max(0, i); }
-const lookColors = () => [0, 1].map(i => { const p = { id: i }; applyLook(p); return p.color; });
+const lookColors = () => [0, 1].map(i => { const p = { id: i }; applyLook(p, true); return p.color; });
 function nextLocked() {
   const it = S.menu && S.menu.items && S.menu.items[S.menuSel]; if (!it || it.kind !== 'option' || it.key === 'color') return null;
-  const o = lookOpts(it.key), j = o.findIndex((_, i) => lookLocked(it.key, i)); if (j < 0) return null;
+  const o = lookOpts(it.key), j = o.findIndex((_, i) => lookLocked(it.key, i) && !lookSecret(it.key, i)); if (j < 0) return null;
   return { name: o[j].name, hint: (G.feats && G.feats.hint && safe(() => G.feats.hint('character', String(j)))) || '' };
 }
 function stepLook(it, d) {
   const who = S.lockP || 0, k = it.key, n = lookOpts(k).length, L = save.looks[who]; if (!n) return; let i = k === 'character' ? charOf(L) : L[k]; if (i < 0) i = d > 0 ? -1 : 0;
   for (let g = 0; g < n; g++) { i = (i + d + n) % n; if (!lookLocked(k, i) && !(k === 'color' && colorTaken(who, i))) break; }
+  dropSuit(who);
   if (k === 'character') { L.head = L.body = i; const c = lookOpts('character')[i].color; if (Number.isInteger(c) && c < lookOpts('color').length && !colorTaken(who, c)) L.color = c; } else L[k] = i;
   writeSave();
 }
@@ -1290,7 +1306,7 @@ function menuAction(it) {
       S.confirm = 0; if (saveRun(slotKey(it.n))) { writeSave(); G.toast('Saved to slot ' + it.n); sfx('item'); } else G.toast('Could not save'); S.slots = SLOTS.map(n => peekRun(slotKey(n))); break;
     case 'savequit': saveRun(); writeSave(); G.music('menu'); G.musicIntensity(0); toTerminal(); break;
     case 'locker': S.lockFrom = S.screen; S.lockP = 0; fixLooks(); S.screen = 'locker'; S.menuSel = 0; S.menu = null; break;
-    case 'lookRandom': for (const k of ['head', 'body', 'color']) { const o = lookOpts(k).map((_, i) => i).filter(i => !lookLocked(k, i) && !(k === 'color' && colorTaken(S.lockP || 0, i))); if (o.length) save.looks[S.lockP || 0][k] = choice(o); } writeSave(); break;
+    case 'lookRandom': dropSuit(S.lockP || 0); for (const k of ['head', 'body', 'color']) { const o = lookOpts(k).map((_, i) => i).filter(i => !lookLocked(k, i) && !(k === 'color' && colorTaken(S.lockP || 0, i))); if (o.length) save.looks[S.lockP || 0][k] = choice(o); } writeSave(); break;
     case 'look': stepLook(it, 1); break;
     case 'lockBack': writeSave(); S.screen = S.lockFrom || 'title'; S.menu = null; if (S.screen === 'terminal') toTerminal();
       if (S.screen === 'pause') for (const p of players) applyLook(p);   // robots can be changed in the middle of a run
@@ -1303,7 +1319,7 @@ function menuAction(it) {
     case 'optBack': S.screen = S.optFrom || 'title'; S.menu = null; if (S.screen === 'terminal') toTerminal(); S.menuSel = Math.max(0, buildMenu().items.findIndex(x => x.id === 'options')); break;
     case 'upWho': S.upP = S.upP ? 0 : 1; break;
     case 'players': S.coop = !S.coop; save.players = S.coop ? 2 : 1; S.upP = 0; fixLooks(); writeSave(); S.menu = null; S.menuSel = Math.max(0, buildMenu().items.findIndex(x => x.id === 'players')); break;
-    case 'begin': newRun(); break;
+    case 'begin': checkSuit(); newRun(); break;
     case 'back': S.screen = 'title'; S.menuSel = 0; break;
     case 'resume': S.screen = 'play'; break;
     case 'abandon': run.cause = 'Abandoned'; die(); break;
@@ -1333,7 +1349,7 @@ function updateMenu() {
   const tab = m.click && items.find(i => i.tabRects && i.tabRects.some(inR)); if (tab) { S.upP = tab.tabRects.findIndex(inR); sfx('menu_ok'); return; }
   const bar = m.click && items.find(i => i.bar != null && inR(i.barRect)); if (bar) { setBar(bar.key, (mouse.x - bar.barRect.x) / bar.barRect.w); sfx('menu_ok'); S.menuSel = items.indexOf(bar); return; }
   const strip = m.click && items.find(i => i.swatchRects && i.swatchRects.some(inR));                // a click on a colour picks it, unless the partner wears it
-  if (strip) { const j = strip.swatchRects.findIndex(inR), who = S.lockP || 0; if (colorTaken(who, j)) sfx('menu_move'); else { save.looks[who].color = j; writeSave(); sfx('menu_ok'); } S.menuSel = items.indexOf(strip); S.menu = null; return; }
+  if (strip) { const j = strip.swatchRects.findIndex(inR), who = S.lockP || 0; if (colorTaken(who, j)) sfx('menu_move'); else { dropSuit(who); save.looks[who].color = j; writeSave(); sfx('menu_ok'); } S.menuSel = items.indexOf(strip); S.menu = null; return; }
   const arrow = m.click && items.find(i => inR(i.rectL)); if (arrow) { stepItem(arrow, -1); sfx('menu_move'); S.menu.sel = S.menuSel = items.indexOf(arrow); return; }
   if (mouse.moved) items.forEach((it, i) => { if (hit(it)) S.menuSel = i; });
   if (m.click) { const i = items.findIndex(hit); if (i >= 0) { S.menuSel = i; menuAction(items[i]); } }
