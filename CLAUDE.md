@@ -56,6 +56,8 @@ Or open `index.html` in a browser. The tools need Playwright (preinstalled in Cl
 | `saves.js`, `slots.js` | Automatic backup, damaged saves, the three manual slots |
 | `vault.js` | Vaulting low boxes, never crossing tall ones |
 | `coop-doors.js` | The partner is brought along through doors |
+| `customize.js` | Head, body and color choices, locks, players never sharing a color |
+| `light-bench.js`, `light-fuzz.js` | Lighting cost and robustness |
 | `coop-fairness.js` | No item's catch reaches the partner |
 | `guns.js`, `items.js` | Every gun, alt-fire and item |
 | `perf.js` | Drawing cost per part |

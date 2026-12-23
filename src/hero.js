@@ -31,21 +31,21 @@
     C('courier', 'Courier', 'Never lost a parcel. Lost some roads.', 0, 'Courier Cap', 'Satchel Rig'),
     C('duelist', 'Duelist', 'Bows first. Swings second.', 1, 'Lynx Ears', 'Fencing Plate'),
     C('tinker', 'Tinker', 'Fixes it by taking it apart.', 2, 'Monocle', 'Battery Frame'),
-    C('sprinter', 'Sprinter', 'Already there. What kept you?', 3, 'Earpiece', 'Filament Frame'),
-    C('drifter', 'Drifter', 'Follows the wind, blames the wind.', 11, 'Nomad Hood', 'Poncho'),
+    C('sprinter', 'Sprinter', 'Already there. What kept you?', 3, 'Scout Shell', 'Filament Frame'),
+    C('drifter', 'Drifter', 'Follows the wind, blames the wind.', 2, 'Nomad Hood', 'Poncho'),
     C('seer', 'Seer', 'Saw this coming. Came anyway.', 5, 'Halo', 'Glider Frame'),
-    C('scout', 'Scout', 'First one in, every single time.', 6, 'Scout Shell', 'Scarf Runner'),
-    C('lynx', 'Lynx', 'Hears a pin drop two floors down.', 7, 'Tufted Ears', 'Cable Runner'),
-    C('mirage', 'Mirage', 'Shows you the face you expect.', 13, 'Mirrorface', 'Ribbon Silhouette'),
-    C('patch', 'Patch', 'Ninety percent spare parts.', 12, 'Junkbox', 'Patchwork'),
-    C('vesper', 'Vesper', 'Arrives late. Leaves first.', 9, 'Wide Brim', 'Longcoat'),
-    C('keeper', 'Keeper', 'Leaves a light on for everyone.', 15, 'Lantern', 'Keeper Robe'),
-    C('herald', 'Herald', 'Announces every entrance.', 10, 'Tall Crest', 'Parade Cape'),
-    C('thicket', 'Thicket', 'Stood still once. Things grew.', 14, 'Antlers', 'Wrapped Limbs'),
+    C('scout', 'Scout', 'First one in, every single time.', 4, 'Pennant', 'Scarf Runner'),
+    C('lynx', 'Lynx', 'Hears a pin drop two floors down.', 1, 'Tufted Ears', 'Cable Runner'),
+    C('mirage', 'Mirage', 'Shows you the face you expect.', 4, 'Mirrorface', 'Ribbon Silhouette'),
+    C('patch', 'Patch', 'Ninety percent spare parts.', 0, 'Junkbox', 'Patchwork'),
+    C('vesper', 'Vesper', 'Arrives late. Leaves first.', 5, 'Wide Brim', 'Longcoat'),
+    C('keeper', 'Keeper', 'Leaves a light on for everyone.', 3, 'Lantern', 'Keeper Robe'),
+    C('herald', 'Herald', 'Announces every entrance.', 1, 'Tall Crest', 'Parade Cape'),
+    C('thicket', 'Thicket', 'Stood still once. Things grew.', 2, 'Antlers', 'Wrapped Limbs'),
     C('echo', 'Echo', 'Heard you before you spoke.', 4, 'Dish', 'Twin Cable Harness'),
-    C('spotter', 'Spotter', 'Has already counted the bullets.', 8, 'Twin Lens', 'Padded Vest'),
-    C('drip', 'Drip', 'Does its best thinking underwater.', 13, 'Fishbowl', 'Diving Shell'),
-    C('tassel', 'Tassel', 'Calm hands, very quick feet.', 6, 'Topknot', 'Sash and Wraps'),
+    C('spotter', 'Spotter', 'Has already counted the bullets.', 0, 'Twin Lens', 'Padded Vest'),
+    C('drip', 'Drip', 'Does its best thinking underwater.', 1, 'Fishbowl', 'Diving Shell'),
+    C('tassel', 'Tassel', 'Calm hands, very quick feet.', 3, 'Topknot', 'Sash and Wraps'),
   ];
   const CHARACTERS = CAST.map(({ id, name, tag, color }) => ({ id, name, tag, color }));
   // hex = main paint, ui = bright version for outlines, panels and name tags
@@ -53,10 +53,8 @@
   const LOOKS = {
     head: CAST.map((c) => ({ name: c.head })), body: CAST.map((c) => ({ name: c.body })),
     color: [
-      paint('Marigold', '#d39a2b', '#ffd24a'), paint('Cobalt', '#3767d6', '#5c8dff'), paint('Moss', '#5c9440', '#86e04e'), paint('Crimson', '#c23a3f', '#ff5a5a'),
-      paint('Lagoon', '#17959a', '#22ded0'), paint('Midnight', '#3a4690', '#8f86ff'), paint('Porcelain', '#cfd6dc', '#ffffff'), paint('Graphite', '#5b677b', '#9fabbd'),
-      paint('Tangerine', '#d86a2a', '#ff9238'), paint('Plum', '#7f3f9a', '#c96bff'), paint('Rose', '#cf5f8e', '#ff8cc6'), paint('Mint', '#6fc3a1', '#a4ffd9'),
-      paint('Copper', '#8f5a3c', '#d08e62'), paint('Sky', '#6fb0dc', '#92d6ff'), paint('Lemon', '#c4c03a', '#f4ff5e'), paint('Sand', '#c2ad84', '#f0dcb4'),
+      paint('Marigold', '#dba122', '#ffd43d'), paint('Cobalt', '#2374dc', '#45a4ff'), paint('Fern', '#3c9548', '#5fe06a'),
+      paint('Crimson', '#c2313a', '#ff5555'), paint('Porcelain', '#d0d7de', '#ffffff'), paint('Violet', '#8440b8', '#c67fff'),
     ],
   };
   // What each body is built from: chassis, back module, blade.
@@ -618,12 +616,12 @@
 
   // ================================================================ public API
   const states = new WeakMap(), ghosts = new WeakMap();
-  const HEAD_OF = [3, 1, 2, 0, 5, 4, 0, 1, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];      // character -> entry in HEADS
+  const HEAD_OF = [3, 1, 2, 0, 5, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];      // character -> entry in HEADS
   // Bad or missing indexes fall back to 0; a look with nothing chosen yet becomes a whole starter character.
   function resolve(p) {
     const k = p.look || {}, none = k.head === undefined && k.body === undefined && k.color === undefined, d = none && p.id === 1 ? 1 : 0;
     const idx = (v, n, f) => (typeof v === 'number' && v >= 0 && v < n ? floor(v) : f), body = BODIES[idx(k.body, 18, d)];
-    return { helmet: HEAD_OF[idx(k.head, 18, d)], suit: body[0], pack: body[1], blade: body[2], color: LOOKS.color[idx(k.color, 16, d)], gun: (p.weapon && p.weapon.id) || 'carbine' };
+    return { helmet: HEAD_OF[idx(k.head, 18, d)], suit: body[0], pack: body[1], blade: body[2], color: LOOKS.color[idx(k.color, LOOKS.color.length, d)], gun: (p.weapon && p.weapon.id) || 'carbine' };
   }
 
   function drawPlayer(ctx, p, t) {

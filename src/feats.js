@@ -4,7 +4,7 @@
  * Achievements and the item unlocks they give.
  *
  *   G.feats.event(name, info)      core reports what happened (kill, room_clear, boss_down, ...)
- *   G.feats.locked(kind, id)       true while an item is locked. kinds: relic graft weapon alt consumable look
+ *   G.feats.locked(kind, id)       true while an item is locked. kinds: relic graft weapon alt consumable character
  *   G.feats.hint(kind, id)         one line saying how to unlock it ('' when it is not locked)
  *   G.feats.update(dt)             pop-up timing, throttled saving
  *   G.feats.draw(ctx, t)           the unlock pop-up (screen coordinates)
@@ -12,7 +12,7 @@
  *   G.feats.summary()              { done, total } for menu labels
  *
  * Progress lives in G.save.feats and is re-read on every call:
- *   { v, n: {stat: number}, sets: {stat: [ids]}, by: {gun: kills}, done: {feat: when}, own: {'look:helmet:5': 1} }
+ *   { v, n: {stat: number}, sets: {stat: [ids]}, by: {gun: kills}, done: {feat: when}, own: {'character:7': 1} }
  * Items are always looked up by id at draw time, so renaming one never needs a change here.
  */
 (() => {
@@ -20,8 +20,9 @@
   const G = window.G;
 
   // ================================================================ the achievements
-  // stat = which counter it watches, goal = value needed (once: a level to reach, so no 1/3 style progress). give = what it unlocks, as 'kind:id' (looks: 'look:helmet:3').
-  // Co-op achievements only ever give looks, so solo players miss no gameplay item. Hidden ones too.
+  // stat = which counter it watches, goal = value needed (once: a level to reach, so no 1/3 style progress). give = what it unlocks, as 'kind:id'
+  // ('character:7' opens head 7 and body 7; 0-3 are always open, and every color is). An empty give is a trophy.
+  // Co-op and hidden achievements are trophies, so solo players miss nothing.
   const STARTER = 'carbine';
   const nameIn = (table, id, fallback) => { const d = G[table] && G[table][id]; return (d && d.name) || fallback; };
   const title = (s) => String(s).toLowerCase().replace(/(^|[\s-])(\S)/g, (m, a, b) => a + b.toUpperCase());
@@ -36,7 +37,7 @@
     // ---- combat
     { id: 'self_test', cat: 'combat', icon: 'bot', name: 'Power-On Self Test', desc: 'Defeat 10 enemies.', stat: 'kills', goal: 10, give: ['consumable:swarm_jar'] },
     { id: 'scrap_value', cat: 'combat', icon: 'gear', name: 'Scrap Value', desc: 'Defeat 100 enemies.', stat: 'kills', goal: 100, give: ['relic:orbit_drone'] },
-    { id: 'walking_disaster', cat: 'combat', icon: 'burst', name: 'Walking Disaster', desc: 'Defeat 500 enemies.', stat: 'kills', goal: 500, give: ['look:suit:4'] },
+    { id: 'walking_disaster', cat: 'combat', icon: 'burst', name: 'Walking Disaster', desc: 'Defeat 500 enemies.', stat: 'kills', goal: 500, give: ['character:11'] },
     { id: 'cutting_edge', cat: 'combat', icon: 'blade', name: 'Cutting Edge', desc: 'Defeat 15 enemies with your blade.', stat: 'melee', goal: 15, give: ['relic:kinetic_edge'] },
     { id: 'bullet_barber', cat: 'combat', icon: 'slice', name: 'Bullet Barber', desc: 'Cut down 60 bullets with your blade.', stat: 'cut', goal: 60, give: ['alt:bulwark'] },
     { id: 'big_game', cat: 'combat', icon: 'crosshair', name: 'Big Game', desc: 'Defeat 10 elite enemies.', stat: 'elites', goal: 10, give: ['graft:berserk_kernel'] },
@@ -46,11 +47,11 @@
     // ---- bosses
     { id: 'weed_killer', cat: 'bosses', icon: 'thorn', name: 'Weed Killer', desc: () => `Defeat ${boss(0, 'the floor 1 boss')} on floor 1.`, stat: 'boss0', goal: 1, give: ['weapon:longbow'] },
     { id: 'handle_with_care', cat: 'bosses', icon: 'shard', name: 'Handle With Care', desc: () => `Defeat ${boss(1, 'the floor 2 boss')} on floor 2.`, stat: 'boss1', goal: 1, give: ['weapon:hailstorm'] },
-    { id: 'short_meeting', cat: 'bosses', icon: 'timer', name: 'Short Meeting', desc: 'Defeat a boss in under 45 seconds.', stat: 'bossFast', goal: 1, give: ['look:blade:2'] },
-    { id: 'flawless', cat: 'bosses', icon: 'crown', name: 'Flawless Victory', desc: 'Defeat a boss without being hit.', stat: 'bossClean', goal: 1, give: ['look:helmet:4'] },
+    { id: 'short_meeting', cat: 'bosses', icon: 'timer', name: 'Short Meeting', desc: 'Defeat a boss in under 45 seconds.', stat: 'bossFast', goal: 1, give: [] },
+    { id: 'flawless', cat: 'bosses', icon: 'crown', name: 'Flawless Victory', desc: 'Defeat a boss without being hit.', stat: 'bossClean', goal: 1, give: ['character:12'] },
     // ---- movement
     { id: 'up_and_over', cat: 'movement', icon: 'vault', name: 'Up and Over', desc: 'Vault over low cover 5 times.', stat: 'vaults', goal: 5, give: ['relic:dash_blade'] },
-    { id: 'style_points', cat: 'movement', icon: 'star', name: 'Style Points', desc: 'Pull off all 3 vaults: roll, hurdle and slide.', stat: 'styles', goal: 3, give: ['look:pack:3'] },
+    { id: 'style_points', cat: 'movement', icon: 'star', name: 'Style Points', desc: 'Pull off all 3 vaults: roll, hurdle and slide.', stat: 'styles', goal: 3, give: ['character:4'] },
     { id: 'in_the_zone', cat: 'movement', icon: 'flow', name: 'In the Zone', desc: 'Reach maximum Flow.', stat: 'flowMax', goal: 1, give: ['relic:overflow_halo'] },
     // ---- weapons
     { id: 'perfect_vent', cat: 'weapons', icon: 'heat', name: 'Perfect Vent', desc: 'Overclock: when overheated, press fire in the bright window.', stat: 'overclock', goal: 1, give: ['relic:overclock_sync'] },
@@ -58,35 +59,36 @@
     { id: 'window_shopping', cat: 'weapons', icon: 'guns', name: 'Try Before You Buy', desc: 'Defeat enemies with 3 different guns.', stat: 'guns', goal: 3, give: ['weapon:pulsar'] },
     { id: 'favourite_toy', cat: 'weapons', icon: 'heart', name: 'Favourite Toy', desc: () => `Defeat 60 enemies with one gun other than the ${nameIn('WEAPONS', STARTER, 'starter')}.`, stat: 'gunBest', goal: 60, give: ['weapon:lumen'] },
     { id: 'top_shelf', cat: 'weapons', icon: 'chevrons', name: 'Top Shelf', desc: 'Pick up a gun of grade Mk III or better.', stat: 'grade', goal: 3, once: true, give: ['alt:sunder_beam'] },
-    { id: 'old_faithful', cat: 'weapons', icon: 'gun', name: 'Old Faithful', desc: () => `Defeat 100 enemies with the ${nameIn('WEAPONS', STARTER, 'starter gun')}.`, stat: 'gunStart', goal: 100, give: ['look:suit:2'] },
+    { id: 'old_faithful', cat: 'weapons', icon: 'gun', name: 'Old Faithful', desc: () => `Defeat 100 enemies with the ${nameIn('WEAPONS', STARTER, 'starter gun')}.`, stat: 'gunStart', goal: 100, give: ['character:6'] },
     // ---- exploration
     { id: 'here_we_go_again', cat: 'explore', icon: 'loop', name: 'Here We Go Again', desc: 'Start your second loop.', stat: 'loops', goal: 2, give: ['relic:panic_bloom'] },
     { id: 'cartographer', cat: 'explore', icon: 'map', name: 'Cartographer', desc: 'Clear 20 combat rooms.', stat: 'rooms', goal: 20, give: ['alt:tesla_snare'] },
-    { id: 'no_stone_unturned', cat: 'explore', icon: 'flag', name: 'No Stone Unturned', desc: 'Clear every combat room on a floor.', stat: 'sweep', goal: 1, give: ['look:suitColor:5'] },
+    { id: 'no_stone_unturned', cat: 'explore', icon: 'flag', name: 'No Stone Unturned', desc: 'Clear every combat room on a floor.', stat: 'sweep', goal: 1, give: ['character:5'] },
     { id: 'message_received', cat: 'explore', icon: 'log', name: 'Message Received', desc: 'Find a recorded log.', stat: 'logs', goal: 1, give: ['consumable:lodestone'] },
-    { id: 'archivist', cat: 'explore', icon: 'logs', name: 'Archivist', desc: 'Find 10 recorded logs.', stat: 'logs', goal: 10, give: ['look:helmet:2'] },
+    { id: 'archivist', cat: 'explore', icon: 'logs', name: 'Archivist', desc: 'Find 10 recorded logs.', stat: 'logs', goal: 10, give: ['character:9'] },
     // ---- glitched mods
     { id: 'works_on_my_machine', cat: 'glitched', icon: 'chip', name: 'Works on My Machine', desc: 'Install a glitched mod.', stat: 'glitched', goal: 1, give: ['graft:blink_drive'] },
     { id: 'unstable_build', cat: 'glitched', icon: 'chips', name: 'Unstable Build', desc: 'Carry 3 glitched mods at once.', stat: 'glitched', goal: 3, give: ['graft:rogue_daemon'] },
-    { id: 'fully_corrupted', cat: 'glitched', icon: 'glitch', name: 'Fully Corrupted', desc: 'Carry 5 glitched mods at once.', stat: 'glitched', goal: 5, give: ['look:accent:5'] },
-    { id: 'bug_fix', cat: 'glitched', icon: 'wrench', name: 'Bug Fix', desc: 'Purge a suit fault by finishing its task.', stat: 'faultsCleared', goal: 1, give: ['look:accent:4'] },
+    { id: 'fully_corrupted', cat: 'glitched', icon: 'glitch', name: 'Fully Corrupted', desc: 'Carry 5 glitched mods at once.', stat: 'glitched', goal: 5, give: ['character:10'] },
+    { id: 'bug_fix', cat: 'glitched', icon: 'wrench', name: 'Bug Fix', desc: 'Purge a Fault by finishing its task.', stat: 'faultsCleared', goal: 1, give: ['character:7'] },
     // ---- money
     { id: 'first_purchase', cat: 'money', icon: 'cart', name: 'Valued Customer', desc: 'Buy something from a shop.', stat: 'buys', goal: 1, give: ['relic:echo_lure'] },
     { id: 'nest_egg', cat: 'money', icon: 'coins', name: 'Nest Egg', desc: 'Hold 200 echoes at once.', stat: 'hold', goal: 200, give: ['graft:echo_furnace'] },
-    { id: 'big_spender', cat: 'money', icon: 'coin', name: 'Big Spender', desc: 'Spend 600 echoes in total.', stat: 'spent', goal: 600, give: ['look:suit:3'] },
+    { id: 'big_spender', cat: 'money', icon: 'coin', name: 'Big Spender', desc: 'Spend 600 echoes in total.', stat: 'spent', goal: 600, give: [] },
     // ---- mastery
-    { id: 'fully_loaded', cat: 'mastery', icon: 'stack', name: 'Fully Loaded', desc: 'Carry 6 mods at once.', stat: 'mods', goal: 6, give: ['look:pack:4'] },
-    { id: 'loopbreaker', cat: 'mastery', icon: 'loopbreak', name: 'Loopbreaker', desc: 'Escape: beat all three floors in one loop.', stat: 'depth', goal: 1, give: ['look:blade:3'] },
-    { id: 'deeper_still', cat: 'mastery', icon: 'depth', name: 'Deeper Still', desc: 'Escape again at depth 2.', stat: 'depth', goal: 2, once: true, give: ['look:helmet:5'] },
-    { id: 'time_trial', cat: 'mastery', icon: 'timer', name: 'Time Trial', desc: 'Escape in under 25 minutes.', stat: 'winFast', goal: 1, give: ['look:accent:3'] },
-    { id: 'held_together', cat: 'mastery', icon: 'glitch', name: 'Held Together by Bugs', desc: 'Escape while carrying 3 or more glitched mods.', stat: 'winGlitched', goal: 1, give: ['look:suitColor:7'] },
-    // ---- co-op (looks only)
-    { id: 'better_together', cat: 'coop', icon: 'duo', name: 'Better Together', desc: 'Clear 5 combat rooms with a partner.', stat: 'coopRooms', goal: 5, give: ['look:helmet:3'] },
-    { id: 'jump_start', cat: 'coop', icon: 'plus', name: 'Jump Start', desc: 'Revive a fallen partner.', stat: 'revives', goal: 1, give: ['look:accent:7'] },
-    { id: 'fair_share', cat: 'coop', icon: 'scales', name: 'Fair Share', desc: 'Both players defeat 25 enemies in the same loop.', stat: 'coopShare', goal: 25, give: ['look:suitColor:4'] },
-    // ---- hidden (looks only)
-    { id: 'photo_finish', cat: 'hidden', icon: 'heart', name: 'Photo Finish', desc: 'Clear a combat room with 10 integrity or less.', stat: 'photo', goal: 1, hidden: true, give: ['look:suitColor:6'] },
-    { id: 'clean_sweep', cat: 'hidden', icon: 'slice', name: 'Clean Sweep', desc: 'Cut down 8 bullets with one swing.', stat: 'cutOnce', goal: 8, hidden: true, give: ['look:accent:6'] },
+    { id: 'fully_loaded', cat: 'mastery', icon: 'stack', name: 'Fully Loaded', desc: 'Carry 6 mods at once.', stat: 'mods', goal: 6, give: ['character:8'] },
+    { id: 'loopbreaker', cat: 'mastery', icon: 'loopbreak', name: 'Loopbreaker', desc: 'Escape: beat all three floors in one loop.', stat: 'depth', goal: 1, give: ['character:13'] },
+    { id: 'deeper_still', cat: 'mastery', icon: 'depth', name: 'Deeper Still', desc: 'Escape again at depth 2.', stat: 'depth', goal: 2, once: true, give: ['character:16'] },
+    { id: 'time_trial', cat: 'mastery', icon: 'timer', name: 'Time Trial', desc: 'Escape in under 25 minutes.', stat: 'winFast', goal: 1, give: ['character:14'] },
+    { id: 'held_together', cat: 'mastery', icon: 'glitch', name: 'Held Together by Bugs', desc: 'Escape while carrying 3 or more glitched mods.', stat: 'winGlitched', goal: 1, give: ['character:15'] },
+    { id: 'loopborn', cat: 'mastery', icon: 'star', name: 'Loopborn', desc: 'Earn 35 other achievements.', stat: 'earned', goal: 35, give: ['character:17'] },
+    // ---- co-op (trophies)
+    { id: 'better_together', cat: 'coop', icon: 'duo', name: 'Better Together', desc: 'Clear 5 combat rooms with a partner.', stat: 'coopRooms', goal: 5, give: [] },
+    { id: 'jump_start', cat: 'coop', icon: 'plus', name: 'Jump Start', desc: 'Revive a fallen partner.', stat: 'revives', goal: 1, give: [] },
+    { id: 'fair_share', cat: 'coop', icon: 'scales', name: 'Fair Share', desc: 'Both players defeat 25 enemies in the same loop.', stat: 'coopShare', goal: 25, give: [] },
+    // ---- hidden (trophies)
+    { id: 'photo_finish', cat: 'hidden', icon: 'heart', name: 'Photo Finish', desc: 'Clear a combat room with 10 integrity or less.', stat: 'photo', goal: 1, hidden: true, give: [] },
+    { id: 'clean_sweep', cat: 'hidden', icon: 'slice', name: 'Clean Sweep', desc: 'Cut down 8 bullets with one swing.', stat: 'cutOnce', goal: 8, hidden: true, give: [] },
   ];
   const byId = {}, byStat = {}, catOf = {};
   for (const [id, name, col] of CATS) catOf[id] = { id, name, col };
@@ -113,10 +115,11 @@
     if (isObj(save.prof)) for (const [id, k] of Object.entries(save.prof)) if (num(k) > 0) { s.by[id] = k; note(s, 'guns', id); }
     n.gunStart = num(s.by[STARTER]);
     for (const [id, k] of Object.entries(s.by)) if (id !== STARTER) n.gunBest = Math.max(num(n.gunBest), k);
-    if (num(save.loops) > 0) for (const L of Array.isArray(save.looks) ? save.looks : []) if (isObj(L)) for (const [k, i] of Object.entries(L)) s.own['look:' + k + ':' + i] = 1; // never take away what they wear
+    if (num(save.loops) > 0) for (const L of Array.isArray(save.looks) ? save.looks : []) if (isObj(L)) for (const i of [L.head, L.body]) if (num(i) >= OPEN_CHARS) s.own['character:' + i] = 1;   // never take away what they wear
     for (const f of LIST) if (num(n[f.stat]) >= f.goal) s.done[f.id] = Date.now();
-    dirty = true;
+    n.earned = earnedCount(s); dirty = true;
   }
+  const earnedCount = (s) => LIST.filter((f) => f.stat !== 'earned' && s.done[f.id]).length;
   function note(s, stat, id) {
     const list = Array.isArray(s.sets[stat]) ? s.sets[stat] : (s.sets[stat] = []);
     if (list.includes(id)) return;
@@ -131,22 +134,19 @@
   }
 
   // ================================================================ rewards
-  // Checked against the real tables on first use, so a reward whose item was removed is simply skipped.
+  // Items are checked against the real tables on first use, so a reward whose item was removed is simply skipped.
   const MIN_OPEN = { relic: 14, graft: 7, weapon: 5, alt: 5, consumable: 3 };
-  const OPEN_LOOKS = { suitColor: 4 };                      // player 2 starts in suit colour 3
+  const OPEN_CHARS = 4;                                     // characters 0-3 are never locked
   const TABLE = { relic: 'RELICS', graft: 'GRAFTS', weapon: 'WEAPONS', alt: 'ALTS', consumable: 'CONSUMABLES' };
   let rewards = null;                                       // { byKey: 'relic:x' -> feat, of: feat id -> [{kind, id, key}] }
   function build() {
-    const r = { byKey: {}, of: {} }, count = {}, looks = G.art && G.art.LOOKS;
+    const r = { byKey: {}, of: {} }, count = {};
     for (const f of LIST) {
       r.of[f.id] = [];
       for (const key of f.give || []) {
         const cut = key.indexOf(':'), kind = key.slice(0, cut), id = key.slice(cut + 1);
         if (r.byKey[key]) continue;
-        if (kind === 'look') {
-          const [part, i] = id.split(':'), opts = looks && looks[part];
-          if (!opts || !opts[+i] || +i < (OPEN_LOOKS[part] || 2)) continue;
-        } else {
+        if (kind === 'character') { if (!(+id >= OPEN_CHARS)) continue; } else {
           const all = G[TABLE[kind]];
           if (!all || !all[id] || (kind === 'weapon' && id === STARTER)) continue;
           if (Object.keys(all).length - (count[kind] || 0) - 1 < MIN_OPEN[kind]) continue;    // keep the first-run pool varied
@@ -182,14 +182,11 @@
 
   const KIND = {
     relic: () => (G.TERMS && G.TERMS.relic) || 'Mod', graft: () => (G.TERMS && G.TERMS.graft) || 'Glitched Mod', weapon: () => 'Gun', alt: () => 'Alt-fire', consumable: () => 'Consumable',
-    helmet: () => 'Helmet', suit: () => 'Suit', pack: () => 'Back piece', blade: () => 'Blade', suitColor: () => 'Suit colour', accent: () => 'Accent colour',
   };
-  function info(r) {                                        // display name, type and swatch of one reward, by id
-    if (r.kind === 'look') {
-      const [part, i] = r.id.split(':'), o = ((G.art && G.art.LOOKS && G.art.LOOKS[part]) || [])[+i];
-      return { name: String((o && o.name) || o || '?'), type: KIND[part] ? KIND[part]() : title(part), hex: (o && o.hex) || null, part };
-    }
-    return { name: nameIn(TABLE[r.kind], r.id, '?'), type: KIND[r.kind](), hex: null, part: r.kind };
+  const character = (i) => (G.art && G.art.CHARACTERS && G.art.CHARACTERS[i]) || null;
+  function info(r) {                                        // display name and type of one reward, by id
+    if (r.kind === 'character') { const c = character(+r.id); return { name: String((c && c.name) || (typeof c === 'string' && c) || 'New character'), type: 'Character', part: r.kind }; }
+    return { name: nameIn(TABLE[r.kind], r.id, '?'), type: KIND[r.kind](), part: r.kind };
   }
 
   // ================================================================ events
@@ -206,8 +203,8 @@
   function test(s, stat) { for (const f of byStat[stat] || []) if (!s.done[f.id] && num(s.n[stat]) >= f.goal) earn(s, f); }
   function earn(s, f) {
     s.done[f.id] = Date.now(); unseen[f.id] = true; dirty = true;
-    for (const r of rw().of[f.id]) if (r.kind !== 'look' && G.run) fresh[r.key] = { run: G.run, room: G.room };
-    queue.push(f); flush(true);
+    for (const r of rw().of[f.id]) if (r.kind !== 'character' && G.run) fresh[r.key] = { run: G.run, room: G.room };
+    queue.push(f); raise(s, 'earned', earnedCount(s)); flush(true);
   }
   const ON = {
     kill(s, i) {
@@ -356,9 +353,8 @@
     lock(c) { c.beginPath(); c.rect(-7, -1, 14, 11); soft(c, 0.85, () => c.fill()); c.beginPath(); c.arc(0, -2, 5, Math.PI, TAU); c.stroke(); },
     // reward types
     alt(c) { O(c, 0, 0, 10); c.stroke(); P(c, 2, -8, -5, 1.5, -0.5, 1.5, -2, 8, 5, -1.5, 0.5, -1.5); c.fill(); },
-    helmet(c) { c.beginPath(); c.moveTo(-9, 8); c.lineTo(-9, -1); c.arc(0, -1, 9, Math.PI, TAU); c.lineTo(9, 8); c.lineTo(5, 10); c.lineTo(-5, 10); c.closePath(); c.stroke(); P(c, -6, -2, 6, -2, 4.5, 3, -4.5, 3); c.fill(); },
-    suit(c) { P(c, -4, -10, -11, -7, -10, 1, -7, 0, -7, 10, 7, 10, 7, 0, 10, 1, 11, -7, 4, -10, 0, -6); soft(c, 0.25, () => c.fill()); c.stroke(); dot(c, 0, 0, 2.2); },
-    pack(c) { c.strokeRect(-7, -9, 5.5, 14); c.strokeRect(1.5, -9, 5.5, 14); L(c, -1.5, -4, 1.5, -4); P(c, -6.5, 6, -2, 6, -4.2, 12); c.fill(); P(c, 2, 6, 6.5, 6, 4.2, 12); c.fill(); },
+    character(c) { P(c, -7, -4, -5, -11, 5, -11, 7, -4, 5, 1, -5, 1); c.stroke(); c.fillRect(-4, -7, 8, 3.2); c.beginPath(); c.moveTo(-11, 11); c.quadraticCurveTo(-10, 4, -4, 4); c.lineTo(4, 4); c.quadraticCurveTo(10, 4, 11, 11); c.closePath(); soft(c, 0.35, () => c.fill()); c.stroke(); },
+    trophy(c) { P(c, -6.5, -10, 6.5, -10, 5, -1, 0, 3.5, -5, -1); soft(c, 0.35, () => c.fill()); c.stroke(); O(c, -7, -6, 3.4, Math.PI * 0.5, Math.PI * 1.6); c.stroke(); O(c, 7, -6, 3.4, -Math.PI * 0.6, Math.PI * 0.5); c.stroke(); L(c, 0, 4, 0, 8); L(c, -5, 10, 5, 10); },
   };
   function icon(ctx, name, x, y, size, col, a = 1) {
     ctx.save(); ctx.translate(x, y); ctx.scale(size / 24, size / 24); ctx.globalAlpha *= a;
@@ -377,6 +373,23 @@
     if (state === 'hidden') txt(ctx, '?', x, y + r * 0.34, r, A(DIM, 0.8), 'center', 700);
     else icon(ctx, f.icon, x, y, r * 1.02, on ? '#ffffff' : A(DIM, 0.95));
   }
+  // Head-and-shoulders picture of a character, drawn once by the hero art and kept.
+  const FACE_PX = 160, FACE_ZOOM = 5, FACE_Y = 1.3, faces = {};
+  function portrait(i) {
+    if (faces[i] !== undefined) return faces[i];
+    faces[i] = null;
+    if (!character(i) || !G.art.drawPlayer) return null;
+    const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = FACE_PX;
+    const p = { id: 0, x: 0, y: 0, vx: 0, vy: 0, r: 10, aim: 1.1, look: { head: i, body: i, color: 0 }, color: CYAN, sinceFire: 9, meleeCd: 0, dashT: 0, inv: 0, hurtT: 0, shield: 0, z: 0, landT: 0, downed: false, vault: null, trail: [], flow: 0, overclockT: 0, heat: 0, hp: 100, maxHp: 100, weapon: { id: STARTER, grade: 1, traits: [] } };
+    try {
+      for (let k = 0; k < 12; k++) {                        // a few frames so the pose settles
+        g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, FACE_PX, FACE_PX); g.setTransform(FACE_ZOOM, 0, 0, FACE_ZOOM, FACE_PX / 2, FACE_PX * FACE_Y);
+        g.save(); G.art.drawPlayer(g, p, 1 + k / 30); g.restore();
+      }
+      faces[i] = c;
+    } catch (e) { /* keep the plain glyph */ }
+    return faces[i];
+  }
   // Held inside a rounded tile unless the art module draws the item itself.
   function rewardIcon(ctx, r, x, y, size, t, a = 1) {
     const d = info(r); ctx.save(); ctx.globalAlpha *= a;
@@ -385,11 +398,11 @@
       try { G.art.modIcon(ctx, x, y, size, r.id, { glitched: r.kind === 'graft', kind: r.kind, t }); } catch (e) { ok = false; }
       ctx.restore(); if (ok) { ctx.restore(); return; }
     }
-    const h = size / 2, col = d.hex || (r.kind === 'weapon' ? (G.WEAPONS[r.id] || {}).color : r.kind === 'alt' ? '#7fd0ff' : null) || CYAN;
+    const h = size / 2, col = (r.kind === 'weapon' ? (G.WEAPONS[r.id] || {}).color : r.kind === 'alt' ? '#7fd0ff' : null) || CYAN;
     chamfer(ctx, x - h, y - h, size, size, size * 0.2);
     ctx.fillStyle = 'rgba(8,14,22,0.92)'; ctx.fill(); ctx.fillStyle = A(col, 0.12); ctx.fill(); ctx.strokeStyle = A(col, 0.75); ctx.lineWidth = 1.3; ctx.stroke();
-    if (d.hex) {
-      hex(ctx, x, y, size * 0.29); ctx.fillStyle = d.hex; ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 1.2; ctx.stroke();
+    const face = r.kind === 'character' ? portrait(+r.id) : null;
+    if (face) { ctx.save(); chamfer(ctx, x - h, y - h, size, size, size * 0.2); ctx.clip(); ctx.drawImage(face, x - h, y - h, size, size); ctx.restore();
     } else icon(ctx, r.kind === 'weapon' ? 'gun' : d.part, x, y, size * 0.62, col);
     ctx.restore();
   }
@@ -430,7 +443,7 @@
     if (queue.length) txt(ctx, '+' + queue.length + ' MORE', tx + 108, y + 15, 11, DIM, 'left', 700, 1);
     txt(ctx, fit(ctx, f.name, room, 18, 700, 0.3), tx, y + 32, 18, WHITE, 'left', 700, 0.3);
     if (words.name) txt(ctx, fit(ctx, 'Unlocked: ' + words.name, room, 13, 600), tx, y + 47, 13, GOLD, 'left', 600);
-    else txt(ctx, 'Earned', tx, y + 47, 13, TEXT, 'left', 600);
+    else txt(ctx, 'Trophy earned', tx, y + 47, 13, TEXT, 'left', 600);
     ctx.restore();
   });
 
@@ -468,7 +481,7 @@
 
   const screen = {
     done: false,
-    open: guard(() => { layout(); Object.assign(V, { sel: 0, tab: -1, y: 0, to: 0, mx: -1, my: -1, wheel: 0, t0: 0, on: true }); screen.done = false; rewards = null; }),
+    open: guard(() => { layout(); Object.assign(V, { sel: 0, tab: -1, y: 0, to: 0, mx: -1, my: -1, wheel: 0, t0: 0, on: true }); screen.done = false; rewards = null; for (const k in faces) delete faces[k]; }),
     update: guard((dt, i) => {
       if (!rows) layout();
       i = i || {}; V.t0 += num(dt);
@@ -508,7 +521,7 @@
       haze(ctx, acc, 780, 20, 420, 0.13); haze(ctx, '#4f9bff', 120, 600, 420, 0.1);
       // header
       txt(ctx, 'ACHIEVEMENTS', 40, 56, 34, WHITE, 'left', 700, 6);
-      txt(ctx, 'EARN THEM TO ADD NEW GEAR AND LOOKS TO EVERY LOOP', 42, 78, 12, DIM, 'left', 600, 2);
+      txt(ctx, 'EARN THEM TO UNLOCK NEW GEAR AND CHARACTERS', 42, 78, 12, DIM, 'left', 600, 2);
       const cw2 = tw(ctx, ' / ' + sum.total, 20, 700); txt(ctx, ' / ' + sum.total, 908, 54, 20, DIM, 'right', 700); txt(ctx, String(sum.done), 908 - cw2, 54, 34, GOLD, 'right', 700);
       bar(ctx, 688, 66, 220, 6, sum.done / sum.total, GOLD);
       // category tabs
@@ -552,7 +565,7 @@
     ctx.fillStyle = c.col; ctx.fillRect(VX, y + 9, 4, 14);
     const s = c.name.toUpperCase(); txt(ctx, s, VX + 13, y + 21, 15, c.col, 'left', 700, 3);
     const w = tw(ctx, s, 15, 700, 3); ctx.fillStyle = A(c.col, 0.2); ctx.fillRect(VX + 22 + w, y + 16, VW - 22 - w, 1);
-    if (c.id === 'coop') txt(ctx, 'LOOKS ONLY', VX + VW, y + 11, 11, FAINT, 'right', 700, 1.5);
+    if (c.id === 'coop') txt(ctx, 'TROPHIES', VX + VW, y + 11, 11, FAINT, 'right', 700, 1.5);
   }
   function card(ctx, f, x, y, sel, s, t) {
     const done = !!s.done[f.id], secret = f.hidden && !done, col = catOf[f.cat].col, gifts = rw().of[f.id], split = x + CW - 132;
@@ -587,7 +600,7 @@
       });
       txt(ctx, fit(ctx, words.name, 122, 13, 700), cx, y + 67, 13, done ? WHITE : TEXT, 'center', 700);
       txt(ctx, fit(ctx, words.type, 122, 11.5, 600), cx, y + 81, 11.5, done ? A(col, 0.95) : DIM, 'center', 600);
-    } else { icon(ctx, 'star', cx, y + 38, 26, done ? GOLD : A(DIM, 0.6)); txt(ctx, 'Bragging rights', cx, y + 70, 13, done ? GOLD : DIM, 'center', 600); }
+    } else { icon(ctx, 'trophy', cx, y + 36, 28, done ? GOLD : A(DIM, 0.6)); txt(ctx, 'Trophy', cx, y + 70, 13, done ? GOLD : DIM, 'center', 600); }
     ctx.restore();
   }
 

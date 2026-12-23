@@ -1555,36 +1555,56 @@
     hexGrid(ctx, t, 0.03);
     orbs(ctx, t * 0.5, 0.5);
     txt(ctx, 'ROBOT LOCKER', 40, 58, 34, C.white, 'left', 700, 6);
-    txt(ctx, 'CALIBRATE CHASSIS  //  PATTERN PERSISTS BETWEEN LOOPS', 42, 80, 12, C.dim, 'left', 600, 2.5);
+    txt(ctx, 'BUILD YOUR ROBOT  //  LOOKS ONLY, NO STAT CHANGES', 42, 80, 12, C.dim, 'left', 600, 2.5);
+    txt(ctx, '←→ CHANGE    ↑↓ SELECT', W - 40, 58, 11, C.dim, 'right', 700, 2);
 
     const items = (menu && menu.items) || [];
     const sel = menu ? menu.sel : -1;
-    const lx = 40, ly = 102, lw = 400;
-    const opts = items.filter((it) => it.kind === 'option' || !it.kind).length;
-    const others = items.length - opts;
-    const avail = 520 - 48 - others * 50;
-    const rh = Math.min(50, Math.max(34, Math.floor(avail / Math.max(1, opts)) - 6));
-    const lh = 46 + opts * (rh + 6) + 4;
+    const isOpt = (it) => it.kind === 'option' || !it.kind;
+    const optItems = items.filter(isOpt);
+    const nOthers = items.length - optItems.length;
+    const lx = 40, ly = 100, lw = 400;
+    const stripOf = (it) => (it.key === 'color' || it.swatch) && swatchList(it).length > 1;
+    // fit rows into the space left after the next-unlock line and the other buttons
+    const bottom = H - 16 - nOthers * 44 - (info.lockedNext ? 40 : 0);
+    const nStrip = optItems.filter(stripOf).length, nPlain = optItems.length - nStrip;
+    let rh = Math.floor((bottom - ly - 52 - nStrip * 28 - optItems.length * 6) / Math.max(1, optItems.length));
+    rh = clamp(rh, 40, 62);
+    const lh = 44 + optItems.reduce((a, it) => a + rh + (stripOf(it) ? 28 : 0) + 6, 0) + 4;
     panel(ctx, lx, ly, lw, lh, acc);
     chamfer(ctx, lx + 16, ly + 12, 30, 18, 4);
     ctx.fillStyle = acc; ctx.fill();
     txt(ctx, 'P' + (ed + 1), lx + 31, ly + 26, 13, C.ink, 'center', 700, 1);
-    txt(ctx, 'CHASSIS CONFIGURATION', lx + 56, ly + 26, 12, acc, 'left', 700, 2.5);
-    let oy = ly + 40;
-    let ob = ly + lh + 10;
+    txt(ctx, 'CUSTOMIZE', lx + 56, ly + 26, 12, acc, 'left', 700, 3);
+    let oy = ly + 42;
+    let ob = ly + lh + 8;
+    if (info.lockedNext) {
+      const ln = info.lockedNext;
+      chamfer(ctx, lx, ob, lw, 32, 7);
+      ctx.fillStyle = 'rgba(6,10,16,0.75)'; ctx.fill();
+      ctx.strokeStyle = A(C.gold, 0.3); ctx.lineWidth = 1; ctx.stroke();
+      padlock(ctx, lx + 16, ob + 16, 1, C.gold);
+      txt(ctx, 'NEXT UNLOCK', lx + 30, ob + 20, 11, C.gold, 'left', 700, 2);
+      const nx = lx + 30 + tw(ctx, 'NEXT UNLOCK', 11, 700, 2) + 10;
+      const nm = String(ln.name || '');
+      txt(ctx, fit(ctx, nm, 120, 13, 700), nx, ob + 20.5, 13, C.white, 'left', 700);
+      const hx = nx + tw(ctx, fit(ctx, nm, 120, 13, 700), 13, 700) + 8;
+      if (ln.hint) txt(ctx, fit(ctx, '— ' + ln.hint, lx + lw - 12 - hx, 11, 500), hx, ob + 20, 11, C.dim, 'left', 500);
+      ob += 40;
+    }
     items.forEach((it, i) => {
       const s = sel === i;
-      if (it.kind === 'option' || !it.kind) {
-        optionRow(ctx, it, lx + 12, oy, lw - 24, rh, s, t, acc);
-        oy += rh + 6;
+      if (isOpt(it)) {
+        const hh = rh + (stripOf(it) ? 28 : 0);
+        optionRow(ctx, it, lx + 12, oy, lw - 24, hh, s, t, acc, stripOf(it) ? swatchList(it) : null, ed);
+        oy += hh + 6;
       } else {
-        const h = it.kind === 'back' ? 46 : 42;
+        const h = 38;
         if (it.kind === 'back') {
           it.rect = { x: lx, y: ob, w: lw, h };
           bigButton(ctx, it, lx, ob, lw, h, s, t, acc, '', false);
         } else menuRow(ctx, it, lx, ob, lw, h, s, t, it.kind === 'switch' ? (ed ? C.p1 : C.p2) : acc, it.kind === 'random' ? 'Randomize' : '');
         if (it.kind === 'switch') {
-          // P1/P2 chips at the right of the switch row
           for (let k = 0; k < 2; k++) {
             const cx = lx + lw - 84 + k * 36;
             chamfer(ctx, cx, ob + h / 2 - 9, 30, 18, 4);
@@ -1599,23 +1619,36 @@
           for (const [dx, dy] of [[-4, -4], [4, 4], [0, 0], [4, -4], [-4, 4]]) { ctx.beginPath(); ctx.arc(dx, dy, 1.6, 0, Math.PI * 2); ctx.fill(); }
           ctx.restore();
         }
-        ob += h + 8;
+        ob += h + 6;
       }
     });
 
     // preview stage
-    const px = 470, py = 102, pw = 450, ph = 498;
+    const px = 464, py = 100, pw = 456, ph = 524;
+    const fx = 692, fy = 318;
     panel(ctx, px, py, pw, ph, acc, { fill: 'rgba(6,10,16,0.55)' });
     txt(ctx, 'LIVE PREVIEW', px + 16, py + 24, 11, C.dim, 'left', 700, 2.5);
+    // spotlight
+    ctx.save();
+    const sg = ctx.createRadialGradient(fx, fy - 40, 10, fx, fy, 260);
+    sg.addColorStop(0, A(acc, 0.16)); sg.addColorStop(1, A(acc, 0));
+    ctx.fillStyle = sg;
+    ctx.fillRect(px + 2, py + 2, pw - 4, ph - 4);
+    ctx.globalCompositeOperation = 'lighter';
+    const cg = ctx.createLinearGradient(0, py, 0, fy + 110);
+    cg.addColorStop(0, A(acc, 0)); cg.addColorStop(1, A(acc, 0.07));
+    ctx.fillStyle = cg;
+    ctx.beginPath(); ctx.moveTo(fx - 30, py + 4); ctx.lineTo(fx + 30, py + 4); ctx.lineTo(fx + 120, fy + 110); ctx.lineTo(fx - 120, fy + 110); ctx.closePath(); ctx.fill();
+    ctx.restore();
     // turntable rings
     ctx.save();
-    ctx.translate(700, 330);
+    ctx.translate(fx, fy + 10);
     for (let i = 0; i < 3; i++) {
       ctx.save();
       ctx.rotate(t * (0.15 + i * 0.07) * (i % 2 ? -1 : 1));
       ctx.strokeStyle = A(acc, 0.06 + i * 0.03);
       ctx.setLineDash(i === 1 ? [6, 12] : [50, 18]);
-      ctx.beginPath(); ctx.arc(0, 0, 130 + i * 34, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, 140 + i * 34, 0, Math.PI * 2); ctx.stroke();
       ctx.restore();
     }
     ctx.restore();
@@ -1624,24 +1657,44 @@
       const other = 1 - ed;
       const po = previewFor(other, looks[other], colors[other], t);
       const pe = previewFor(ed, looks[ed], colors[ed], t);
-      const ox = ed ? 560 : 840;
-      drawFigure(ctx, po, t, ox, 372, 3, 0.55);
-      drawFigure(ctx, pe, t, ed ? 740 : 670, 320, 5, 1);
-      lockerTag(ctx, ox, 372 + 3 * 20 + 18, other, colors[other], false);
-      lockerTag(ctx, ed ? 740 : 670, 320 + 5 * 20 + 18, ed, colors[ed], true);
+      const ox = ed ? 552 : 836;
+      drawFigure(ctx, po, t, ox, fy + 70, 3, 0.5);
+      drawFigure(ctx, pe, t, ed ? 730 : 664, fy, 5.6, 1);
+      lockerTag(ctx, ox, fy + 70 + 3 * 20 + 18, other, colors[other], false);
+      lockerTag(ctx, ed ? 730 : 664, fy + 5.6 * 20 + 16, ed, colors[ed], true);
     } else {
-      drawFigure(ctx, previewFor(ed, looks[ed], colors[ed], t), t, 700, 320, 5, 1);
-      lockerTag(ctx, 700, 320 + 5 * 20 + 18, ed, colors[ed], true);
+      drawFigure(ctx, previewFor(ed, looks[ed], colors[ed], t), t, fx, fy, 5.8, 1);
+      lockerTag(ctx, fx, fy + 5.8 * 20 + 16, ed, colors[ed], true);
     }
-    // current option readout
+    // readout: character name + description, or the selected row
+    const chr = optItems.find((it) => it.key === 'character');
     const cur = items[sel];
-    if (cur && (cur.kind === 'option' || !cur.kind)) {
+    const ry = py + ph - 46;
+    ctx.fillStyle = A(acc, 0.14); ctx.fillRect(px + 24, ry - 18, pw - 48, 1);
+    if (chr) {
+      txt(ctx, fit(ctx, String(chr.value || '').toUpperCase(), pw - 40, 20, 700, 4), px + pw / 2, ry + 4, 20, C.white, 'center', 700, 4);
+      const sub = chr.sub || (String(chr.value) === 'Custom' ? 'Your own mix of parts' : '');
+      if (sub) txt(ctx, fit(ctx, sub, pw - 40, 13, 500), px + pw / 2, ry + 24, 13, C.dim, 'center', 500);
+    } else if (cur && isOpt(cur)) {
       const s2 = String(cur.label || '').toUpperCase() + '  ·  ' + String(cur.value == null ? '' : cur.value);
-      txt(ctx, fit(ctx, s2, pw - 40, 13, 700, 2), px + pw / 2, py + ph - 20, 13, C.text, 'center', 700, 2);
-    } else txt(ctx, 'COSMETIC ONLY  ·  NO STAT CHANGES', px + pw / 2, py + ph - 20, 11, C.faint, 'center', 700, 2);
-    txt(ctx, '←→ CHANGE    ↑↓ SELECT', W - 40, 58, 11, C.dim, 'right', 700, 2);
+      txt(ctx, fit(ctx, s2, pw - 40, 13, 700, 2), px + pw / 2, ry + 14, 13, C.text, 'center', 700, 2);
+    } else txt(ctx, 'LOOKS ONLY  ·  NO STAT CHANGES', px + pw / 2, ry + 14, 11, C.faint, 'center', 700, 2);
     vignette(ctx, 0.45);
     scanlines(ctx, 0.04);
+    ctx.restore();
+  }
+  // all entries of a row (for the colour strip): from G.art.LOOKS[key], else just the current one
+  function swatchList(it) {
+    const L = G.art && G.art.LOOKS && G.art.LOOKS[it.key];
+    if (Array.isArray(L) && L.length) return L.map((o) => (o && (o.hex || o.color)) || (typeof o === 'string' && o[0] === '#' ? o : '#888888'));
+    return it.swatch ? [it.swatch] : [];
+  }
+  function padlock(ctx, x, y, k, col) {
+    ctx.save();
+    ctx.translate(x, y); ctx.scale(k, k);
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(0, -2, 3.5, Math.PI, 0); ctx.stroke();
+    ctx.fillRect(-5, -2, 10, 8);
     ctx.restore();
   }
   function lockerTag(ctx, x, y, i, col, big) {
@@ -1653,7 +1706,7 @@
     ctx.strokeStyle = c; ctx.lineWidth = 1; ctx.stroke();
     txt(ctx, lab, x, y + 0.5, big ? 12 : 11, big ? C.ink : c, 'center', 700, 2);
   }
-  function optionRow(ctx, it, x, y, w, h, sel, t, acc) {
+  function optionRow(ctx, it, x, y, w, h, sel, t, acc, strip, ed) {
     it.rect = { x, y, w, h };
     const en = it.enabled !== false;
     ctx.save();
@@ -1664,37 +1717,69 @@
     ctx.lineWidth = 1;
     ctx.stroke();
     if (sel) { ctx.fillStyle = acc; ctx.fillRect(x, y + 6, 3, h - 12); }
+    const top = strip ? 44 : h; // the label / arrows / value band
     const nOpen = it.open == null ? null : Math.round(num(it.open)), nAll = Math.round(num(it.count));
-    const showOpen = nOpen != null && nAll > 1 && h >= 38;
-    txt(ctx, fit(ctx, String(it.label || '').toUpperCase(), 104, 12, 700, 2), x + 14, y + h / 2 + (showOpen ? -1 : 4.5), 12, en ? (sel ? C.white : C.dim) : C.faint, 'left', 700, 2);
-    if (showOpen) txt(ctx, nOpen + '/' + nAll + ' unlocked', x + 14, y + h / 2 + 12, 11, nOpen < nAll ? C.faint : A(acc, 0.7), 'left', 600, 0.5);
-    const s = Math.min(26, h - 10);
-    const aL = x + 124, aR = x + w - s - 8, ay = y + (h - s) / 2;
+    const showOpen = nOpen != null && nAll > 1 && nOpen < nAll && top >= 38;
+    txt(ctx, fit(ctx, String(it.label || '').toUpperCase(), 104, 12, 700, 2), x + 14, y + top / 2 + (showOpen ? -1 : 4.5), 12, en ? (sel ? C.white : C.dim) : C.faint, 'left', 700, 2);
+    if (showOpen) txt(ctx, nOpen + '/' + nAll + ' unlocked', x + 14, y + top / 2 + 13, 11, C.faint, 'left', 600, 0.5);
+    const s = Math.min(26, top - 12);
+    const aL = x + 124, aR = x + w - s - 8, ay = y + (top - s) / 2;
     it.rectL = { x: aL, y: ay, w: s, h: s };
     it.rectR = { x: aR, y: ay, w: s, h: s };
     arrowBtn(ctx, aL, ay, s, -1, sel && en, acc);
     arrowBtn(ctx, aR, ay, s, 1, sel && en, acc);
-    const mx = (aL + s + aR) / 2;
+    const mx = (aL + s + aR) / 2, vwMax = aR - aL - s - 16;
     const val = String(it.value == null ? '' : it.value);
-    const cnt = Math.max(0, Math.round(num(it.count)));
-    const vy = cnt > 1 && cnt <= 16 && h >= 40 ? y + h / 2 + 1 : y + h / 2 + 5;
+    const cnt = Math.max(0, nAll);
+    const dots = !strip && !it.sub && cnt > 1 && cnt <= 20 && h >= 40;
+    const vy = it.sub ? y + top / 2 - 1 : dots ? y + top / 2 + 1 : y + top / 2 + 5;
     let vx = mx;
+    const vs = fit(ctx, val, vwMax - (it.swatch ? 18 : 0), 15, 700);
     if (it.swatch) {
-      const vw = tw(ctx, val, 15, 700);
+      const vw = tw(ctx, vs, 15, 700);
       const sx = mx - (vw + 18) / 2;
       ctx.beginPath(); ctx.arc(sx + 6, vy - 5, 6, 0, Math.PI * 2);
       ctx.fillStyle = it.swatch; ctx.fill();
       ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 1; ctx.stroke();
       vx = sx + 18 + vw / 2;
     }
-    txt(ctx, fit(ctx, val, aR - aL - s - 40, 15, 700), vx, vy, 15, en ? C.white : C.faint, 'center', 700);
-    if (cnt > 1 && cnt <= 16 && h >= 40) {
+    txt(ctx, vs, vx, vy, 15, en ? C.white : C.faint, 'center', 700);
+    if (it.sub) txt(ctx, fit(ctx, String(it.sub), vwMax, 11, 500), mx, vy + 15, 11, C.dim, 'center', 500);
+    if (dots) {
       const idx = Math.round(num(it.index));
-      const dw = 5, dg = 3, tot = cnt * dw + (cnt - 1) * dg;
+      const dw = cnt > 12 ? 4 : 5, dg = cnt > 12 ? 2 : 3, tot = cnt * dw + (cnt - 1) * dg;
       for (let k = 0; k < cnt; k++) {
         ctx.fillStyle = k === idx ? acc : 'rgba(255,255,255,0.16)';
         ctx.fillRect(mx - tot / 2 + k * (dw + dg), y + h - 10, dw, 2);
       }
+    }
+    if (strip) {
+      const n = strip.length, idx = Math.round(num(it.index));
+      const taken = it.taken == null ? -1 : Math.round(num(it.taken, -1));
+      const sw = Math.min(40, (w - 28 - (n - 1) * 8) / n), gap = 8;
+      const tot = n * sw + (n - 1) * gap, sx0 = x + (w - tot) / 2, sy = y + top + 2;
+      const lockedAt = (j) => { try { return !!(G.feats && G.feats.locked && G.feats.locked('look', it.key + ':' + j)); } catch (e) { return false; } };
+      it.swatchRects = [];
+      strip.forEach((hex, j) => {
+        const bx = sx0 + j * (sw + gap);
+        it.swatchRects.push({ x: bx, y: sy, w: sw, h: 20, index: j });
+        const isT = j === taken, isSel = j === idx, lk = !isT && lockedAt(j);
+        chamfer(ctx, bx, sy, sw, 20, 4);
+        ctx.fillStyle = isT || lk ? A(hex, 0.3) : hex; ctx.fill();
+        if (isSel) {
+          ctx.save(); ctx.shadowColor = hex; ctx.shadowBlur = 10;
+          ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke(); ctx.restore();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath(); ctx.moveTo(bx + sw / 2 - 4, sy + 26); ctx.lineTo(bx + sw / 2 + 4, sy + 26); ctx.lineTo(bx + sw / 2, sy + 22); ctx.fill();
+        } else { ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 1; ctx.stroke(); }
+        if (isT) {
+          ctx.strokeStyle = 'rgba(3,6,11,0.85)'; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(bx + 3, sy + 3); ctx.lineTo(bx + sw - 3, sy + 17); ctx.stroke();
+          const tag = 'P' + ((ed ? 0 : 1) + 1);
+          chamfer(ctx, bx + sw / 2 - 10, sy + 4, 20, 12, 3); ctx.fillStyle = 'rgba(3,6,11,0.85)'; ctx.fill();
+          txt(ctx, tag, bx + sw / 2, sy + 13.5, 11, C.white, 'center', 700);
+        } else if (lk) padlock(ctx, bx + sw / 2, sy + 9, 1, 'rgba(3,6,11,0.85)');
+      });
     }
     ctx.restore();
   }

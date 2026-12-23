@@ -951,7 +951,7 @@ function bank(amount) { const b = save.banked = save.banked || {}, k = run.id ||
 
 // ---------------------------------------------------------------- run lifecycle
 function newRun() {
-  save.loops++; writeSave();
+  save.loops++; fixLooks(); writeSave();
   const coop = S.coop;
   run = G.run = { id: 'r' + Date.now().toString(36), loop: save.loops, seed: (Math.random() * 2 ** 32) >>> 0, floor: 0, depth: save.wins, echoes: 0, kills: 0, rooms: 0, time: 0, coop, recon: 0,
     poolSeen: {}, vestige: 0, diff: null, boss: null, cause: '' };
@@ -1213,7 +1213,7 @@ function menuAction(it) {
     case 'codex': S.screen = 'codex'; safe(() => G.story.codex.open()); break;
     case 'quit': writeSave(); window.loopbornDesktop.quit(); break;
     case 'aim': save.autoAim = !save.autoAim; writeSave(); break;
-    case 'players': S.coop = !S.coop; save.players = S.coop ? 2 : 1; writeSave(); break;
+    case 'players': S.coop = !S.coop; save.players = S.coop ? 2 : 1; fixLooks(); writeSave(); break;
     case 'begin': newRun(); break;
     case 'back': S.screen = 'title'; S.menuSel = 0; break;
     case 'resume': S.screen = 'play'; break;
