@@ -38,6 +38,9 @@ These are settled. Don't reopen them; build on them.
   Four characters are open at the start, and 15 to 20 in total are unlocked by playing (18 plus one special, Stoker). Unlocking a character gives its head and body.
   There are only 5 or 6 colors, all open. **The two players can never have the same color**; the same character build is fine.
   Robots can be changed **at any time**, also in the middle of a run (pause, then Robot locker).
+- **Couch play starts at the bench:** after choosing a game, each player steps up with a button on their own controller, sees that controller light up next to their robot,
+  and both change their robots **at the same time**; both press Ready. The robot locker opens the same screen in couch play.
+- **Alt-fires** are not tied to a gun: every found gun rolls one of all the open ones.
 - **Stoker is a secret** (called Steel Boy at first; his id stays `steelboy`, never rename it). Nothing in the menus, locker, achievements or README may hint at him before he is earned. Holding **L2 + R2** (keyboard: B + Y)
   while choosing Play, a game, or starting a loop dresses the player holding them, and **both players can be him at once**, in different colors.
   He starts red; while the partner is red he is **black**, and red again when the partner changes. He can wear any color, and **black is his alone**.
@@ -92,6 +95,7 @@ Or open `index.html` in a browser. The tools need Playwright (preinstalled in Cl
 | `vault.js` | Vaulting low boxes, never crossing tall ones |
 | `coop-doors.js` | The partner is brought along through doors |
 | `secret-suit.js` | The hidden suit: who gets it, that nothing gives it away, colors |
+| `couch.js [seconds]` | The couch play bench: joining, both customizing at once, who drives whom, switching sides, lost controllers |
 | `customize.js` | Head, body and color choices, locks, players never sharing a color |
 | `light-bench.js`, `light-fuzz.js` | Lighting cost and robustness |
 | `coop-fairness.js` | No item's catch reaches the partner |

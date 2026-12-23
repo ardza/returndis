@@ -8,6 +8,7 @@ const SHOTS = require('path').join(__dirname, '../shots/'); require('fs').mkdirS
   const out = await p.evaluate(() => {
     window.requestAnimationFrame = () => 0; const d = G._dbg, S = d.S, L = d.save.looks, r = {}, fails = [];
     const ok = (n, c) => { if (!c) fails.push(n); };
+    G.ui.couch = null;   // the plain locker (alone, or as a fallback); tools/couch.js checks the bench where both change robots at once
     S.coop = true; d.toTerminal();
     const act = id => { S.menu = d.buildMenu(); return S.menu.items.find(i => i.id === id); };
     const press = (k, code) => { S.menu = null; d.step(1 / 60); const i = S.menu.items.findIndex(x => x.key === k || x.id === k); S.menuSel = i; S.menu.sel = i; d.pressed[code] = true; d.step(1 / 60); };

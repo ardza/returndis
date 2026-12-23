@@ -7,6 +7,7 @@ const SHOTS = path.join(__dirname, '../shots/'); require('fs').mkdirSync(SHOTS, 
   await p.goto('file://' + path.join(__dirname, '../index.html'), { waitUntil: 'domcontentloaded' }); await p.waitForTimeout(500);
   const out = await p.evaluate(() => {
     window.requestAnimationFrame = () => 0; const d = G._dbg, S = d.S, L = d.save.looks, fails = [], ok = (n, c) => { if (!c) fails.push(n); };
+    G.ui.couch = null;   // without the bench; tools/couch.js checks the suit there
     const N = G.art.CHARACTERS.findIndex(c => c.id === 'steelboy'), RED = G.art.CHARACTERS[N].color; let held = [[], []];
     const pad = k => ({ connected: true, index: k, id: 'DualSense', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, j) => ({ pressed: held[k].includes(j), value: held[k].includes(j) ? 1 : 0 })) });
     navigator.getGamepads = () => [pad(0), pad(1)];

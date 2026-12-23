@@ -14,7 +14,9 @@ const SHOTS = require('path').join(__dirname, '../shots/'); require('fs').mkdirS
   await open(); await p.evaluate(() => G._dbg.toTerminal()); await p.waitForTimeout(150);
   console.log('first terminal row:', await p.evaluate(() => JSON.stringify([G._dbg.S.menu.items[0].label, G._dbg.S.menu.items[0].sub])));
   await p.screenshot({ path: SHOTS + 'terminal.png' });
-  await p.keyboard.press('Enter'); await p.waitForTimeout(100); const after = await snap();
+  await p.keyboard.press('Enter'); await p.waitForTimeout(100);
+  if (await p.evaluate(() => G._dbg.S.screen === 'bench')) { for (const k of ['Space', 'KeyL', 'KeyW', 'ArrowUp', 'Space', 'Enter']) { await p.keyboard.press(k, { delay: 60 }); await p.waitForTimeout(80); } await p.waitForTimeout(1100); }   // both say who plays on what first
+  const after = await snap();
   console.log('resume identical:', before === after); if (before !== after) console.log(before, '\n', after);
   await p.waitForTimeout(800); await p.screenshot({ path: SHOTS + 'resumed.png' });
   await p.evaluate(() => G._dbg.die()); console.log('saved run gone after death:', await p.evaluate(() => G._dbg.peekRun() === null));

@@ -953,7 +953,8 @@
     function device(p) {
       const np = G.padCount ? G.padCount() : 0, two = (G.players || []).length > 1;
       let pad = -1;
-      if (!two) pad = np && p.dev === 'pad' ? 0 : -1;
+      if (G.deviceOf) { const d = G.deviceOf(p); if (typeof d === 'string') return d; pad = d; }
+      else if (!two) pad = np && p.dev === 'pad' ? 0 : -1;
       else if (np >= 2) pad = p.id ? 1 : p.dev === 'pad' ? 0 : -1;
       else if (np === 1) pad = p.id ? 0 : -1;
       else if (p.id) return 'kb2';

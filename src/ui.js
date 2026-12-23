@@ -2789,6 +2789,303 @@
     ctx.restore();
   }
 
+  // ---------------------------------------------------------------- couch play: who is on which controller
+  // Two workshop bays side by side. A player steps into a bay with their own controller; both change robots at once, then Ready.
+  // The small controller in each bay shows what that player is pressing right now: proof that it works and which robot it drives.
+  const COUCH = { aim: [Math.PI / 2, Math.PI / 2], last: 0, pool: null };
+  const GLYPH = { cross: 1, circle: 1, square: 1, triangle: 1 };
+  // a key cap in the locker's style; PlayStation face buttons get their shape instead of the word. Returns the width.
+  function couchCap(ctx, x, cy, label, size = 13, align = 'left', hot) {
+    label = String(label == null ? '' : label);
+    const g = GLYPH[label.toLowerCase()] ? label.toLowerCase() : null;
+    const w = g ? size + 12 : Math.max(size + 12, tw(ctx, label, size, 700, 0.5) + 14), h = size + 9;
+    const kx = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
+    rrect(ctx, kx, cy - h / 2, w, h, 5); ctx.fillStyle = hot || '#1b1713'; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,240,215,0.75)'; ctx.lineWidth = 1.2; ctx.stroke();
+    const ink = hot ? C.ink : '#fff3dc';
+    if (g) {
+      const r = size * 0.34, cx = kx + w / 2;
+      ctx.save(); ctx.strokeStyle = ink; ctx.lineWidth = 1.8; ctx.lineCap = 'round'; ctx.beginPath();
+      if (g === 'cross') { ctx.moveTo(cx - r, cy - r); ctx.lineTo(cx + r, cy + r); ctx.moveTo(cx + r, cy - r); ctx.lineTo(cx - r, cy + r); }
+      else if (g === 'circle') ctx.arc(cx, cy, r, 0, TAU);
+      else if (g === 'square') ctx.rect(cx - r * 0.85, cy - r * 0.85, r * 1.7, r * 1.7);
+      else { ctx.moveTo(cx, cy - r); ctx.lineTo(cx + r * 1.05, cy + r * 0.75); ctx.lineTo(cx - r * 1.05, cy + r * 0.75); ctx.closePath(); }
+      ctx.stroke(); ctx.restore();
+    } else txt(ctx, label, kx + w / 2, cy + 0.5, size, ink, 'center', 700, 0.5, 'middle');
+    return w;
+  }
+  // the stand a robot stands on (also empty)
+  function pedestal(ctx, x, feetY, sc, t) {
+    ctx.save();
+    ctx.translate(x, feetY);
+    ctx.scale(1, 0.3);
+    ctx.beginPath(); ctx.arc(0, 4 / 0.3, sc * 17, 0, TAU); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, sc * 16, 0, TAU);
+    const g = ctx.createLinearGradient(-sc * 16, 0, sc * 16, 0);
+    g.addColorStop(0, '#5d5750'); g.addColorStop(0.5, '#b9b2a8'); g.addColorStop(1, '#4a443e');
+    ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = STEEL.dark; ctx.lineWidth = 2 / 0.3; ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, sc * 12, 0, TAU); ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 1.5 / 0.3; ctx.stroke();
+    ctx.fillStyle = '#e9e2d6';
+    for (let k = 0; k < 6; k++) { const aa = k * TAU / 6 + t * 0.4; ctx.beginPath(); ctx.arc(Math.cos(aa) * sc * 14, Math.sin(aa) * sc * 14, 1.6 / 0.6, 0, TAU); ctx.fill(); }
+    ctx.restore();
+  }
+  // a game pad, seen from above: symmetric sticks, D-pad, four face buttons, shoulders. Pressed parts light in the player's colour.
+  function padFig(ctx, cx, cy, s, live, col, o = {}) {
+    const B = (live && live.btn) || [], on = (i) => !!B[i], off = '#4a433d', line = o.ghost ? 'rgba(255,240,220,0.22)' : STEEL.dark;
+    const fill = (lit) => (o.ghost ? null : lit ? col : off);
+    const shape = (f, lit) => { const c = fill(lit); if (c) { ctx.fillStyle = c; ctx.fill(); } ctx.strokeStyle = line; ctx.lineWidth = 1.4 / s; ctx.stroke(); };
+    ctx.save(); ctx.translate(cx, cy); ctx.scale(s, s);
+    // triggers and bumpers behind the body
+    for (const [i, x, yy, w, hh] of [[6, -46, -38, 20, 9], [7, 26, -38, 20, 9], [4, -50, -32, 26, 7], [5, 24, -32, 26, 7]]) { rrect(ctx, x, yy, w, hh, 3); shape(0, on(i)); }
+    // body
+    ctx.beginPath();
+    ctx.moveTo(-36, -28); ctx.bezierCurveTo(-12, -31, 12, -31, 36, -28);
+    ctx.bezierCurveTo(50, -26, 56, -8, 58, 12); ctx.bezierCurveTo(60, 30, 52, 40, 44, 38);
+    ctx.bezierCurveTo(36, 36, 30, 22, 22, 16); ctx.bezierCurveTo(10, 12, -10, 12, -22, 16);
+    ctx.bezierCurveTo(-30, 22, -36, 36, -44, 38); ctx.bezierCurveTo(-52, 40, -60, 30, -58, 12);
+    ctx.bezierCurveTo(-56, -8, -50, -26, -36, -28); ctx.closePath();
+    if (!o.ghost) { const g = ctx.createLinearGradient(0, -30, 0, 38); g.addColorStop(0, '#3a3430'); g.addColorStop(1, '#221d19'); ctx.fillStyle = g; ctx.fill(); }
+    ctx.strokeStyle = o.ghost ? 'rgba(255,240,220,0.3)' : STEEL.dark; ctx.lineWidth = 2 / s; ctx.stroke();
+    if (!o.ghost) { ctx.strokeStyle = 'rgba(255,240,220,0.12)'; ctx.lineWidth = 1 / s; ctx.beginPath(); ctx.moveTo(-34, -25); ctx.bezierCurveTo(-12, -28, 12, -28, 34, -25); ctx.stroke(); }
+    // D-pad
+    const dx = -34, dy = -8;
+    for (const [i, ox, oy] of [[12, 0, -7], [13, 0, 7], [14, -7, 0], [15, 7, 0]]) { rrect(ctx, dx + ox - 3.6, dy + oy - 3.6, 7.2, 7.2, 1.5); shape(0, on(i)); }
+    // face buttons: top 3, right 1, bottom 0, left 2
+    const fx = 34, fy = -8;
+    for (const [i, ox, oy] of [[3, 0, -8], [1, 8, 0], [0, 0, 8], [2, -8, 0]]) { ctx.beginPath(); ctx.arc(fx + ox, fy + oy, 4, 0, TAU); shape(0, on(i)); }
+    // centre: share / options (or view / menu) and the touchpad on PlayStation
+    if (!o.xbox) { rrect(ctx, -13, -25, 26, 13, 3); shape(0, on(17)); }
+    else { ctx.beginPath(); ctx.arc(0, -20, 4, 0, TAU); shape(0, on(16)); }
+    for (const [i, ox] of [[8, -19], [9, 19]]) { rrect(ctx, ox - 3, -22, 6, 4, 1.5); shape(0, on(i)); }
+    // sticks, side by side: the caps follow the stick
+    for (const [k, sx] of [[0, -16], [1, 16]]) {
+      const ax = live ? clamp(num(k ? live.rx : live.lx), -1, 1) : 0, ay = live ? clamp(num(k ? live.ry : live.ly), -1, 1) : 0;
+      ctx.beginPath(); ctx.arc(sx, 8, 8.5, 0, TAU); if (!o.ghost) { ctx.fillStyle = '#16120f'; ctx.fill(); } ctx.strokeStyle = line; ctx.lineWidth = 1.4 / s; ctx.stroke();
+      const moved = Math.hypot(ax, ay) > 0.25;
+      ctx.beginPath(); ctx.arc(sx + ax * 3.8, 8 + ay * 3.8, 5.6, 0, TAU); shape(0, on(10 + k) || moved);
+    }
+    ctx.restore();
+  }
+  // a keyboard player: four movement keys and the ok / back / switch keys, plus the mouse buttons for the first keyboard
+  function kbFig(ctx, cx, cy, s, live, col, kind, keys) {
+    const B = (live && live.btn) || [], lx = live ? num(live.lx) : 0, ly = live ? num(live.ly) : 0;
+    const k2 = kind === 'kb2', u = 19;
+    const key = (x, y, w, lab, lit) => {
+      rrect(ctx, x - w / 2, y - u / 2, w, u, 4); ctx.fillStyle = lit ? col : '#2a2420'; ctx.fill();
+      ctx.strokeStyle = 'rgba(255,240,215,0.6)'; ctx.lineWidth = 1; ctx.stroke();
+      txt(ctx, fit(ctx, lab, w - 6, 11, 700), x, y + 0.5, 11, lit ? C.ink : '#efe3d0', 'center', 700, 0, 'middle');
+    };
+    ctx.save(); ctx.translate(cx, cy); ctx.scale(s, s);
+    const mx = -30, g = u + 3;
+    key(mx, -g / 2, u, k2 ? '↑' : 'W', B[12] || ly < -0.4);
+    key(mx - g, g / 2, u, k2 ? '←' : 'A', B[14] || lx < -0.4);
+    key(mx, g / 2, u, k2 ? '↓' : 'S', B[13] || ly > 0.4);
+    key(mx + g, g / 2, u, k2 ? '→' : 'D', B[15] || lx > 0.4);
+    const kk = keys || {}, ox = 24;
+    const aw = clamp(Math.max(tw(ctx, String(kk.ok || 'OK'), 11, 700), tw(ctx, String(kk.back || 'Back'), 11, 700)) + 14, 40, 76);
+    key(ox + aw / 2 - 16, -g / 2, aw, String(kk.ok || 'OK'), B[0]);
+    key(ox + aw / 2 - 16, g / 2, aw, String(kk.back || 'Back'), B[1]);
+    if (!k2) {                                                    // the mouse beside it
+      const px = 66, py = 0;
+      ctx.beginPath(); ctx.ellipse(px, py, 10, 15, 0, 0, TAU); ctx.fillStyle = '#2a2420'; ctx.fill();
+      for (const [side, i] of [[-1, 7], [1, 6]]) {
+        ctx.save(); ctx.beginPath(); ctx.ellipse(px, py, 10, 15, 0, 0, TAU); ctx.clip();
+        ctx.fillStyle = B[i] ? col : 'rgba(0,0,0,0)'; ctx.fillRect(side < 0 ? px - 10 : px, py - 15, 10, 13); ctx.restore();
+      }
+      ctx.strokeStyle = 'rgba(255,240,215,0.6)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.ellipse(px, py, 10, 15, 0, 0, TAU); ctx.moveTo(px, py - 15); ctx.lineTo(px, py - 2); ctx.moveTo(px - 10, py - 2); ctx.lineTo(px + 10, py - 2); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  // a little work lamp hanging in a bay; `on` 0..1, swinging by `a`
+  function bayLamp(ctx, x, y, a, on, floorY, clipR) {
+    const len = 20, hx = x + Math.sin(a) * len, hy = y + Math.cos(a) * len, LG = lampGrads(ctx, 1);
+    if (on > 0.01) {
+      ctx.save();
+      ctx.beginPath(); ctx.rect(clipR.x, clipR.y, clipR.w, clipR.h); ctx.clip();
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha *= on;
+      const dx = Math.sin(a) * (floorY - hy) * 1.1;
+      ctx.save(); ctx.translate(0, hy); ctx.scale(1, (floorY - hy + 30) / 600); ctx.fillStyle = LG.cg;
+      ctx.beginPath(); ctx.moveTo(hx - 15, 18 * 600 / (floorY - hy + 30)); ctx.lineTo(hx + 15, 18 * 600 / (floorY - hy + 30)); ctx.lineTo(hx + dx + 120, 600); ctx.lineTo(hx + dx - 120, 600); ctx.closePath(); ctx.fill();
+      ctx.restore();
+      if (!COUCH.pool) { const pg = ctx.createRadialGradient(0, 0, 0, 0, 0, 1); pg.addColorStop(0, 'rgba(255,196,120,0.32)'); pg.addColorStop(1, 'rgba(255,196,120,0)'); COUCH.pool = pg; }
+      ctx.translate(hx + dx * 0.9, floorY); ctx.scale(150, 46); ctx.fillStyle = COUCH.pool; ctx.beginPath(); ctx.arc(0, 0, 1, 0, TAU); ctx.fill();
+      ctx.restore();
+    }
+    ctx.save();
+    ctx.strokeStyle = '#1d1714'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x, y - 2); ctx.lineTo(hx, hy); ctx.stroke();
+    ctx.translate(hx, hy); ctx.rotate(-a);
+    if (on > 0.01) { ctx.globalAlpha *= on; ctx.fillStyle = LG.bg; ctx.beginPath(); ctx.arc(0, 18, 30, 0, TAU); ctx.fill(); ctx.globalAlpha /= on; }
+    ctx.beginPath(); ctx.arc(0, 18, 6, 0, Math.PI); ctx.fillStyle = on > 0.5 ? '#fff6d8' : '#5a524a'; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(-5, 0); ctx.lineTo(5, 0); ctx.lineTo(21, 18); ctx.lineTo(-21, 18); ctx.closePath();
+    ctx.fillStyle = on > 0.01 ? LG.sg : '#6a4a30'; ctx.fill(); ctx.strokeStyle = STEEL.dark; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = '#5d5750'; ctx.fillRect(-3, -4, 6, 5);
+    ctx.restore();
+  }
+  // one plain button row (Random / Ready) in the bay
+  function bayButton(ctx, it, x, y, w, h, sel, acc, label, o = {}) {
+    it.rect = { x, y, w, h };
+    if (o.solid) paintPlate(ctx, x, y, w, h, 7, acc, true);
+    else {
+      rrect(ctx, x, y, w, h, 7); ctx.fillStyle = sel ? 'rgba(255,181,71,0.12)' : 'rgba(255,255,255,0.03)'; ctx.fill();
+      ctx.strokeStyle = sel ? acc : 'rgba(255,240,220,0.14)'; ctx.lineWidth = sel ? 1.5 : 1; ctx.stroke();
+      if (sel) { ctx.fillStyle = acc; ctx.fillRect(x, y + 7, 3, h - 14); }
+    }
+    txt(ctx, fit(ctx, String(label).toUpperCase(), w - (o.cap ? 70 : 24), o.big ? 17 : 14, 700, 3), x + (o.left ? 18 : w / 2), y + h / 2 + 0.5, o.big ? 17 : 14, o.solid ? C.ink : sel ? C.white : C.dim, o.left ? 'left' : 'center', 700, 3, 'middle');
+  }
+  function couch(ctx, t, c) {
+    t = num(t); c = c || {};
+    const W = VW(), H = VH(), bays = Array.isArray(c.bays) ? c.bays.slice(0, 2) : [], go = clamp(num(c.go));
+    let dt = t - COUCH.last; COUCH.last = t; if (!(dt > 0 && dt < 0.25)) dt = 0;
+    ctx.save();
+    backdrop(ctx, t, { lamp: false });
+    txt(ctx, c.mode === 'locker' ? 'ROBOT LOCKER' : 'COUCH PLAY', W / 2, 40, 22, C.white, 'center', 700, 6);
+    const M = 20, GAP = 20, BW = (W - M * 2 - GAP) / 2, BY = 60, BH = 528;
+    const caps = { swap: [], back: [] };
+    bays.forEach((b, i) => {
+      b = b || {};
+      const x = M + i * (BW + GAP), y = BY, w = BW, h = BH;
+      b.rect = { x, y, w, h };
+      const col = b.color || (i ? C.p2 : C.p1), acc = lum(col) < 0.22 ? mix(col, '#ffffff', 0.5) : col;
+      const joined = !!b.joined, jt = joined ? Math.max(0, num(b.joinT)) : 0, ready = joined && !!b.ready, lost = joined && !!b.lost;
+      const kind = b.kind || (b.dev === 'kbm' || b.dev === 'kb2' ? b.dev : joined ? 'pad' : null), keys = b.keys || {};
+      if (joined && !lost) { caps.swap.push(keys.swap); caps.back.push(keys.back); }
+      plate(ctx, x, y, w, h, joined ? acc : null, { r: 10 });
+      // the stage: a dark recess with the stand
+      const st = { x: x + 12, y: y + 36, w: w - 24, h: 200 };
+      rrect(ctx, st.x, st.y, st.w, st.h, 6); ctx.fillStyle = 'rgba(14,10,7,0.62)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(255,240,220,0.08)'; ctx.lineWidth = 1; ctx.stroke();
+      txt(ctx, 'PLAYER ' + (i + 1), x + 20, y + 24, 15, joined ? acc : C.faint, 'left', 700, 3);
+      if (joined) txt(ctx, kind === 'kbm' ? 'KEYBOARD + MOUSE' : kind === 'kb2' ? 'KEYBOARD' : 'CONTROLLER', x + w - 20, y + 23, 11, C.dim, 'right', 700, 2);
+      const fxx = x + 140, feet = st.y + st.h - 22, sc = 3.5;
+      const lampOn = joined ? clamp(jt / 0.25) * (1 - go) * (lost ? 0.35 : 1) : 0;
+      const swing = joined ? 0.32 * Math.exp(-3.5 * jt) * Math.cos(jt * 6.5) + (ready || stillNow() ? 0 : Math.sin(t * 0.75) * 0.03) : 0;
+      bayLamp(ctx, fxx + 66, st.y, swing, lampOn, feet, st);                 // hung beside the head, so the robot never hides it
+      pedestal(ctx, fxx, feet, sc, joined && !stillNow() ? t : 0);
+      if (joined) {
+        // drops onto the stand with a little weight: falls, lands, the stand gives a touch
+        const k = clamp(jt / 0.3), fall = k < 1 ? -(1 - k * k) * 80 : 0, land = jt > 0.3 && jt < 0.55 ? Math.sin((jt - 0.3) / 0.25 * Math.PI) * 3 : 0;
+        const want = b.aim != null && isFinite(b.aim) ? num(b.aim) : Math.PI / 2;
+        let d = want - COUCH.aim[i]; d = Math.atan2(Math.sin(d), Math.cos(d));
+        COUCH.aim[i] += d * Math.min(1, dt * 10 || (jt < 0.05 ? 1 : 0));
+        const p = previewFor(i, b.look, col, t); p.aim = COUCH.aim[i];
+        ctx.save();
+        ctx.beginPath(); ctx.rect(st.x, st.y, st.w, st.h + 40); ctx.clip();
+        ctx.globalAlpha *= clamp(jt / 0.08) * (lost ? 0.45 : 1);
+        ctx.translate(fxx, feet - sc * 13 + fall + land); ctx.scale(sc, sc);
+        let drawn = false;
+        if (G.art && typeof G.art.drawPlayer === 'function') { try { G.art.drawPlayer(ctx, p, t); drawn = true; } catch (e) { drawn = false; } }
+        if (!drawn) { ctx.fillStyle = '#2b2622'; ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(0, 0, 10, 0, TAU); ctx.fill(); ctx.stroke(); }
+        ctx.restore();
+        // the live controller
+        ctx.save(); ctx.globalAlpha *= clamp((jt - 0.15) / 0.3) * (lost ? 0.4 : 1);
+        if (kind === 'kbm' || kind === 'kb2') kbFig(ctx, x + w - 118, st.y + 104, 1.15, lost ? null : b.live, acc, kind, keys);
+        else padFig(ctx, x + w - 104, st.y + 100, 1.3, lost ? null : b.live, acc, { xbox: !!b.xbox });
+        ctx.restore();
+      } else {
+        padFig(ctx, x + w - 104, st.y + 100, 1.3, null, acc, { ghost: true, xbox: !!b.xbox });
+      }
+      // rows
+      const items = Array.isArray(b.items) ? b.items : [], sel = num(b.sel, -1);
+      const rx = x + 14, rw = w - 28;
+      if (!joined) {
+        const cy = y + 340;
+        const lead = 'Press', tail = 'to join', cw = 30;
+        ctx.font = font(18, 600);
+        const wl = tw(ctx, lead, 18, 600), wt = tw(ctx, tail, 18, 600), kw = GLYPH[String(keys.join || '').toLowerCase()] ? 29 : Math.max(29, tw(ctx, String(keys.join || ''), 16, 700, 0.5) + 14);
+        const tot = wl + 10 + kw + 10 + wt, sx = x + w / 2 - tot / 2;
+        txt(ctx, lead, sx, cy + 6, 18, C.text, 'left', 600);
+        couchCap(ctx, sx + wl + 10, cy, keys.join || '', 16);
+        txt(ctx, tail, sx + wl + 10 + kw + 10, cy + 6, 18, C.text, 'left', 600);
+        if (c.kbFree && keys.joinKb) {
+          const a = 'or', bb = 'on the keyboard', wa = tw(ctx, a, 13, 500), wb = tw(ctx, bb, 13, 500), kk = Math.max(25, tw(ctx, String(keys.joinKb), 12, 700, 0.5) + 14);
+          const t2 = wa + 8 + kk + 8 + wb, s2 = x + w / 2 - t2 / 2;
+          txt(ctx, a, s2, cy + 44, 13, C.faint, 'left', 500);
+          couchCap(ctx, s2 + wa + 8, cy + 40, keys.joinKb, 12);
+          txt(ctx, bb, s2 + wa + 8 + kk + 8, cy + 44, 13, C.faint, 'left', 500);
+        }
+      } else {
+        const opts = items.filter((it) => it && (it.kind === 'option' || !it.kind)), rand = items.find((it) => it && it.kind === 'random'), rdy = items.find((it) => it && it.kind === 'ready');
+        const strip = (it) => (it.key === 'color' || it.swatch) && swatchList(it).length > 1;
+        const avail = h - (st.y + st.h - y) - 12 - 22 - 46 - 8;
+        const need = opts.reduce((a, it) => a + 6 + (strip(it) ? 28 : 0), 0);
+        const rh = clamp(Math.floor((avail - need) / Math.max(1, opts.length)), 34, 44);
+        let oy = st.y + st.h + 12;
+        ctx.save();
+        if (ready) ctx.globalAlpha *= 0.32;
+        if (lost) ctx.globalAlpha *= 0.4;
+        for (const it of opts) {
+          const hh = rh + (strip(it) ? 28 : 0);
+          optionRow(ctx, it, rx, oy, rw, hh, !ready && items[sel] === it, t, acc, strip(it) ? swatchList(it) : null, i);
+          oy += hh + 6;
+        }
+        // the next thing to unlock for the selected row: one quiet line
+        const hn = b.hint && !ready ? b.hint : null;
+        if (hn && hn.name) {
+          padlock(ctx, rx + 8, oy + 9, 1, C.faint);
+          const nm = fit(ctx, String(hn.name), 150, 12, 700);
+          txt(ctx, nm, rx + 20, oy + 13, 12, C.dim, 'left', 700, 0.5);
+          if (hn.hint) { const hx = rx + 20 + tw(ctx, nm, 12, 700, 0.5) + 8; txt(ctx, fit(ctx, '— ' + hn.hint, rx + rw - hx, 12, 500), hx, oy + 13, 12, C.faint, 'left', 500); }
+        }
+        ctx.restore();
+        const by = y + h - 14 - 42;
+        ctx.save(); if (lost) ctx.globalAlpha *= 0.4;
+        if (rand) { ctx.save(); if (ready) ctx.globalAlpha *= 0.32; bayButton(ctx, rand, rx, by, 136, 42, !ready && items[sel] === rand, acc, rand.label || 'Random'); ctx.restore(); }
+        if (rdy) {
+          const k = ready ? ease(clamp(num(b.readyT) / 0.25)) : 1, rX = rand ? rx + 146 : rx, rW = rx + rw - rX;
+          const s = !ready && items[sel] === rdy;
+          if (ready) bayButton(ctx, rdy, rX, by - (1 - k) * 4, rW, 42, false, acc, 'Ready', { solid: true, big: true });
+          else {
+            bayButton(ctx, rdy, rX, by, rW, 42, s, acc, rdy.label || 'Ready', { cap: s, left: s });
+            if (s && keys.ok) couchCap(ctx, rX + rW - 12, by + 21, keys.ok, 13, 'right');
+          }
+        }
+        ctx.restore();
+      }
+      if (lost) {
+        rrect(ctx, x, y, w, h, 10); ctx.fillStyle = 'rgba(16,11,7,0.55)'; ctx.fill();
+        plate(ctx, x + w / 2 - 130, y + 250, 260, 56, null, { r: 8, rivets: false });
+        txt(ctx, 'Controller is off', x + w / 2, y + 284, 18, C.text, 'center', 600);
+      }
+    });
+    // the closing move: the lamps go out and the shutters come down, heavy
+    if (go > 0) {
+      const k = clamp((go - 0.15) / 0.85), e = k * k;
+      ctx.fillStyle = `rgba(12,8,5,${0.35 * go})`; ctx.fillRect(-EX(), 0, W + 2 * EX(), H);
+      for (let i = 0; i < 2; i++) {
+        const x = M + i * (BW + GAP), sh = BH * e;
+        if (sh < 1) continue;
+        ctx.save(); ctx.beginPath(); ctx.rect(x - 2, BY - 2, BW + 4, sh + 2); ctx.clip();
+        const g = ctx.createLinearGradient(0, BY, 0, BY + BH); g.addColorStop(0, '#5a544e'); g.addColorStop(1, '#3a3531');
+        ctx.fillStyle = g; ctx.fillRect(x - 2, BY - 2, BW + 4, BH + 4);
+        ctx.fillStyle = steelPattern(ctx); ctx.fillRect(x - 2, BY - 2, BW + 4, BH + 4);
+        for (let yy = BY + sh % 16 - 16; yy < BY + sh; yy += 16) { ctx.fillStyle = 'rgba(16,11,7,0.55)'; ctx.fillRect(x, yy, BW, 2); ctx.fillStyle = 'rgba(255,240,220,0.1)'; ctx.fillRect(x, yy + 2, BW, 1); }
+        ctx.restore();
+        ctx.fillStyle = '#2a2420'; ctx.fillRect(x - 2, BY + sh - 8, BW + 4, 8);
+        ctx.fillStyle = '#8a827a'; ctx.fillRect(x + BW / 2 - 24, BY + sh - 6, 48, 3);
+      }
+    }
+    // one quiet line of hints
+    const uniq = (a) => a.filter((v, j) => v && a.indexOf(v) === j);
+    const parts = [['←→', 'change'], ['↑↓', 'select']];
+    const sw = uniq(caps.swap), bk = uniq(caps.back);
+    let hx = 0; const hy = H - 26;
+    const seg = [];
+    if (bays.some((b) => b && b.joined)) seg.push(...parts.map(([k, l]) => ({ text: k, l })));
+    if (sw.length) seg.push({ caps: sw, l: 'switch sides' });
+    seg.push({ caps: bk.length ? bk : [], text: bk.length ? null : 'Esc', l: 'back' });
+    const segW = (s) => (s.caps && s.caps.length ? s.caps.reduce((a, k) => a + (GLYPH[String(k).toLowerCase()] ? 23 : Math.max(23, tw(ctx, String(k), 11, 700, 0.5) + 14)) + 4, 0) : tw(ctx, s.text, 12, 700, 1) + 6) + tw(ctx, s.l, 12, 600, 1) + 6;
+    const total = seg.reduce((a, s) => a + segW(s), 0) + (seg.length - 1) * 26;
+    hx = W / 2 - total / 2;
+    for (const s of seg) {
+      if (s.caps && s.caps.length) for (const k of s.caps) hx += couchCap(ctx, hx, hy, k, 11) + 4;
+      else { txt(ctx, s.text, hx, hy + 4, 12, C.dim, 'left', 700, 1); hx += tw(ctx, s.text, 12, 700, 1) + 6; }
+      txt(ctx, s.l, hx + 2, hy + 4, 12, C.faint, 'left', 600, 1); hx += tw(ctx, s.l, 12, 600, 1) + 6 + 26;
+    }
+    ctx.restore();
+  }
+
   // ---------------------------------------------------------------- pause
   // The line under the chosen word slides there with weight and stops; nothing else moves.
   function underTo(ctx, x, y, w, col, t) {
@@ -3700,7 +3997,7 @@
   }
 
   const T = themed;
-  G.ui = { hudBottom: HUD_BOTTOM, hud, banner, title: T(title), map: T(mapScreen), mapPick, mapAt, titleCtl: { replay(seed, first) { TS.t0 = null; TS.bag = first ? [first] : []; TS.fx.length = 0; TS.two = null; if (seed != null) TS.seed = seed >>> 0; }, set still(v) { TS.still = v; }, get still() { return stillNow(); }, get scene() { return TS.scene && TS.scene.id; }, play(id) { if (TS.scene) endScene(); TS.bag = [id]; TS.next = TS.clk; } }, terminal: T(terminal), locker: T(locker), pause: T(pause), saves: T(saves), options: T(options), death: T(death), win: T(win), cursor,
+  G.ui = { hudBottom: HUD_BOTTOM, hud, banner, title: T(title), map: T(mapScreen), mapPick, mapAt, titleCtl: { replay(seed, first) { TS.t0 = null; TS.bag = first ? [first] : []; TS.fx.length = 0; TS.two = null; if (seed != null) TS.seed = seed >>> 0; }, set still(v) { TS.still = v; }, get still() { return stillNow(); }, get scene() { return TS.scene && TS.scene.id; }, play(id) { if (TS.scene) endScene(); TS.bag = [id]; TS.next = TS.clk; } }, terminal: T(terminal), locker: T(locker), couch: T(couch), pause: T(pause), saves: T(saves), options: T(options), death: T(death), win: T(win), cursor,
     promptCard: (ctx, pr, t, cx, bottom) => { ctx.save(); drawPrompt(ctx, pr, num(t), cx, bottom); ctx.restore(); },
     backdrop: T((ctx, t, o) => backdrop(ctx, num(t), o || {})), overlay: T((ctx, a) => overlay(ctx, a == null ? 0.92 : a)),
     plate: T((ctx, x, y, w, h, acc, o) => plate(ctx, x, y, w, h, acc || SHOP.p1, o || {})),

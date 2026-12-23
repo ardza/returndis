@@ -200,11 +200,13 @@ function readPads() {
   seatPads();
 }
 // Who holds which controller. In a couch loop everybody keeps their own: losing one, or plugging in another, never hands a robot to the other player.
-let soloPad = null, seat = [null, null], padGone = [false, false], hadPad = false;
+// On the bench screen (couch play) both choose theirs with a button press: `seated` is then true until couch play ends. kbWho = the player on mouse and keyboard.
+let soloPad = null, seat = [null, null], padGone = [false, false], hadPad = false, seated = false, kbWho = 0;
 function seatPads() {
-  const ids = pads.map(q => q.i), inLoop = run && !(['title', 'terminal', 'saves'].includes(S.screen) || S.screen === 'locker' && S.lockFrom !== 'pause' || S.screen === 'options' && S.optFrom !== 'pause'), two = inLoop && players.length > 1, playing = run && (S.screen === 'play' || S.screen === 'map');
+  const ids = pads.map(q => q.i), inLoop = run && !(['title', 'terminal', 'saves'].includes(S.screen) || (S.screen === 'locker' || S.screen === 'bench') && S.lockFrom !== 'pause' || S.screen === 'options' && S.optFrom !== 'pause'), two = inLoop && players.length > 1 || seated && S.coop, playing = run && (S.screen === 'play' || S.screen === 'map');
   let lost = -1;
   if (!two) {
+    seated = false; kbWho = 0;
     const by = [...pads].sort((a, b) => b.std - a.std).map(q => q.i);                                              // real controllers before wheels, pedals and the like
     seat = by.length > 1 ? by.slice(0, 2).sort((a, b) => ids.indexOf(a) - ids.indexOf(b)) : [null, by.length ? by[0] : null]; padGone = [false, false];
     if (playing && hadPad && !pads.length && players[0] && players[0].dev === 'pad') lost = 0;
@@ -222,7 +224,7 @@ G.padCount = () => pads.length;
 function devicesFor(i, n) {
   if (n === 1) { const k = pads.findIndex(q => q.i === soloPad); return { kbm: true, pad: k >= 0 ? k : pads.length ? 0 : null }; }
   const k = seat[i] == null ? -1 : pads.findIndex(q => q.i === seat[i]);
-  return i === 0 ? { kbm: true, pad: k >= 0 ? k : null } : k >= 0 ? { pad: k } : { kb2: true };
+  return i === kbWho ? { kbm: true, pad: k >= 0 ? k : null } : k >= 0 ? { pad: k } : { kb2: true };
 }
 function menuInput() {
   const m = { up: pressed.ArrowUp || pressed.KeyW, down: pressed.ArrowDown || pressed.KeyS, left: pressed.ArrowLeft || pressed.KeyA, right: pressed.ArrowRight || pressed.KeyD,
@@ -284,7 +286,7 @@ function autoAim(p, inp, dt) {
 }
 // Four gadget slots, one gadget each: up, right, down, left on the D-pad (1-4 on the keyboard, 7 8 9 0 for a second player there).
 const PAD_SLOT = [12, 15, 13, 14], SLOT_WAY = ['up', 'right', 'down', 'left'];
-const gadgetSlotKey = (p, i) => onPad(p) ? 'D-pad ' + SLOT_WAY[i] : p.id === 1 && devicesFor(1, players.length).kb2 ? '7890'[i] : String(i + 1);
+const gadgetSlotKey = (p, i) => onPad(p) ? 'D-pad ' + SLOT_WAY[i] : devicesFor(p.id, players.length).kb2 ? '7890'[i] : String(i + 1);
 const fixGadgets = (g, old) => { const a = [0, 1, 2, 3].map(i => Array.isArray(g) && G.CONSUMABLES[g[i]] ? g[i] : null); if (old && G.CONSUMABLES[old] && !a.some(Boolean)) a[0] = old; return a; };
 function useGadget(p, i) {
   const c = G.CONSUMABLES[p.gadgets[i]]; if (!c) return false;
@@ -616,9 +618,12 @@ function fixLooks(who = 1) {                                                    
 const SUIT = 'steelboy';
 const suitIndex = () => lookOpts('character').findIndex(c => c.id === SUIT);
 const lookSecret = (k, i) => k !== 'color' && i === suitIndex() && lookLocked(k, i);
+const wore = {};                                                                                  // couch play, before anybody has a side: the suit belongs to the controller that asked for it
+const wantsSuit = d => d === 'kbm' ? !!(keys.KeyB && keys.KeyY) : pads.some(g => g.i === d && g.btn(6) && g.btn(7));
 function checkSuit() {
-  const n = S.coop ? 2 : 1; S.suit = S.suit || [null, null];
-  for (let i = 0; i < n; i++) { const d = devicesFor(i, n), g = d.pad != null && pads[d.pad]; if ((g && g.btn(6) && g.btn(7)) || (d.kbm && keys.KeyB && keys.KeyY)) S.suit[i] = S.suit[i] || { c: null }; }
+  const n = S.coop ? 2 : 1; S.suit = S.suit || [null, null]; S.suitBy = S.suitBy || [null, null];
+  if (n === 2 && !seated && benchOK() && !(run && ['play', 'pause'].includes(S.screen))) { for (const d of ['kbm', ...pads.map(g => g.i)]) if (wantsSuit(d)) wore[d] = wore[d] || { c: null }; return; }
+  for (let i = 0; i < n; i++) { const d = devicesFor(i, n), g = d.pad != null && pads[d.pad], by = g && wantsSuit(g.i) ? g.i : d.kbm && wantsSuit('kbm') ? 'kbm' : null; if (by != null && !S.suit[i]) { S.suit[i] = { c: null }; S.suitBy[i] = by; } }
 }
 function dropSuit(who) { if (suitOn(who)) S.suit[who] = null; }
 function suitColor(i) {
@@ -1389,6 +1394,15 @@ function collect(p, k) {
 // ---------------------------------------------------------------- menus
 // 'Press again to do it' belongs to one menu line: moving off it takes the question back
 function stillSure(id, i) { if (S.sure === id && S.menuSel !== i) S.sure = ''; return S.sure === id; }
+function lookItems(who) {
+  const look = lookOf(who), items = [], black = isSteel(who), partner = S.coop ? lookOf(1 - who).color : -1;
+  for (const [k, label] of LOOK_ROWS) {
+    let o = lookOpts(k); if (!o.length) continue; if (k === 'color' && black) o = [...o, G.art.LOOKS.black];
+    const i = k === 'character' ? charOf(look) : look[k], v = o[i], open = o.filter((_, j) => !lookLocked(k, j)).length;
+    items.push({ kind: 'option', id: 'look', key: k, label, value: v ? v.name || v : 'Custom', sub: v && v.tag || '', index: i, count: o.filter((_, j) => !lookSecret(k, j) || suitOn(who)).length, open: open + (suitOn(who) && lookSecret(k, suitIndex()) ? 1 : 0), swatch: v && v.hex || null, swatches: k === 'color' ? o.map(c => c.hex) : null, taken: k === 'color' && colorTaken(who, partner) ? partner : -1, enabled: true });
+  }
+  return items;
+}
 function buildMenu() {
   if (S.screen === 'title') {
     const items = [{ label: 'Play', id: 'go', enabled: true }, { label: 'Couch play: ' + (S.coop ? 'on' : 'off'), id: 'players', on: !!S.coop, enabled: true }, { label: 'Robot locker', id: 'locker', enabled: true }, { label: 'Options', id: 'options', enabled: true }];
@@ -1396,12 +1410,7 @@ function buildMenu() {
     return { items };
   }
   if (S.screen === 'locker') {
-    const who = S.lockP || 0, look = lookOf(who), items = [], black = isSteel(who), partner = S.coop ? lookOf(1 - who).color : -1;
-    for (const [k, label] of LOOK_ROWS) {
-      let o = lookOpts(k); if (!o.length) continue; if (k === 'color' && black) o = [...o, G.art.LOOKS.black];
-      const i = k === 'character' ? charOf(look) : look[k], v = o[i], open = o.filter((_, j) => !lookLocked(k, j)).length;
-      items.push({ kind: 'option', id: 'look', key: k, label, value: v ? v.name || v : 'Custom', sub: v && v.tag || '', index: i, count: o.filter((_, j) => !lookSecret(k, j) || suitOn(who)).length, open: open + (suitOn(who) && lookSecret(k, suitIndex()) ? 1 : 0), swatch: v && v.hex || null, swatches: k === 'color' ? o.map(c => c.hex) : null, taken: k === 'color' && colorTaken(who, partner) ? partner : -1, enabled: true });
-    }
+    const items = lookItems(S.lockP || 0);
     items.push({ kind: 'random', id: 'lookRandom', label: 'Randomize', enabled: true }, { kind: 'back', id: 'lockBack', label: 'Done', enabled: true });
     return { items, tabs: S.coop ? S.lockTabs || (S.lockTabs = [{}, {}]) : null };         // L1 / R1 (Q / E) or a click on a tab changes whose robot is on the bench
   }
@@ -1458,14 +1467,14 @@ function stepSetting(it, d, press) {
 const stepItem = (it, d, press) => it.kind === 'setting' ? stepSetting(it, d, press) : stepLook(it, d);
 function toTerminal() { S.screen = 'terminal'; S.saved = peekRun(); S.menu = null; const m = buildMenu().items, i = m.findIndex(x => x.id === (S.saved ? 'continue' : 'begin')); S.menuSel = Math.max(0, i); }
 const lookColors = () => [0, 1].map(i => { const p = { id: i }; applyLook(p); return p.color; });
-function nextLocked() {
-  let it = S.menu && S.menu.items && S.menu.items[S.menuSel]; if (!it || it.kind !== 'option' || it.key === 'color') it = { key: S.lockKey || 'character' }; S.lockKey = it.key;      // the line stays, so nothing below it jumps
+function nextLocked(who) {
+  const m = who == null ? S : S.bench.bays[who]; let it = who == null ? S.menu && S.menu.items && S.menu.items[S.menuSel] : m.items[m.sel]; if (!it || it.kind !== 'option' || it.key === 'color') it = { key: m.lockKey || 'character' }; m.lockKey = it.key;      // the line stays, so nothing below it jumps
   const o = lookOpts(it.key), j = o.findIndex((_, i) => lookLocked(it.key, i) && !lookSecret(it.key, i)); if (j < 0) return null;
   return { name: o[j].name, hint: (G.feats && G.feats.hint && safe(() => G.feats.hint('character', String(j)))) || '' };
 }
 function setColor(who, c) { if (suitOn(who)) S.suit[who].c = c; else save.looks[who].color = c; writeSave(); }
-function stepLook(it, d) {
-  const who = S.lockP || 0, k = it.key, n = lookOpts(k).length + (k === 'color' && isSteel(who) ? 1 : 0), L = save.looks[who], now = lookOf(who); if (!n) return;
+function stepLook(it, d, who = S.lockP || 0) {
+  const k = it.key, n = lookOpts(k).length + (k === 'color' && isSteel(who) ? 1 : 0), L = save.looks[who], now = lookOf(who); if (!n) return;
   let i = k === 'character' ? charOf(now) : now[k]; if (i < 0) i = d > 0 ? -1 : 0;
   for (let g = 0; g < n; g++) { i = (i + d + n) % n; if (!lookLocked(k, i) && !(k === 'color' && colorTaken(who, i))) break; }
   if (k === 'color') return setColor(who, i);
@@ -1473,25 +1482,114 @@ function stepLook(it, d) {
   if (k === 'character') { L.head = L.body = i; const c = lookOpts('character')[i].color; if (Number.isInteger(c) && c < lookOpts('color').length) { if (!colorTaken(who, c)) L.color = c; else if (i === suitIndex()) L.color = NBLACK(); } } else L[k] = i;
   fixLooks(who); writeSave();
 }
+function randomLook(who) { dropSuit(who); for (const k of ['head', 'body', 'color']) { const o = lookOpts(k).map((_, i) => i).filter(i => !lookLocked(k, i) && !(k === 'color' && colorTaken(who, i))); if (o.length) save.looks[who][k] = choice(o); } writeSave(); }
+// ---- the bench (couch play): each player steps up with a button on their own controller, and both change their robots at the same time.
+// bay = { dev: controller number, 'kbm' (mouse and keyboard), 'kb2' (arrow keys) or null, sel, ready, joinT, readyT, items }. Opened by Play, or as the robot locker.
+const benchOK = () => !!(G.ui && G.ui.couch);
+function openBench(mode, next) {
+  const S0 = S.screen, bay = dev => ({ dev, sel: 0, ready: false, joinT: 0, readyT: 0, lost: false, items: [] }), known = mode === 'locker' && (seated || S0 === 'pause');
+  S.suit = S.suit || [null, null]; S.suitBy = S.suitBy || [null, null];
+  if (!known) { for (const i of [0, 1]) { if (S.suit[i]) wore[S.suitBy[i] != null ? S.suitBy[i] : 's' + i] = S.suit[i]; S.suit[i] = null; } seated = false; }
+  S.bench = { mode, next, go: 0, bays: [0, 1].map(i => { if (!known) return bay(null); const d = devicesFor(i, 2); return Object.assign(bay(d.pad != null && pads[d.pad] ? pads[d.pad].i : d.kbm ? 'kbm' : 'kb2'), { joinT: 9 }); }) };
+  S.lockFrom = S0; fixLooks(); S.screen = 'bench'; S.menu = null; benchItems();
+}
+function benchItems() {
+  S.bench.bays.forEach((b, i) => {
+    const old = b.items; b.items = [...lookItems(i), { kind: 'random', label: 'Randomize' }, { kind: 'ready', label: S.bench.mode === 'locker' ? 'Done' : 'Ready' }];
+    b.items.forEach((it, k) => { const o = old[k]; if (o) for (const q of ['rect', 'rectL', 'rectR', 'swatchRects']) it[q] = o[q]; });
+  });
+}
+function benchDev(dev) {                                                                          // what one player is pressing on their own device; null when a controller is off
+  const other = S.bench.bays.some(b => b.dev === (dev === 'kbm' ? 'kb2' : 'kbm')), k = (t, ...c) => c.some(q => t[q]);
+  if (dev === 'kbm' || dev === 'kb2') {
+    const two = dev === 'kbm' && !other, set = dev === 'kbm' ? [['KeyW'], ['KeyS'], ['KeyA'], ['KeyD'], ['Space'], ['Escape'], ['KeyQ', 'KeyE']] : [[], [], [], [], [], ['Backspace'], ['KeyK']];
+    if (two || dev === 'kb2') ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].forEach((c, i) => { set[i].push(c); if (i === 4) set[i].push('NumpadEnter'); });
+    const e = set.map(c => !!k(pressed, ...c)), h = set.map(c => !!k(keys, ...c)), btn = Array(18).fill(false); btn[0] = h[4]; btn[1] = h[5]; btn[4] = h[6]; btn[12] = h[0]; btn[13] = h[1]; btn[14] = h[2]; btn[15] = h[3];
+    return { up: e[0], down: e[1], left: e[2], right: e[3], ok: e[4], back: e[5], swap: e[6], live: { lx: h[3] - h[2], ly: h[1] - h[0], rx: 0, ry: 0, btn, any: h.some(Boolean) }, aim: null };
+  }
+  const P = pads.find(g => g.i === dev); if (!P) return null;
+  const btn = Array.from({ length: 18 }, (_, i) => P.btn(i));
+  return { up: P.up, down: P.down, left: P.left, right: P.right, ok: P.edge(0), back: P.edge(1), swap: P.edge(4) || P.edge(5), start: P.edge(9), live: { lx: P.lx, ly: P.ly, rx: P.rx, ry: P.ry, btn, any: btn.some(Boolean) || Math.hypot(P.lx, P.ly) > 0.3 || Math.hypot(P.rx, P.ry) > 0.3 }, aim: Math.hypot(P.rx, P.ry) > 0.35 ? Math.atan2(P.ry, P.rx) : null };
+}
+function buzz(dev) { if (typeof dev === 'number') safe(() => { const g = [...navigator.getGamepads()].find(q => q && q.index === dev), v = g && g.vibrationActuator, r = v && v.playEffect && v.playEffect('dual-rumble', { duration: 170, strongMagnitude: 0.6, weakMagnitude: 0.4 }); if (r && r.catch) r.catch(() => {}); }); }
+function sitDown(i, dev) {
+  const b = S.bench.bays[i]; b.dev = dev; b.lost = false; b.ready = false; b.joinT = 0; b.sel = 0;
+  if (!S.suit[i]) { S.suit[i] = wore[dev] || wore['s' + i] || (wantsSuit(dev) ? { c: null } : null); delete wore['s' + i]; } S.suitBy[i] = dev; fixLooks(i); sfx('menu_ok'); buzz(dev);
+}
+function standUp(i) { const b = S.bench.bays[i]; if (S.suit[i]) wore[b.dev] = S.suit[i]; else delete wore[b.dev]; S.suit[i] = null; b.dev = null; b.ready = false; b.joinT = 0; b.lost = false; sfx('menu_move'); }
+function closeBench(done) {
+  const B = S.bench, d = B.bays.map(b => b.dev), kb = d.includes('kbm');
+  if (done || B.mode === 'locker' && d.every(q => q != null)) {
+    if (!kb) d.forEach((q, i) => { if (q === 'kb2') d[i] = 'kbm'; });
+    seat = d.map(q => typeof q === 'number' ? q : null); kbWho = d[1] === 'kbm' ? 1 : 0; padGone = [false, false]; seated = true;
+  }
+  S.bench = null; if (B.mode === 'locker') menuAction({ id: 'lockBack' }); else if (done) B.next(); else if (S.lockFrom === 'saves') { S.screen = 'title'; openFiles(); } else if (S.lockFrom === 'terminal') toTerminal(); else { S.screen = 'title'; S.menuSel = 0; S.menu = null; }
+}
+function updateBench(dt) {
+  const B = S.bench; if (!B) { S.screen = 'title'; return; }
+  const bays = B.bays, taken = d => bays.some(b => b.dev === d), empty = () => { const i = bays.findIndex(b => b.dev == null); return i >= 0 ? i : bays.findIndex(b => b.lost); }, now = new Set();
+  const mx = mouse.x - G.VX, inR = q => q && mx >= q.x && mx <= q.x + q.w && mouse.y >= q.y && mouse.y <= q.y + q.h, join = (dev, i = empty()) => { if (i >= 0 && !taken(dev)) { sitDown(i, dev); now.add(i); } };
+  bays.forEach(b => { if (b.dev != null) { b.joinT += dt; b.readyT = b.ready ? b.readyT + dt : 0; } });
+  let leave = false;
+  for (const P of pads) if (!taken(P.i)) { if ([0, 2, 3, 9].some(e => P.edge(e))) join(P.i); else if (P.edge(1) && bays.every(b => b.dev == null)) leave = true; }
+  if (!taken('kbm')) {
+    if (pressed.Space || (pressed.Enter || pressed.NumpadEnter) && !taken('kb2')) join('kbm'); else if (mouse.clicked) { const i = bays.findIndex(b => (b.dev == null || b.lost) && inR(b.rect)); if (i >= 0) join('kbm', i); }
+    if (pressed.Escape && bays.every(b => b.dev == null)) leave = true;
+  } else if (!taken('kb2') && pressed.KeyL) join('kb2');
+  if (leave) { sfx('menu_move'); closeBench(false); return; }
+  for (const i of [0, 1]) {
+    const b = bays[i]; if (b.dev == null || now.has(i)) { b.live = null; continue; }
+    const q = benchDev(b.dev); if (!q) { if (!b.lost) { b.lost = true; b.ready = false; sfx('deny'); } b.live = null; b.aim = null; continue; }
+    b.lost = false; b.live = q.live; b.aim = q.aim; const it = b.items[b.sel];
+    if (B.mode === 'locker' && (q.start || b.ready && (q.back && b.dev === 'kbm' || q.ok))) { closeBench(false); return; }        // in a hurry: nobody has to wait for the other
+    if (b.ready) { if (q.back) { b.ready = false; sfx('menu_move'); } continue; }
+    const act = (t, d) => { if (t.kind === 'option') { stepLook(t, d, i); sfx('menu_move'); } else if (t.kind === 'random') { randomLook(i); sfx('menu_ok'); } else { b.ready = true; if (B.mode === 'start' && wantsSuit(b.dev) && !S.suit[i]) S.suit[i] = { c: null }; sfx('menu_ok'); buzz(b.dev); } };
+    const o = bays[1 - i];
+    if (q.swap && !o.ready) {
+      const d = b.dev, e = o.dev, [u, v] = [S.suit[i], S.suit[1 - i]], [ju, jv] = [b.joinT, o.joinT]; o.dev = d; b.dev = e; S.suit[1 - i] = u; S.suit[i] = v; S.suitBy = [bays[0].dev, bays[1].dev]; o.sel = b.sel; o.joinT = e == null ? 0 : ju; b.joinT = e == null ? 0 : jv; o.lost = false; fixLooks(); sfx('menu_move'); buzz(d); break;
+    }
+    if (q.back) { if (B.mode === 'locker' && S.lockFrom === 'pause') { b.sel = b.items.length - 1; act(b.items[b.sel], 1); } else standUp(i); continue; }
+    if (q.up || q.down) { b.sel = (b.sel + (q.up ? b.items.length - 1 : 1)) % b.items.length; sfx('menu_move'); }
+    else if ((q.left || q.right) && it.kind === 'option') act(it, q.right ? 1 : -1);
+    else if (q.ok) act(it, 1);
+    if (b.dev === 'kbm' && (mouse.moved || mouse.clicked)) {
+      const k = b.items.findIndex(t => inR(t.rect) || inR(t.rectL) || inR(t.rectR) || t.swatchRects && t.swatchRects.some(inR)), t = b.items[k];
+      if (t) { b.sel = k; if (mouse.clicked) { const c = t.swatchRects ? t.swatchRects.findIndex(inR) : -1; if (c >= 0) { if (!colorTaken(i, c)) { setColor(i, c); sfx('menu_ok'); } } else act(t, inR(t.rectL) ? -1 : 1); } }
+    }
+  }
+  benchItems();
+  B.go = bays.every(b => b.dev != null && b.ready && !b.lost) ? B.go + dt / 0.7 : 0; if (B.go >= 1) closeBench(true);
+}
+function benchView() {
+  const B = S.bench, col = lookColors(), free = pads.find(g => !B.bays.some(b => b.dev === g.i)) || pads[0], kbm = B.bays.some(b => b.dev === 'kbm'), any = pads.length > 0;
+  return { mode: B.mode, go: Math.min(1, B.go), kbFree: !kbm || !B.bays.some(b => b.dev === 'kb2'), bays: B.bays.map((b, i) => {
+    const P = typeof b.dev === 'number' && pads.find(g => g.i === b.dev), x = P ? P.xbox : !!(free && free.xbox);
+    b.joined = b.dev != null; b.xbox = x; b.look = lookOf(i); b.color = col[i]; b.hint = b.joined ? nextLocked(i) : null; b.kind = typeof b.dev === 'number' ? 'pad' : b.dev;
+    b.keys = b.dev === 'kbm' ? { ok: 'Space', back: 'Esc', swap: 'Q' } : b.dev === 'kb2' ? { ok: 'Enter', back: 'Backspace', swap: 'K' } : x ? { ok: 'A', back: 'B', swap: 'LB' } : { ok: 'Cross', back: 'Circle', swap: 'L1' };
+    b.keys.join = any ? free && free.xbox ? 'A' : 'Cross' : kbm ? 'L' : 'Space'; b.keys.joinKb = kbm ? 'L' : 'Space'; return b;
+  }) };
+}
+const startGame = () => { if (S.coop && benchOK()) openBench('start', enterGame); else enterGame(); };
+const withSeats = (two, fn) => { if (two && !seated && benchOK()) { S.coop = true; checkSuit(); openBench('start', fn); } else fn(); };
 function openScene(scene, next) { S.screen = 'scene'; S.scene = scene; S.sceneNext = next; safe(() => scene.start && scene.start()); }
 function menuAction(it) {
   if (!it) return;
   if (it.enabled === false) { sfx('deny'); return; }
   sfx('menu_ok');
   switch (it.id) {
-    case 'go': checkSuit(); S.fileDel = false; openFiles(); if (!S.slots.some(Boolean)) { useFile(file); enterGame(); } break;          // the very first time there is nothing to choose
-    case 'continue': S.saved = undefined; resumeRun(); break;
+    case 'go': checkSuit(); S.fileDel = false; openFiles(); if (!S.slots.some(Boolean)) { useFile(file); startGame(); } break;          // the very first time there is nothing to choose
+    case 'continue': withSeats(S.saved && S.saved.run.coop, () => { S.saved = undefined; resumeRun(); }); break;
     case 'save': if (saveRun(slotKey())) { writeSave(); G.toast('Game saved'); sfx('item'); } else G.toast('Could not save'); break;
-    case 'load': S.saved = undefined; if (!resumeRun(slotKey())) toTerminal(); break;
+    case 'load': { const d = peekRun(slotKey()); withSeats(d && d.run.coop, () => { S.saved = undefined; if (!resumeRun(slotKey())) toTerminal(); }); break; }
     case 'savesBack': S.screen = S.savesFrom; S.menuSel = 0; S.menu = null; if (S.screen === 'terminal') toTerminal(); break;
     case 'file':
-      if (!S.fileDel) { checkSuit(); useFile(it.n); enterGame(); break; }
+      if (!S.fileDel) { checkSuit(); useFile(it.n); startGame(); break; }
       if (S.confirm !== it.n) { S.confirm = it.n; S.menu = null; break; }
       deleteFile(it.n); readFiles(); S.fileDel = false; G.toast('Game ' + it.n + ' deleted'); break;
     case 'fileDel': S.fileDel = !S.fileDel; S.confirm = 0; S.menu = null; if (S.fileDel) S.menuSel = Math.max(0, S.slots.findIndex(Boolean)); break;
     case 'savequit': saveRun(); writeSave(); G.music('menu'); G.musicIntensity(0); toTerminal(); break;
-    case 'locker': S.lockFrom = S.screen; S.lockP = 0; fixLooks(); S.screen = 'locker'; S.menuSel = 0; S.menu = null; break;
-    case 'lookRandom': dropSuit(S.lockP || 0); for (const k of ['head', 'body', 'color']) { const o = lookOpts(k).map((_, i) => i).filter(i => !lookLocked(k, i) && !(k === 'color' && colorTaken(S.lockP || 0, i))); if (o.length) save.looks[S.lockP || 0][k] = choice(o); } writeSave(); break;
+    case 'locker': if (S.coop && benchOK()) { openBench('locker'); break; } S.lockFrom = S.screen; S.lockP = 0; fixLooks(); S.screen = 'locker'; S.menuSel = 0; S.menu = null; break;
+    case 'lookRandom': randomLook(S.lockP || 0); break;
     case 'look': stepLook(it, 1); break;
     case 'lockBack': writeSave(); S.screen = S.lockFrom || 'title'; S.menu = null; if (S.screen === 'terminal') toTerminal();
       if (S.screen === 'pause') for (const p of players) applyLook(p);   // robots can be changed in the middle of a run
@@ -1507,7 +1605,7 @@ function menuAction(it) {
     case 'begin':
       if (S.saved && S.sure !== 'begin') { S.sure = 'begin'; break; }                       // a loop is waiting under Continue: ask, then pay out what it had earned
       S.sure = ''; if (S.saved) { const now = run; run = S.saved.run; bank(Math.floor(run.vestige) || 0); run = now; }
-      checkSuit(); newRun(); break;
+      withSeats(S.coop, () => { checkSuit(); newRun(); }); break;
     case 'back': S.screen = 'title'; S.menuSel = 0; break;
     case 'resume': S.screen = 'play'; break;
     case 'abandon': if (S.sure !== 'abandon') { S.sure = 'abandon'; break; } S.sure = ''; run.cause = 'Abandoned'; die(); break;
@@ -1632,7 +1730,7 @@ function update(dt) {
     const m = menuInput(), c = S.screen === 'codex' ? G.story.codex : S.screen === 'feats' ? G.feats.screen : S.scene;
     safe(() => c.update(dt, { up: m.up, down: m.down, left: m.left, right: m.right, ok: m.ok || (S.screen === 'scene' && m.click), back: m.back, click: m.click, mx: mouse.x - G.VX, my: mouse.y }));
     if (c.done) { if (S.screen !== 'scene') { const was = S.screen; toTerminal(); S.menuSel = Math.max(0, buildMenu().items.findIndex(x => x.id === was)); } else S.sceneNext(); }
-  } else updateMenu();
+  } else if (S.screen === 'bench') updateBench(dt); else updateMenu();
   endFrameInput();
 }
 
@@ -1801,9 +1899,10 @@ function fallbackPlayer(p) {
   ctx.shadowBlur = 0; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, 0, 2.5, 0, TAU); ctx.fill(); ctx.restore();
 }
 const onPad = p => { const d = devicesFor(p.id, players.length); return d.pad != null && (!d.kbm || p.dev === 'pad'); };
-const gadgetKey = p => !p ? 'Q or Triangle / Y' : onPad(p) ? (xbox(p) ? 'Y' : 'Triangle') : p.id === 1 && devicesFor(1, players.length).kb2 ? 'L' : 'Q';
+const gadgetKey = p => !p ? 'Q or Triangle / Y' : onPad(p) ? (xbox(p) ? 'Y' : 'Triangle') : devicesFor(p.id, players.length).kb2 ? 'L' : 'Q';
+G.deviceOf = p => { const d = devicesFor(p.id, players.length); return onPad(p) ? d.pad : d.kb2 ? 'kb2' : 'kbm'; };          // the place of the controller in the list, or which half of the keyboard
 const xbox = p => { const i = devicesFor(p.id, players.length).pad; return i != null && !!pads[i] && pads[i].xbox; };
-const interactKey = p => onPad(p) ? (xbox(p) ? 'X' : 'Square') : (p.id === 1 && devicesFor(1, players.length).kb2 ? 'Enter' : 'F');
+const interactKey = p => onPad(p) ? (xbox(p) ? 'X' : 'Square') : (devicesFor(p.id, players.length).kb2 ? 'Enter' : 'F');
 function drawRevive(p) {
   ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(p.x, p.y, 26, 0, TAU); ctx.stroke();
   ctx.strokeStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, 26, -Math.PI / 2, -Math.PI / 2 + TAU * p.revive); ctx.stroke();
@@ -1873,6 +1972,7 @@ function draw() {
     else if (S.screen === 'terminal') ui('terminal', S.t, S.menu || buildMenu(), { vestige: prof(S.coop ? S.upP : 0).vestige, vestiges: [save.vestige, save.p2.vestige], who: S.coop ? S.upP || 0 : 0, coop: S.coop, colors: lookColors(), loops: save.loops, bestFloor: save.bestFloor, wins: save.wins, kills: save.kills, playersLabel: S.coop ? '2 PLAYERS' : '1 PLAYER', pads: pads.length, progress: story('progress') });
     else if (S.screen === 'saves') { const m = S.menu || buildMenu(), info = { mode: S.saveMode, inRun: false, slots: S.slots, deleting: !!S.fileDel }; if (!ui('saves', S.t, m, info)) savesScreen(m, info); }
     else if (S.screen === 'locker') ui('locker', S.t, S.menu || buildMenu(), { player: S.lockP || 0, coop: S.coop, looks: [lookOf(0), lookOf(1)], lockedNext: nextLocked(), colors: lookColors(), keys: !pads.length ? ['Q', 'E'] : pads[0].xbox ? ['LB', 'RB'] : ['L1', 'R1'] });
+    else if (S.screen === 'bench') { if (S.bench) ui('couch', S.t, benchView()); }
     else if (S.screen === 'options') { const m = S.menu || buildMenu(), info = { inRun: S.optFrom === 'pause' }; if (!ui('options', S.t, m, info)) savesScreen(m, { mode: 'options' }); }
     else if (S.screen === 'log' && logCard) { ctx.save(); safe(() => G.story.logCard(ctx, logCard.log, Math.min(1, logCard.t * 4))); ctx.restore(); }
     else if (S.screen === 'scene' || S.screen === 'codex' || S.screen === 'feats') { ctx.save(); safe(() => (S.screen === 'codex' ? G.story.codex : S.screen === 'feats' ? G.feats.screen : S.scene).draw(ctx, S.t)); ctx.restore(); }
@@ -1881,7 +1981,7 @@ function draw() {
     else if (S.screen === 'win') ui('win', S.t, endInfo());
   });
   if (G.feats && G.feats.draw && !['feats', 'scene', 'codex', 'map'].includes(S.screen)) { ctx.save(); safe(() => G.feats.draw(ctx, S.t)); ctx.restore(); }
-  const showCursor = S.screen !== 'play' || (players[0] && players[0].aimSrc === 'mouse' && !onPad(players[0]));
+  const showCursor = S.screen !== 'play' || players.some(p => p.aimSrc === 'mouse' && !onPad(p) && devicesFor(p.id, players.length).kbm);
   if (showCursor) { if (!ui('cursor', mouse.x, mouse.y, S.screen === 'play' ? 'aim' : 'menu')) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(mouse.x, mouse.y, 7, 0, TAU); ctx.stroke(); } }
 }
 
@@ -1899,6 +1999,6 @@ G.start = () => {
 };
 // debug/test hooks
 // Closing the window keeps progress and the automatic copy of the current loop.
-addEventListener('beforeunload', () => { writeSave(); if (run && room && (['play', 'pause', 'log', 'map'].includes(S.screen) || S.screen === 'options' && S.optFrom === 'pause' || S.screen === 'locker' && S.lockFrom === 'pause')) saveRun(); });
-G._dbg = { resolveItem, openFiles, useFile, deleteFile, fileInfo, fillSave, collidePlayer, get file() { return file; }, buildMenu, saveRun, resumeRun, peekRun, save, toTerminal, step(dt) { update(dt); }, render() { draw(); }, errs, win,  get run() { return run; }, get room() { return room; }, S, players, enemies, ebul, pbul, cam, newRun, enterRoom, startFloor, die, clearRoom, spawnBoss, keys, pressed, mouse };
+addEventListener('beforeunload', () => { writeSave(); if (run && room && (['play', 'pause', 'log', 'map'].includes(S.screen) || S.screen === 'options' && S.optFrom === 'pause' || (S.screen === 'locker' || S.screen === 'bench') && S.lockFrom === 'pause')) saveRun(); });
+G._dbg = { lookOf, resolveItem, openFiles, useFile, deleteFile, fileInfo, fillSave, collidePlayer, get file() { return file; }, buildMenu, saveRun, resumeRun, peekRun, save, toTerminal, step(dt) { update(dt); }, render() { draw(); }, errs, win,  get run() { return run; }, get room() { return room; }, S, players, enemies, ebul, pbul, cam, newRun, enterRoom, startFloor, die, clearRoom, spawnBoss, keys, pressed, mouse };
 })();

@@ -165,7 +165,7 @@
     if (D.run) { const fk = D.run.loop + ':' + D.run.floor; if (fk !== lastFloorKey) { lastFloorKey = fk; floorT = 0; AP.stats.floors[D.run.floor + 1] = (AP.stats.floors[D.run.floor + 1] || 0) + 1; ev('floor ' + (D.run.floor + 1)); } }
     // controllers: one for solo, two for couch play; only changed in the menus, as a person would
     const want = M.coop ? 2 : 1;
-    if (['title', 'terminal', 'saves'].includes(S.screen)) setPads(want); else if (!AP.pads[0]) setPads(1);
+    if (['title', 'terminal', 'saves', 'bench'].includes(S.screen)) setPads(want); else if (!AP.pads[0]) setPads(1);
     AP.pads.forEach((P) => { clearPad(P); if (P) P.timestamp = now(); });
     if (S.screen === 'play') {
       roomT += dt; floorT += dt;
@@ -187,6 +187,8 @@
       else choose('begin');
     } else if (S.screen === 'dead' || S.screen === 'win') {
       if (S.t > 2) pulse(0, 0);
+    } else if (S.screen === 'bench') {                               // couch play: both step up, now and then change something, then Ready
+      const B = S.bench; if (!busy(0) && !busy(1) && menuCool <= 0 && B) { menuCool = 0.25; for (const k of [0, 1]) if (AP.pads[k]) { const b = B.bays.find((x) => x.dev === AP.pads[k].index); if (!b) pulse(k, 0); else if (!b.ready) pulse(k, b.sel === b.items.length - 1 ? 0 : R() < 0.3 && b.sel < 4 ? 15 : 13); } }
     } else if (S.screen === 'options') choose('optBack');
     else if (S.screen === 'locker') choose('lockBack');
     else if (S.screen === 'map') pulse(0, 1);
