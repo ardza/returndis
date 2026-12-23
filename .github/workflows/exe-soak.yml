@@ -1,0 +1,78 @@
+name: Long test of the Windows exe
+
+# About 40 minutes on GitHub's Windows machine: builds the installer, installs it, and lets a bot play the installed game
+# for a long time (solo and couch play, all floors and bosses), then crashes and kills it on purpose and checks it recovers.
+# See tools/exe-soak.js. It never runs on an ordinary push, and it is a separate workflow, so it can never block or delay
+# the normal exe build and upload. It runs when:
+#   - started by hand: Actions -> Long test of the Windows exe -> Run workflow (you can choose the minutes)
+#   - a pushed commit message contains [soak]
+#   - a push changes the test's own files (their names contain "exe-soak")
+
+on:
+  workflow_dispatch:
+    inputs:
+      solo:
+        description: 'Minutes of solo play'
+        default: '10'
+      coop:
+        description: 'Minutes of couch play'
+        default: '12'
+  push:
+    branches:
+      - 'claude/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exe-soak-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  soak-windows:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(toJSON(github.event.commits), '[soak]') ||
+      contains(toJSON(github.event.commits), 'exe-soak')
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the installer
+        run: npx electron-builder --win nsis --x64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Install it silently
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist -Filter '*-setup.exe' | Select-Object -First 1
+          $dir = Join-Path $env:RUNNER_TEMP 'NutsBoltzInstalled'
+          $p = Start-Process -FilePath $setup.FullName -ArgumentList '/S', "/D=$dir" -Wait -PassThru
+          "installer exit code: $($p.ExitCode)"
+          $exe = Get-ChildItem -Path $dir, "$env:LOCALAPPDATA\Programs" -Filter 'NutsBoltz.exe' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $exe) { throw 'installed NutsBoltz.exe not found' }
+          "installed: $exe"
+          "NB_EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Play for a long time, crash it, kill it
+        run: node tools/exe-soak.js --exe "${{ env.NB_EXE }}" --out soak --solo ${{ github.event.inputs.solo || '10' }} --coop ${{ github.event.inputs.coop || '12' }}
+
+      - name: Upload the report, log and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-long-test
+          path: soak/
+          if-no-files-found: warn
