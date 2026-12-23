@@ -1,0 +1,27 @@
+/* Rajdhani by Indian Type Foundry, SIL Open Font License 1.1 (see OFL.txt).
+   Latin subset, weights 500/600/700, from @fontsource/rajdhani 5.3.1. Bundled so the game works offline.
+   font-display: block, so the title never shows a stand-in font while these local files load. */
+
+@font-face {
+  font-family: 'Rajdhani';
+  font-style: normal;
+  font-display: block;
+  font-weight: 500;
+  src: url(./rajdhani-latin-500-normal.woff2) format('woff2');
+}
+
+@font-face {
+  font-family: 'Rajdhani';
+  font-style: normal;
+  font-display: block;
+  font-weight: 600;
+  src: url(./rajdhani-latin-600-normal.woff2) format('woff2');
+}
+
+@font-face {
+  font-family: 'Rajdhani';
+  font-style: normal;
+  font-display: block;
+  font-weight: 700;
+  src: url(./rajdhani-latin-700-normal.woff2) format('woff2');
+}

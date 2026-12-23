@@ -48,3 +48,34 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*.exe
+
+  # Starts the built game on a real Windows machine: install, intro, main menu, close, start again,
+  # and the portable .exe once. A failure here shows as a red job but never stops the exe upload
+  # above (that job has already finished). Results: the "windows-smoke-test" artifact and the job summary.
+  smoke-test-windows:
+    needs: build-windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the test script
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/workflows
+
+      - name: Download the built exe files
+        uses: actions/download-artifact@v4
+        with:
+          name: NutsBoltz-windows
+          path: exe
+
+      - name: Install and start the game
+        shell: pwsh
+        run: ./.github/workflows/windows-smoke.ps1 -ExeDir exe -OutDir smoke
+
+      - name: Upload screenshots, log and start-up times
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-smoke-test
+          path: smoke/
+          if-no-files-found: warn

@@ -72,6 +72,39 @@ if (!app.requestSingleInstanceLock()) {
     if (win && !win.isDestroyed()) win.setFullScreen(!win.isFullScreen());
   }
 
+  // ---------------------------------------------------------------- start-up times
+  // Logged as "startup <step> <ms> ms", counted from the start of this process.
+  // The Windows smoke test on GitHub reads these lines.
+  const marks = {};
+  function mark(step) {
+    if (marks[step] != null) return;
+    marks[step] = Math.round(performance.now());
+    log.info(`startup ${step} ${marks[step]} ms`);
+  }
+  // Watch the page until the title screen runs: the intro first (if it plays), then the menu.
+  // Reads only; stops by itself after 90 s.
+  let watchId = 0;
+  function watchUntilMenu(menuStep) {
+    const t0 = Date.now();
+    const id = ++watchId; // a newer watch (after a crash reload) replaces this one
+    const tick = () => {
+      if (id !== watchId || !win || win.isDestroyed() || quitting || Date.now() - t0 > 90000) return;
+      win.webContents
+        .executeJavaScript(
+          "(function(){try{return {intro:!!document.querySelector('.ardza-intro'),menu:!!(window.G&&G.S&&G.S.t>0)}}catch(e){return {}}})()",
+          false
+        )
+        .then((r) => {
+          if (id !== watchId) return;
+          if (r && r.intro && menuStep === 'main-menu') mark('intro-playing');
+          if (r && r.menu) mark(menuStep);
+          else setTimeout(tick, 100);
+        })
+        .catch(() => setTimeout(tick, 250));
+    };
+    tick();
+  }
+
   function recent(list, windowMs) {
     const now = Date.now();
     while (list.length && now - list[0] > windowMs) list.shift();
@@ -180,7 +213,7 @@ if (!app.requestSingleInstanceLock()) {
       useContentSize: true,
       backgroundColor: '#000000',
       autoHideMenuBar: true,
-      show: false,
+      show: false, // shown right below, after the aspect ratio is set
       icon: ICON,
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),
@@ -199,9 +232,14 @@ if (!app.requestSingleInstanceLock()) {
     // Keep the title fixed even if index.html sets <title> to something else.
     win.on('page-title-updated', (e) => e.preventDefault());
 
+    mark('window-created');
+    // Show the (black) window at once, so starting the game gives feedback straight away
+    // instead of after the game's scripts have run (about a second on a normal PC).
+    win.show();
+    mark('window-shown');
     win.once('ready-to-show', () => {
-      win.show();
-      win.focus();
+      mark('first-frame'); // Chromium has painted the page once
+      if (!win.isFocused()) win.focus();
     });
 
     const wc = win.webContents;
@@ -256,6 +294,8 @@ if (!app.requestSingleInstanceLock()) {
       if (recent(rendererCrashes, 60000) <= 3) {
         log.info(`reloading game page (crash ${rendererCrashes.length} in the last minute)`);
         win.loadFile(INDEX, { query: { nointro: '1' } });
+        delete marks['menu-after-reload'];
+        watchUntilMenu('menu-after-reload');
       } else {
         showCrashDialog();
       }
@@ -278,11 +318,15 @@ if (!app.requestSingleInstanceLock()) {
     });
 
     win.loadFile(INDEX);
+    watchUntilMenu('main-menu');
   }
 
   Menu.setApplicationMenu(null);
 
-  app.whenReady().then(createWindow).catch((e) => log.error('startup failed', e));
+  app.whenReady().then(() => {
+    mark('electron-ready');
+    createWindow();
+  }).catch((e) => log.error('startup failed', e));
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
