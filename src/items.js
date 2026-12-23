@@ -373,9 +373,9 @@
 
   // --- newer glitched mods ---
   GR.berserk_kernel = {
-    name: 'Berserk Kernel', role: 'attack', up: '+45% damage while below 60% HP.', down: 'Max HP -20%.',
-    apply(s) { s.maxHp *= 0.8; },
-    on: { fire(p, b) { if (p.hp < p.maxHp * 0.6) b.dmg *= 1.45; } },
+    name: 'Berserk Kernel', role: 'attack', up: '+45% damage while below 70% HP.', down: 'Max HP -15%.',
+    apply(s) { s.maxHp *= 0.85; },
+    on: { fire(p, b) { if (p.hp < p.maxHp * 0.7) b.dmg *= 1.45; } },
   };
   GR.blink_drive = {
     name: 'Blink Drive', role: 'move', up: 'Each dash makes you untouchable for 1s.', down: 'Dash cooldown +40%.',
@@ -390,12 +390,12 @@
     },
   };
   GR.rogue_daemon = {
-    name: 'Rogue Daemon', role: 'attack', up: 'Alt-fire cooldown -45%.', down: 'Each alt-fire costs 3 HP.',
-    apply(s) { s.altCd *= 0.55; },
+    name: 'Rogue Daemon', role: 'attack', up: 'Alt-fire cooldown -50%.', down: 'Each alt-fire costs 1 HP.',
+    apply(s) { s.altCd *= 0.5; },
     on: {
       tick(p) {
         const s = st(p), cd = p.altCd || 0;
-        if (cd > (s.aPrev || 0) + 1 && p.hp > 1) { p.hp = Math.max(1, p.hp - 3); G.text(p.x, p.y - 24, '-3', '#ff6a8a'); }
+        if (cd > (s.aPrev || 0) + 1 && p.hp > 1) { p.hp = Math.max(1, p.hp - 1); G.text(p.x, p.y - 24, '-1', '#ff6a8a'); }
         s.aPrev = cd;
       },
     },
@@ -539,9 +539,10 @@
         for (let i = 0; i <= 28; i++) { const a = i / 28 * TAU, q = r * (0.93 + 0.07 * Math.sin(a * 3 + seed) + 0.05 * Math.sin(a * 5 + seed * 2)); ctx.lineTo(S.x + Math.cos(a) * q, S.y + Math.sin(a) * q * 0.72); }
         ctx.closePath();
       };
-      G.fx.push({ t: 0, dur: DUR, draw(ctx, k) {
+      G.fx.push({ t: 0, dur: DUR, floor: true, draw(ctx, k) {                // floor: lies under blocks, robots and monsters
         const T = k * DUR, grow = Math.min(1, T / 0.3), a = k > 0.88 ? (1 - k) / 0.12 : 1, r = R * (0.3 + 0.7 * grow);
-        ctx.globalAlpha = 0.62 * a; ctx.globalCompositeOperation = 'multiply'; blob(ctx, k, r); ctx.fillStyle = '#2a1a12'; ctx.fill();      // darkens the floor, so whoever stands in it stays visible
+        ctx.globalAlpha = 0.75 * a; ctx.globalCompositeOperation = 'multiply'; blob(ctx, k, r); ctx.fillStyle = '#2a1a12'; ctx.fill();      // darkens the floor, so whoever stands in it stays visible
+        ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = (0.34 + 0.05 * Math.sin(T * 7)) * a; const g = ctx.createRadialGradient(S.x, S.y, r * 0.1, S.x, S.y, r); g.addColorStop(0, '#7a3a10'); g.addColorStop(0.75, '#4a220a'); g.addColorStop(1, '#1c0d05'); ctx.fillStyle = g; ctx.fill();     // the fire shines on it
         ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.5 * a;
         ctx.lineWidth = 2.5; ctx.strokeStyle = '#a8691f'; blob(ctx, k, r); ctx.stroke();
         ctx.lineWidth = 2; ctx.globalAlpha = 0.22 * a;

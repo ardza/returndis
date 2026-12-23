@@ -41,8 +41,8 @@
     { id: 'self_test', cat: 'combat', icon: 'bot', name: 'Power-On Self Test', desc: 'Defeat 10 enemies.', stat: 'kills', goal: 10, give: ['consumable:swarm_jar'] },
     { id: 'scrap_value', cat: 'combat', icon: 'gear', name: 'Scrap Value', desc: 'Defeat 300 enemies.', stat: 'kills', goal: 300, give: ['relic:orbit_drone'] },
     { id: 'walking_disaster', cat: 'combat', icon: 'burst', name: 'Walking Disaster', desc: 'Defeat 1,000 enemies.', stat: 'kills', goal: 1000, give: ['relic:ember_wake'] },
-    { id: 'cutting_edge', cat: 'combat', icon: 'blade', name: 'Cutting Edge', desc: 'Defeat 20 enemies with your blade.', stat: 'melee', goal: 20, give: ['relic:kinetic_edge'] },
-    { id: 'bullet_barber', cat: 'combat', icon: 'slice', name: 'Bullet Barber', desc: 'Cut down 250 bullets with your blade.', stat: 'cut', goal: 250, give: ['alt:bulwark'] },
+    { id: 'cutting_edge', cat: 'combat', icon: 'blade', name: 'Cutting Edge', desc: 'Defeat 15 enemies with your blade.', stat: 'melee', goal: 15, give: ['relic:kinetic_edge'] },
+    { id: 'bullet_barber', cat: 'combat', icon: 'slice', name: 'Bullet Barber', desc: 'Cut down 150 bullets with your blade.', stat: 'cut', goal: 150, give: ['alt:bulwark'] },
     { id: 'big_game', cat: 'combat', icon: 'crosshair', name: 'Big Game', desc: 'Defeat 40 elite enemies.', stat: 'elites', goal: 40, give: ['graft:berserk_kernel'] },
     { id: 'not_a_scratch', cat: 'combat', icon: 'shield', name: 'Not a Scratch', desc: 'Clear 15 combat rooms without being hit.', stat: 'clean', goal: 15, give: ['alt:fold_step'] },
     { id: 'hard_to_hit', cat: 'combat', icon: 'shields', name: 'Hard to Hit', desc: 'Clear 8 combat rooms in a row without being hit.', stat: 'cleanRow', goal: 8, give: ['graft:ghost_frame'] },
@@ -65,9 +65,9 @@
     { id: 'old_faithful', cat: 'weapons', icon: 'gun', name: 'Old Faithful', desc: () => `Defeat 600 enemies with the ${nameIn('WEAPONS', STARTER, 'starter gun')}.`, stat: 'gunStart', goal: 600, give: [] },
     // ---- exploration
     { id: 'here_we_go_again', cat: 'explore', icon: 'loop', name: 'Here We Go Again', desc: 'Start your second loop.', stat: 'loops', goal: 2, give: ['relic:panic_bloom'] },
-    { id: 'regular_customer', cat: 'explore', icon: 'loop', name: 'Regular Customer', desc: 'Start your fourth loop.', stat: 'loops', goal: 4, give: ['consumable:oil_can'] },
-    { id: 'part_of_the_furniture', cat: 'explore', icon: 'gear', name: 'Part of the Furniture', desc: 'Start your seventh loop.', stat: 'loops', goal: 7, give: ['graft:leechroot'] },
-    { id: 'old_hand', cat: 'explore', icon: 'wrench', name: 'Old Hand', desc: 'Start your tenth loop.', stat: 'loops', goal: 10, give: ['graft:thornskin'] },
+    { id: 'regular_customer', cat: 'explore', icon: 'loop', name: 'Regular Customer', desc: 'Start your third loop.', stat: 'loops', goal: 3, give: ['consumable:oil_can'] },
+    { id: 'part_of_the_furniture', cat: 'explore', icon: 'gear', name: 'Part of the Furniture', desc: 'Start your fifth loop.', stat: 'loops', goal: 5, give: ['character:13'] },
+    { id: 'old_hand', cat: 'explore', icon: 'wrench', name: 'Old Hand', desc: 'Start your eighth loop.', stat: 'loops', goal: 8, give: ['graft:thornskin'] },
     { id: 'going_down', cat: 'explore', icon: 'depth', name: 'Going Down', desc: 'Reach floor 2.', stat: 'floorTop', goal: 2, once: true, give: ['character:6'] },
     { id: 'the_deep_end', cat: 'explore', icon: 'wave', name: 'The Deep End', desc: 'Reach the drowned halls of floor 3.', stat: 'floorTop', goal: 3, once: true, give: ['character:16'] },
     { id: 'cartographer', cat: 'explore', icon: 'map', name: 'Cartographer', desc: 'Clear 60 combat rooms.', stat: 'rooms', goal: 60, give: ['alt:tesla_snare'] },
@@ -83,13 +83,13 @@
     // ---- money
     { id: 'first_purchase', cat: 'money', icon: 'cart', name: 'Valued Customer', desc: 'Buy something from a shop.', stat: 'buys', goal: 1, give: ['relic:echo_lure'] },
     { id: 'nest_egg', cat: 'money', icon: 'coins', name: 'Nest Egg', desc: 'Hold 1,000 echoes at once.', stat: 'hold', goal: 1000, give: ['graft:echo_furnace'] },
-    { id: 'big_spender', cat: 'money', icon: 'coin', name: 'Big Spender', desc: 'Spend 4,000 echoes in total.', stat: 'spent', goal: 4000, give: ['character:14'] },
+    { id: 'big_spender', cat: 'money', icon: 'coin', name: 'Big Spender', desc: 'Spend 6,000 echoes in total.', stat: 'spent', goal: 6000, give: ['character:14'] },
     // ---- mastery
-    { id: 'fully_loaded', cat: 'mastery', icon: 'stack', name: 'Fully Loaded', desc: 'Carry 10 mods at once.', stat: 'mods', goal: 10, give: ['character:13'] },
+    { id: 'fully_loaded', cat: 'mastery', icon: 'stack', name: 'Fully Loaded', desc: 'Carry 12 mods at once.', stat: 'mods', goal: 12, give: ['graft:leechroot'] },
     { id: 'loopbreaker', cat: 'mastery', icon: 'loopbreak', name: 'Loopbreaker', desc: 'Escape: beat all three floors in one loop.', stat: 'depth', goal: 1, give: ['character:12'] },
     { id: 'deeper_still', cat: 'mastery', icon: 'depth', name: 'Deeper Still', desc: 'Escape again at depth 2.', stat: 'depth', goal: 2, once: true, give: ['character:11'] },
     { id: 'time_trial', cat: 'mastery', icon: 'timer', name: 'Time Trial', desc: `Escape in under ${FAST_WIN} minutes.`, stat: 'winFast', goal: 1, give: ['character:10'] },
-    { id: 'held_together', cat: 'mastery', icon: 'glitch', name: 'Held Together by Bugs', desc: 'Escape while carrying 5 or more glitched mods.', stat: 'winGlitched', goal: 1, give: ['character:8'] },
+    { id: 'held_together', cat: 'mastery', icon: 'glitch', name: 'Held Together by Bugs', desc: 'Escape while carrying 6 or more glitched mods.', stat: 'winGlitched', goal: 1, give: ['character:8'] },
     { id: 'loopborn', cat: 'mastery', icon: 'star', name: 'Nuts & Boltz', desc: 'Earn 40 other achievements.', stat: 'earned', goal: 40, give: ['character:17'] },
     // ---- co-op (trophies)
     { id: 'better_together', cat: 'coop', icon: 'duo', name: 'Better Together', desc: 'Clear 5 combat rooms with a partner.', stat: 'coopRooms', goal: 5, give: [] },
@@ -254,7 +254,7 @@
     win(s, i) {
       raise(s, 'depth', Math.max(1, num(i.depth, 1)));
       if (num(i.time, 1e9) < FAST_WIN * 60) add(s, 'winFast');
-      if ((G.players || []).some((p) => (p.grafts || []).length >= 5)) add(s, 'winGlitched');
+      if ((G.players || []).some((p) => (p.grafts || []).length >= 6)) add(s, 'winGlitched');
     },
     overclock(s) { moves().overclock = true; add(s, 'overclock'); },
     vault(s, i) { moves().vault = true; add(s, 'vaults'); collect(s, 'styles', i.style); },

@@ -9,6 +9,7 @@
 //
 // patch=file.json tries out changes to other files without touching them: [["src/core.js", "old text", "new text"], ...]
 //
+// They read the shapes bosses paint on the floor (arcs, lines, landing spots, rings) with the same delay, and miss some.
 // The bots notice a bullet only some time after it was fired, overlook some altogether, misjudge curving ones, and don't shoot all the time:
 //   weak = a new player: 0.35 s late, overlooks a third, fires 70% of the time, never dashes, hardly uses alt-fire, blade and gadgets
 //   ok   = 0.24 s, overlooks 15%, fires 85%, dashes, uses gadgets when hurt, sometimes overclocks
@@ -54,6 +55,17 @@ function install() {
     const want = { mending_vial: hp < 0.55, phase_shard: hp < 0.5 && near > 4, hush_charge: near > (hp < 0.5 ? 6 : 14), fury_draught: boss || foes.length > 3, swarm_jar: boss || foes.length > 3, lodestone: d.room.pickups.filter(k => k.k === 'echo').length > 8 || boss, jumper_cables: pal && pal.downed || hp < 0.6 || boss && !pal, oil_can: foes.length > 3 || boss };
     for (let s = 0; s < 4; s++) if (q.gadgets[s] && want[q.gadgets[s]]) { d.pressed['Digit' + (i ? [7, 8, 9, 0][s] : s + 1)] = true; F().used++; return; }
   }
+  // Shapes a boss paints on the floor before it strikes (arc, lines, landing spots, a closing ring with one gap): how deep is this point inside them?
+  function marked(x, y, marks) {
+    let c = 0; const ang = (a, b) => Math.abs(((a - b) % TAU + TAU * 1.5) % TAU - Math.PI);
+    for (const m of marks) {
+      if (m.k === 'wedge') { const L = Math.hypot(x - m.x, y - m.y), off = ang(Math.atan2(y - m.y, x - m.x), m.a0 + m.span / 2), half = Math.min(Math.PI, Math.abs(m.span) / 2), deep = Math.min(m.r1 + 16 - L, (half - off) * L + 16); if (off < half + 0.15 && deep > 0) c += 1 + deep / 70; }
+      else if (m.k === 'circ') { const h = m.R + 14 - Math.hypot(x - m.x, y - m.y); if (h > 0) c += 1 + h / 40; }
+      else if (m.k === 'ring' && m.gw) { const L = Math.hypot(x - m.x, y - m.y), off = ang(Math.atan2(y - m.y, x - m.x), m.ga); if (L < m.R + 20) c += Math.max(0, off - m.gw / 2) * 1.5; }
+      else if (m.k === 'lines') for (let j = 1; j < m.pts.length; j++) { const [ax, ay] = m.pts[j - 1], bx = m.pts[j][0] - ax, by = m.pts[j][1] - ay, u = Math.max(0, Math.min(1, ((x - ax) * bx + (y - ay) * by) / (bx * bx + by * by || 1))), h = m.w / 2 + 16 - Math.hypot(ax + bx * u - x, ay + by * u - y); if (h > 0) c += 1 + h / 14; }
+    }
+    return c;
+  }
   function drive(q, i, t) {
     const K = KP[i], m = mind[i]; if (q.downed) { K.slice(0, 4).forEach(k => { d.keys[k] = false; }); if (i) d.keys.Slash = false; else d.mouse.down = false; return; }
     const e = G.nearestEnemy(q.x, q.y), pal = d.players.find(o => o !== q && o.downed);
@@ -71,6 +83,8 @@ function install() {
     let go = [0, 0], best = 1e9, to = null;
     if (e && !pal) { if (!clear(q.x, q.y, e.x, e.y) || Math.hypot(e.x - q.x, e.y - q.y) > 560) to = route(q, e); } else if (pal && !hold) to = route(q, pal);
     const tl = to && Math.hypot(...to) || 1, bul = G.ebul.filter(u => u.lot > sk.blind && u.t + (u.delay > 0 ? 9 : 0) >= sk.lag && Math.hypot(u.x - q.x, u.y - q.y) < 420), foes = G.enemies.filter(o => !o.dead && Math.hypot(o.x - q.x, o.y - q.y) < 420), sp = 270 * q.stats.speed;
+    const bs = d.run.boss, sg = bs && !bs.dead && bs.sig && bs.sig.filter(z => z.k === 'wedge' || z.k === 'circ' || z.k === 'lines' || z.k === 'ring') || [];      // floor signs: seen after the same delay as bullets, sometimes missed
+    if (!sg.length) m.sg = 0; else if (!m.sg) { m.sg = d.run.time; m.miss = Math.random() < sk.blind; } const marks = m.sg && !m.miss && d.run.time - m.sg >= sk.lag ? sg : [];
     for (let k = 0; k < 9; k++) {
       const a = k / 8 * TAU, mx = k === 8 ? 0 : Math.round(Math.cos(a)), my = k === 8 ? 0 : Math.round(Math.sin(a)), ml = Math.hypot(mx, my) || 1; let c = 0;
       for (let s = 0.08; s < sk.see; s += 0.08) {
@@ -79,6 +93,7 @@ function install() {
         for (const u of bul) { const mv = u.delay > 0 ? Math.max(0, s - u.delay) : s, a0 = u.a - (u.av || 0) * sk.lag * 2, H = Math.hypot(u.x + Math.cos(a0) * u.s * mv - x, u.y + Math.sin(a0) * u.s * mv - y); if (H < 34) c += (34 - H) / (6 + s * 12); }
         for (const o of foes) { const H = Math.hypot(o.x + o.vx * (s - sk.lag) - x, o.y + o.vy * (s - sk.lag) - y), R = 100 + o.r * 1.6; if (H < R) c += (R - H) / 50; }
       }
+      if (marks.length) c += 2.5 * marked(q.x + mx / ml * sp * 0.3, q.y + my / ml * sp * 0.3, marks);
       if (sk.line) for (const o of foes) if (o.state === 'wind' || o.state === 'dash') { const L = Math.hypot(q.x - o.x, q.y - o.y) || 1, off = Math.abs((mx / ml * 90) * (q.y - o.y) / L - (my / ml * 90) * (q.x - o.x) / L); c += sk.line * (1 - Math.min(1, off / 60)); }     // step off the line of a charge
       if (e && !pal) c += Math.abs(Math.hypot(e.x - q.x - mx * 80, e.y - q.y - my * 80) - 260 - e.r) / 260;
       if (to) c -= (mx / ml * to[0] + my / ml * to[1]) / tl * (pal ? 3 : 1.6) * (k === 8 ? 0 : 1); if (hold && k !== 8) c += 4;
@@ -96,7 +111,7 @@ function install() {
       const L = pre[i][0] - q.hp, fell = q.downed && !pre[i][1] || q.recon < pre[i][3];
       if (q.echoes > pre[i][2]) fl.earned[i] += q.echoes - pre[i][2];
       if (L > 0.5 && L < 500 || fell) {
-        let who = direct[i]; if (!who) { const c = G.enemies.find(e => Math.hypot(e.x - q.x, e.y - q.y) < e.r + 14); let bb = null, bd = 60; for (const b of bul) { const h = Math.hypot(b[0] - q.x, b[1] - q.y); if (h < bd) { bd = h; bb = b; } } who = c && !(bb && bd < 14) ? 'touched ' + (c.def.name || c.type) : bb ? bb[2] : 'own Mod'; }
+        let who = direct[i]; if (!who) { const c = G.enemies.find(e => Math.hypot(e.x - q.x, e.y - q.y) < e.r + 14); let bb = null, bd = 60; for (const b of bul) { const h = Math.hypot(b[0] - q.x, b[1] - q.y); if (h < bd) { bd = h; bb = b; } } who = c && !(bb && bd < 14) ? 'touched ' + (c.def.name || c.type) : bb ? bb[2] : q.grafts.includes('rogue_daemon') && Math.abs(L - 1) < 0.3 ? 'own Mod' : 'a shockwave or the like'; }
         const n = Math.max(0, fell && L < 0 ? pre[i][0] : L); fl.lost[i] += n; fl.hits++; fl.by[who] = (fl.by[who] || 0) + n; mind.rl = (mind.rl || 0) + n; B.killer = who; if (fell) fl.down++; if (q.recon < pre[i][3]) fl.rebuilt++;
       }
     });
@@ -243,6 +258,7 @@ function column(R) {
   const kl = {}; R.filter(r => r.killer).forEach(r => { kl[r.killer] = (kl[r.killer] || 0) + 1; }); o['ended by'] = Object.entries(kl).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([w, n]) => w + ' ' + n).join(', ');
   const L = [...new Set(R.map(r => r.loop))].sort((a, b) => a - b), per = g => L.map(l => { const x = R.filter(r => r.loop === l); return g(x); }).join(' ');
   o['per loop: floors beaten'] = per(x => r1(avg(x.map(r => r.end === 'win' ? 3 : r.floor)))); o['per loop: unlocks'] = per(x => r1(avg(x.map(r => r.unlocks.length)))); o['loops with nothing new'] = pc(R.filter(r => r.loop <= 10 && !r.unlocks.length).length, R.filter(r => r.loop <= 10).length); o['per loop: vestige'] = per(x => r0(avg(x.map(r => r.vestige)))); o['per loop: starting health'] = per(x => r0(avg(x.map(r => r.hp0))));
+  o['per loop: new characters'] = per(x => r1(avg(x.map(r => r.unlocks.filter(u => u.startsWith('character:')).length)))); o['per career: achievements / characters / longest dry spell'] = ids.map(i => { const x = R.filter(r => r.id === i).sort((a, b) => a.loop - b.loop); let dry = 0, d = 0; for (const r of x) { d = r.unlocks.length ? 0 : d + 1; dry = Math.max(dry, d); } return x.reduce((s, r) => s + r.feats.length, 0) + ' / ' + x.reduce((s, r) => s + r.unlocks.filter(u => u.startsWith('character:')).length, 0) + ' / ' + dry; }).join(', ');
   const gs = {}; for (const r of R) for (const k in r.g || {}) { const g = gs[k] = gs[k] || [0, 0]; g[0] += r.g[k][0]; g[1] += r.g[k][1]; } o['damage per second with'] = Object.entries(gs).filter(x => x[1][1] > 60).map(([k, g]) => [k, g[0] / g[1]]).sort((a, b) => b[1] - a[1]).map(([k, n]) => k + ' ' + r0(n)).join(', ');
   o['stuck fights / errors'] = R.reduce((s, r) => s + r.stuck, 0) + ' / ' + Math.max(...R.map(r => r.errs)); return o;
 }

@@ -165,7 +165,9 @@ let wheel = 0; cv.addEventListener('wheel', e => { wheel += Math.sign(e.deltaY);
 
 let pads = [];
 const padPrev = {};
+let padWas = {};
 function readPads() {
+  padWas = Object.assign({}, padPrev);
   const list = navigator.getGamepads ? [...navigator.getGamepads()].filter(p => p && p.connected) : [];
   pads = list.map(gp => {
     const cur = gp.buttons.map(b => !!(b && (b.pressed || b.value > 0.45)));
@@ -292,7 +294,8 @@ function readPlayerInput(p) {
   }
   return inp;
 }
-function endFrameInput() { for (const k in pressed) delete pressed[k]; mouse.clicked = mouse.rclicked = mouse.mclicked = false; mouse.moved = false; mouse.mv = (mouse.mv || 0) * 0.6; }
+let held = false;                                  // a hit-stop frame reads no input: whatever was pressed in it waits for the next one
+function endFrameInput() { if (held) { held = false; return; } for (const k in pressed) delete pressed[k]; mouse.clicked = mouse.rclicked = mouse.mclicked = false; mouse.moved = false; mouse.mv = (mouse.mv || 0) * 0.6; }
 
 // ---------------------------------------------------------------- geometry
 function circRect(c, r) {
@@ -1129,7 +1132,7 @@ function updatePlay(dt) {
   if (room.items.some(it => it.gone)) room.items = room.items.filter(it => !it.gone);
   run.time += dt;
   updFade(dt); if (fadeDir === 1) return;
-  if (hitstop > 0) { hitstop -= dt; return; }
+  if (hitstop > 0) { hitstop -= dt; held = true; Object.assign(padPrev, padWas); return; }
   for (const p of players) updPlayer(p, dt);
   for (const p of players) { if (!p.downed) recalcLight(p); }
   // keep co-op partners on one screen
@@ -1563,6 +1566,7 @@ function drawWorld() {
     if (it.by && it.by.length) { const q = players.find(q => !claimed(it, q)); if (q) { ctx.font = '700 12px Rajdhani, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = q.color; ctx.fillText('FOR P' + (q.id + 1), it.x, it.y + (it.price ? 55 : 40)); } }
   }
   for (const k of room.pickups) drawPick(k);
+  for (const f of fx) if (f.floor) { ctx.save(); safe(() => f.draw(ctx, clamp(f.t / f.dur, 0, 1))); ctx.restore(); }        // puddles lie under everything
   // blocks, enemies and players, sorted by depth so characters pass behind tall blocks
   const L = [];
   for (const o of room.obstacles) L.push([o.y + o.h, drawBlock, o]);
@@ -1591,7 +1595,7 @@ function drawWorld() {
   }
   ctx.globalCompositeOperation = 'source-over';
   for (const p of players) { const d = WEAPONS[p.weapon.id]; if (d.drawHeld && !p.downed) { ctx.save(); safe(() => d.drawHeld(ctx, p, S.t)); ctx.restore(); } }
-  for (const f of fx) { ctx.save(); safe(() => f.draw(ctx, clamp(f.t / f.dur, 0, 1))); ctx.restore(); }
+  for (const f of fx) if (!f.floor) { ctx.save(); safe(() => f.draw(ctx, clamp(f.t / f.dur, 0, 1))); ctx.restore(); }
   // slashes
   if (!(G.art && G.art.LOOKS)) for (const s of slashes) {                   // hero.js draws its own blade sweep
     const k = s.t / 0.18; ctx.save(); ctx.globalAlpha = 1 - k; ctx.strokeStyle = s.c; ctx.lineWidth = 10 * (1 - k) + 2; ctx.shadowColor = s.c; ctx.shadowBlur = 16;

@@ -15,7 +15,7 @@ const { chromium } = require('playwright');
         p.weapon = { id: gun, grade: 2, alt: Object.keys(G.ALTS)[Math.floor(Math.random() * 9)], traits: Object.keys(G.TRAITS).filter(t => !G.TRAITS[t].weapons || G.TRAITS[t].weapons.includes(gun)).slice(0, 4) };
         p.relics = Object.keys(G.RELICS); p.grafts = Object.keys(G.GRAFTS); p.faults = Object.keys(G.FAULTS).map(id => ({ id, prog: 0 }));
         p.wst = {}; G.recalc(p); for (const id of p.relics) G.RELICS[id].gain && G.RELICS[id].gain(p);
-        p.gadgets = [0, 1, 2, 3].map(() => Object.keys(G.CONSUMABLES)[Math.floor(Math.random() * 6)]);
+        p.gadgets = [0, 1, 2, 3].map(() => Object.keys(G.CONSUMABLES)[Math.floor(Math.random() * 8)]);
       }
       let t = 0;
       while (t < 6) {

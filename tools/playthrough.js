@@ -24,7 +24,7 @@ const coop = process.argv[2] === '1', runs = +(process.argv[3] || 2), limit = +(
             const a = B.t / 40; d.keys[Math.cos(a) > 0 ? 'KeyD' : 'KeyA'] = true; d.keys[Math.sin(a) > 0 ? 'KeyS' : 'KeyW'] = true;
             if (B.t % 10 === 0) G.damageEnemy(e, 25 * run.diff.hp, d.players[B.t % d.players.length]);
           } else if (rm.cleared) {
-            const it = rm.items.find(x => !x.gone && !(x.botted > 2));
+            const it = (rm.tries = (rm.tries || 0) + 1) < 60 && rm.items.find(x => !x.gone && !(x.botted > 2));
             if (it && rm.w) { it.botted = (it.botted || 0) + 1; const q = d.players[Math.random() * d.players.length | 0]; if (!q.downed) { q.x = it.x; q.y = it.y; q.echoes += 60; d.pressed.KeyF = true; if (q.id === 1) d.pressed.Enter = true; } }
             else if (rm.portal) { if (rm.portal.t > 1.1) { d.players[0].x = rm.portal.x; d.players[0].y = rm.portal.y; } }
             else if (B.t % 30 === 0) { // BFS to nearest unvisited, boss last

@@ -61,9 +61,9 @@ const { chromium } = require('playwright');
     if (done('here_we_go_again')) out.push('EARLY loop'); step('suit_up', () => { E('vault', { style: 'roll' }); E('overclock', { player: 0 }); room({ noHit: true }); }, () => {
       const p = d.players[0], go = (fl, v, o, nh) => { d.enterRoom([...d.run.map.rooms.values()].find(r => r !== d.room), 's'); p.flow = fl; if (v) E('vault', { style: 'roll' }); if (o) E('overclock', { player: 0 }); room({ noHit: nh }); };
       go(5, 1, 0, true); go(5, 0, 1, true); go(4, 1, 1, true); go(5, 1, 1, false); go(5, 0, 0, true); d.enterRoom([...d.run.map.rooms.values()].find(r => r !== d.room), 's'); }); d.players[0].flow = 0;
-    step('here_we_go_again', () => start()); step('regular_customer', () => start(), () => start()); step('part_of_the_furniture', () => start(), () => { start(); start(); }); step('old_hand', () => start(), () => { start(); start(); });
+    step('here_we_go_again', () => start()); for (const id of ['regular_customer', 'part_of_the_furniture', 'old_hand']) step(id, start, () => N(g(id) - 1 - G.save.feats.n.loops, start));
     step('loopbreaker', () => E('win', { depth: 1, coop: false, time: L.win * 60 + 9 })); step('time_trial', () => E('win', { depth: 1, coop: false, time: L.win * 60 - 9 }));
-    step('held_together', () => { d.players[0].grafts = Object.keys(G.GRAFTS).slice(0, 5); E('win', { depth: 1, coop: false, time: 9999 }); }); step('deeper_still', () => E('win', { depth: 2, coop: false, time: 9999 }));
+    step('held_together', () => { d.players[0].grafts = Object.keys(G.GRAFTS).slice(0, 6); E('win', { depth: 1, coop: false, time: 9999 }); }); step('deeper_still', () => E('win', { depth: 2, coop: false, time: 9999 }));
     if (!done('loopborn')) out.push('NOT SOLO loopborn');
     start(true);
     step('better_together', () => { for (let i = 0; i < 5; i++) room(); }); step('jump_start', () => E('revive'));
