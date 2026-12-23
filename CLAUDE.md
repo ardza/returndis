@@ -18,6 +18,7 @@ These are settled. Don't reopen them; build on them.
 - **Aiming:** automatic, with manual override while the right stick is held or the mouse moves.
 - **Guns:** start with one, find the others. Each found gun rolls its own alt-fire. The guns are deliberately different from Returnal's.
 - **Melee:** yes. It also cuts bullets.
+- **Monsters:** attack wind-ups must be easy to notice at real game size, from any angle (the owner found the first Lunger and Thornspire too subtle).
 - **Boxes:** one-high boxes are vaulted with a random animation (roll, hurdle or slide). Two-high and taller are solid cover. No bullet heights.
 - **Heroes:** sleek, human-sized **robots**, *not mechs*. Real animated characters with very smooth animation, never dots or blobs.
   The owner approved the style of the first six (Courier, Drifter, Seer, Duelist, Tinker, Sprinter) and wants more like them.
