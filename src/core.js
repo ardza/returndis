@@ -5,7 +5,6 @@
 const G = window.G = window.G || {};
 // The view is 640 high and as wide as the screen: 960 (3:2) up to 1138 (16:9). Menus keep their 960 layout in the middle and G.VX is the strip on each side of it.
 const MW = 960, VWMAX = 1138, VH = 640; let VW = MW;
-const WIDE = /[?&]wide\b/.test(location.search);
 const T = 40, DOOR = 112, TAU = Math.PI * 2;
 const BH = 22;                              // drawn height of one block level
 const VAULTS = ['roll', 'hurdle', 'slide'];   // picked at random each time
@@ -144,7 +143,7 @@ const ctx = cv.getContext('2d');
 let K = 1, softWas;
 function resize() {
   softWas = !!(G.light && G.light.software);
-  VW = WIDE ? clamp(Math.floor(innerWidth / Math.max(1, innerHeight) * VH / 2) * 2, MW, VWMAX) : MW; G.VW = VW; G.VX = (VW - MW) / 2;
+  VW = clamp(Math.round(innerWidth / Math.max(1, innerHeight) * VH / 2) * 2, MW, VWMAX); G.VW = VW; G.VX = (VW - MW) / 2;
   const s = Math.min(innerWidth / VW, innerHeight / VH);
   const dpr = Math.min(window.devicePixelRatio || 1, softWas ? 1 : 2);            // no graphics card: draw fewer pixels
   cv.style.width = Math.floor(VW * s) + 'px'; cv.style.height = Math.floor(VH * s) + 'px';

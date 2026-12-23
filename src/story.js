@@ -29,6 +29,9 @@
   'use strict';
   const G = window.G;
   const VW = 960, VH = 640, TAU = Math.PI * 2;
+  // Wide screens: scenes and lists keep this 960 layout (core shifts them by G.VX); full-screen fills reach EX() further on each side.
+  // In play the screen is G.VW wide.
+  const EX = () => Math.max(0, +G.VX || 0), PW = () => +G.VW || VW;
 
   // ---------------------------------------------------------------- guards / save
   const warned = new Set();
@@ -991,7 +994,7 @@
         const c = P[p.id ? 1 : 0].cur;
         if (!c) continue;
         const hb = G.ui && G.ui.hudBottom ? Number(G.ui.hudBottom[p.id ? 1 : 0]) || 0 : 0;      // below the HUD corner (and its fault list)
-        const W0 = 232, X = p.id ? VW - 12 - W0 : 12, Y = Math.max(list.length > 1 ? 236 : 214, hb + 12), who = cast(c.who), acc = c.bad ? '#ff7a6b' : heroCol(p.id ? 1 : 0);
+        const W0 = 232, X = p.id ? PW() - 12 - W0 : 12, Y = Math.max(list.length > 1 ? 236 : 214, hb + 12), who = cast(c.who), acc = c.bad ? '#ff7a6b' : heroCol(p.id ? 1 : 0);
         const lines = wrap(ctx, c.text, W0 - 24, 14.5, 600), kw = c.key ? tw(ctx, c.key, 13, 700, 0.3) + 14 : 0;
         const acts = wrap(ctx, (c.bad ? 'Catch: ' : '') + c.act, c.key && kw < 112 ? W0 - 24 - kw - 8 : W0 - 24, 13.5, 700), below = kw >= 112;
         const H = 30 + lines.length * 17 + 8 + (below ? 24 : 0) + Math.max(c.key && !below ? 22 : 0, acts.length * 16 + 4) + 6;
@@ -1049,7 +1052,7 @@
   function box(ctx, x, y, w, h, r) { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h); }
   function wall(ctx, t, o) {
     if (shop('backdrop', ctx, t, o)) return;
-    ctx.fillStyle = vgrad(ctx, [[0, '#4a4039'], [0.35, '#3a322c'], [0.36, '#9a673a'], [0.85, '#7a4e2a'], [0.86, '#2e2722'], [1, '#231d19']]); ctx.fillRect(0, 0, VW, VH);
+    ctx.fillStyle = vgrad(ctx, [[0, '#4a4039'], [0.35, '#3a322c'], [0.36, '#9a673a'], [0.85, '#7a4e2a'], [0.86, '#2e2722'], [1, '#231d19']]); ctx.fillRect(-EX(), 0, VW + 2 * EX(), VH);
   }
   function plate(ctx, x, y, w, h, acc, o) {
     if (shop('plate', ctx, x, y, w, h, acc, o)) return;
@@ -1095,7 +1098,7 @@
     const h = 108 + bodyH + 50, y = Math.round((VH - h) / 2) + (1 - ease(a)) * 14 + 6;
     ctx.save();
     ctx.globalAlpha = a;
-    if (!shop('overlay', ctx, 0.7)) { ctx.fillStyle = 'rgba(30,23,17,0.7)'; ctx.fillRect(0, 0, VW, VH); }
+    if (!shop('overlay', ctx, 0.7)) { ctx.fillStyle = 'rgba(30,23,17,0.7)'; ctx.fillRect(-EX(), 0, VW + 2 * EX(), VH); }
     ctx.globalAlpha = a;
     const ink = INK_ACC[full.f || 0];
     plate(ctx, x - 16, y - 16, w + 32, h + 32, null, { stripe: false });
@@ -1991,7 +1994,7 @@
         for (let k = 0; k < panels.length; k++) { ctx.fillStyle = k === i ? acc : k < i ? A(acc, 0.5) : 'rgba(255,240,220,0.2)'; ctx.fillRect(102 + k * 24, 603, 18, 3); }
         { const kw = keyWords(); txt(ctx, kw.ok + '  NEXT      ' + kw.back + '  SKIP', 866, 608, 12, W.dim, 'right', 700, 1.5); }
         const fade = Math.max(i ? 0 : 1 - t / 0.45, out / 0.45);
-        if (fade > 0) { ctx.fillStyle = `rgba(0,0,0,${clamp(fade)})`; ctx.fillRect(0, 0, VW, VH); }
+        if (fade > 0) { ctx.fillStyle = `rgba(0,0,0,${clamp(fade)})`; ctx.fillRect(-EX(), 0, VW + 2 * EX(), VH); }
         ctx.restore();
       }),
     };

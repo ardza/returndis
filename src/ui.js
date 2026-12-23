@@ -32,6 +32,9 @@
   const FLOWN = ['IDLE', 'KINDLED', 'ATTUNED', 'RESONANT', 'SURGING', 'APEX'];
   const VW = () => G.VW || 960;
   const VH = () => G.VH || 640;
+  // Wide screens: menus keep a 960 layout and core shifts them by G.VX; their backgrounds reach EX() further on each side.
+  // Cached wall pictures are made XM wider on each side once (the widest screen, 1138) and drawn shifted.
+  const EX = () => Math.max(0, +G.VX || 0), XM = 89, WA = 960 + 2 * XM;
   const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
   const num = (v, d = 0) => (typeof v === 'number' && isFinite(v) ? v : d);
   const ease = (x) => 1 - Math.pow(1 - clamp(x), 3);
@@ -770,7 +773,7 @@
   function scanlines(ctx, a = 0.06) {
     if (MENU) return;
     ctx.fillStyle = `rgba(0,0,0,${a})`;
-    for (let y = 0; y < VH(); y += 3) ctx.fillRect(0, y, VW(), 1);
+    for (let y = 0; y < VH(); y += 3) ctx.fillRect(-EX(), y, VW() + 2 * EX(), 1);
   }
   function vignette(ctx, a = 0.65) {
     if (MENU) return;
@@ -778,7 +781,7 @@
     g.addColorStop(0, 'rgba(0,0,0,0)');
     g.addColorStop(1, `rgba(0,0,0,${a})`);
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, VW(), VH());
+    ctx.fillRect(-EX(), 0, VW() + 2 * EX(), VH());
   }
   function skyBase(ctx, top = '#02040a', bot = '#0a1a2a') {
     if (MENU) { backdrop(ctx, curT); return; }
@@ -786,7 +789,7 @@
     g.addColorStop(0, top);
     g.addColorStop(1, bot);
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, VW(), VH());
+    ctx.fillRect(-EX(), 0, VW() + 2 * EX(), VH());
   }
   function planet(ctx, t) {
     if (MENU) return;
@@ -1068,50 +1071,62 @@
     g.restore();
   }
   let WALL = null;
+  // The workshop wall, 960 wide in the middle plus XM of the same wall on each side (wide screens).
+  // The middle is drawn exactly as before (same random numbers); the sides get their own plates, tools and shelves.
   function wallArt() {
     if (WALL) return WALL;
-    const W = 960, H = 640, K2 = 2;
-    const c = mkCanvas(W * K2, H * K2), g = c.getContext('2d');
-    g.scale(K2, K2);
-    const r = rng(77);
+    const W = 960, H = 640, K2 = 2, L = -XM, R = W + XM;
+    const c = mkCanvas(WA * K2, H * K2), g = c.getContext('2d');
+    g.scale(K2, K2); g.translate(XM, 0);
+    const r = rng(77), r2 = rng(78);
     const bg = g.createLinearGradient(0, 0, 0, H);
     bg.addColorStop(0, '#4b443e'); bg.addColorStop(1, '#2f2a26');
-    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    g.fillStyle = bg; g.fillRect(L, 0, R - L, H);
     // riveted wall plates
     const pw = 192, ph = 128;
-    for (let yy = 0; yy < H; yy += ph) {
-      for (let xx = (yy / ph) % 2 ? -pw / 2 : 0; xx < W; xx += pw) {
-        const tn = r();
-        g.fillStyle = tn < 0.5 ? `rgba(0,0,0,${0.04 + tn * 0.12})` : `rgba(255,240,220,${(tn - 0.5) * 0.08})`;
-        g.fillRect(xx, yy, pw, ph);
-        g.fillStyle = 'rgba(18,12,8,0.6)'; g.fillRect(xx, yy, pw, 2); g.fillRect(xx, yy, 2, ph);
-        g.fillStyle = 'rgba(255,240,220,0.07)'; g.fillRect(xx, yy + 2, pw, 1); g.fillRect(xx + 2, yy, 1, ph);
-        for (let k = 14; k < pw - 4; k += 30) rivet(g, xx + k, yy + 9, 2);
-        for (let k = 38; k < ph - 6; k += 30) rivet(g, xx + 10, yy + k, 2);
-        if (r() < 0.55) {
-          const sx = xx + r() * pw, sy = yy + r() * ph, sr = 12 + r() * 34;
-          const sg = g.createRadialGradient(sx, sy, 0, sx, sy, sr);
-          sg.addColorStop(0, 'rgba(110,60,22,0.2)'); sg.addColorStop(1, 'rgba(110,60,22,0)');
-          g.fillStyle = sg; g.fillRect(sx - sr, sy - sr, sr * 2, sr * 2);
-        }
-      }
-    }
-    g.fillStyle = g.createPattern(steelTex(), 'repeat'); g.fillRect(0, 0, W, H);
-    // pegboard
     const py = 226, pbh = 318;
+    const plateAt = (xx, yy, rr) => {
+      if (yy >= py && yy + ph <= py + pbh) { rr(); if (rr() < 0.55) { rr(); rr(); rr(); } return; }   // behind the pegboard: same numbers, nothing drawn
+      const tn = rr();
+      g.fillStyle = tn < 0.5 ? `rgba(0,0,0,${0.04 + tn * 0.12})` : `rgba(255,240,220,${(tn - 0.5) * 0.08})`;
+      g.fillRect(xx, yy, pw, ph);
+      g.fillStyle = 'rgba(18,12,8,0.6)'; g.fillRect(xx, yy, pw, 2); g.fillRect(xx, yy, 2, ph);
+      g.fillStyle = 'rgba(255,240,220,0.07)'; g.fillRect(xx, yy + 2, pw, 1); g.fillRect(xx + 2, yy, 1, ph);
+      for (let k = 14; k < pw - 4; k += 30) rivet(g, xx + k, yy + 9, 2);
+      for (let k = 38; k < ph - 6; k += 30) rivet(g, xx + 10, yy + k, 2);
+      if (rr() < 0.55) {
+        const sx = xx + rr() * pw, sy = yy + rr() * ph, sr = 12 + rr() * 34;
+        const sg = g.createRadialGradient(sx, sy, 0, sx, sy, sr);
+        sg.addColorStop(0, 'rgba(110,60,22,0.2)'); sg.addColorStop(1, 'rgba(110,60,22,0)');
+        g.fillStyle = sg; g.fillRect(sx - sr, sy - sr, sr * 2, sr * 2);
+      }
+    };
+    for (let yy = 0; yy < H; yy += ph) {
+      const x0 = (yy / ph) % 2 ? -pw / 2 : 0;
+      let xe = x0; while (xe < W) xe += pw;
+      for (let xx = x0 - pw; xx + pw > L; xx -= pw) plateAt(xx, yy, r2);       // the sides first, with their own numbers
+      for (let xx = xe; xx < R; xx += pw) plateAt(xx, yy, r2);
+      for (let xx = x0; xx < W; xx += pw) plateAt(xx, yy, r);
+    }
+    g.fillStyle = g.createPattern(steelTex(), 'repeat'); g.fillRect(L, 0, R - L, H);
+    // pegboard
     const pg = g.createLinearGradient(0, py, 0, py + pbh);
     pg.addColorStop(0, '#7d5735'); pg.addColorStop(1, '#5f4027');
-    g.fillStyle = pg; g.fillRect(0, py, W, pbh);
+    g.fillStyle = pg; g.fillRect(L, py, R - L, pbh);
+    const x0h = 10 - Math.floor((10 - L) / 18) * 18;
     g.fillStyle = '#3a2717';
-    for (let yy = py + 12; yy < py + pbh - 6; yy += 18) for (let xx = 10; xx < W; xx += 18) { g.beginPath(); g.arc(xx, yy, 2.1, 0, TAU); g.fill(); }
-    g.fillStyle = 'rgba(255,220,180,0.08)';
-    for (let yy = py + 12; yy < py + pbh - 6; yy += 18) for (let xx = 10; xx < W; xx += 18) g.fillRect(xx - 1.5, yy + 2, 3, 1);
+    g.beginPath();                                                                   // all the holes in one path: one fill, not a thousand
+    for (let yy = py + 12; yy < py + pbh - 6; yy += 18) for (let xx = x0h; xx < R; xx += 18) { g.moveTo(xx + 2.1, yy); g.arc(xx, yy, 2.1, 0, TAU); }
+    g.fill();
+    g.fillStyle = 'rgba(255,220,180,0.08)'; g.beginPath();
+    for (let yy = py + 12; yy < py + pbh - 6; yy += 18) for (let xx = x0h; xx < R; xx += 18) g.rect(xx - 1.5, yy + 2, 3, 1);
+    g.fill();
     for (const [yy, hh] of [[py - 8, 9], [py + pbh - 1, 9]]) {
       const tg = g.createLinearGradient(0, yy, 0, yy + hh);
       tg.addColorStop(0, '#6e6760'); tg.addColorStop(1, '#3a3530');
-      g.fillStyle = tg; g.fillRect(0, yy, W, hh);
-      g.fillStyle = STEEL.dark; g.fillRect(0, yy + hh - 1, W, 1);
-      for (let xx = 20; xx < W; xx += 80) rivet(g, xx, yy + hh / 2, 2);
+      g.fillStyle = tg; g.fillRect(L, yy, R - L, hh);
+      g.fillStyle = STEEL.dark; g.fillRect(L, yy + hh - 1, R - L, 1);
+      for (let xx = 20 - 80 * Math.ceil((20 - L) / 80); xx < R; xx += 80) rivet(g, xx, yy + hh / 2, 2);
     }
     // tools hanging on the pegboard
     const kinds = ['wrench', 'hammer', 'driver', 'pliers', 'tape', 'saw', 'driver', 'wrench'];
@@ -1120,6 +1135,24 @@
       const kind = kinds[k++ % kinds.length];
       tool(g, kind, xx, py + 24 + r() * 40, 0.95 + r() * 0.25, (r() - 0.5) * 0.12);
       if (r() < 0.45) tool(g, kinds[(k + 3) % kinds.length], xx + 6, py + 160 + r() * 60, 0.9 + r() * 0.2, (r() - 0.5) * 0.14);
+    }
+    // the sides: more tools on the pegboard, and a short shelf of tins above it
+    for (const [xa, xb] of [[L + 16, -30], [W + 32, R - 12]]) {
+      for (let xx = xa; xx < xb; xx += 40 + r2() * 14) {
+        tool(g, kinds[(k++ + 2) % kinds.length], xx, py + 24 + r2() * 40, 0.95 + r2() * 0.2, (r2() - 0.5) * 0.12);
+        if (r2() < 0.6) tool(g, kinds[(k + 5) % kinds.length], xx + 8, py + 170 + r2() * 50, 0.9 + r2() * 0.2, (r2() - 0.5) * 0.14);
+      }
+    }
+    for (const sx of [L + 10, W + 14]) {
+      const sw = XM - 26, sy = py - 46;
+      g.fillStyle = '#3d3732'; g.fillRect(sx, sy, sw, 6); g.fillStyle = 'rgba(255,240,220,0.2)'; g.fillRect(sx, sy, sw, 1.5);
+      g.fillStyle = STEEL.dark; g.fillRect(sx + 6, sy + 6, 3, 10); g.fillRect(sx + sw - 9, sy + 6, 3, 10);
+      for (let q = 0, tx = sx + 6; q < 3 && tx < sx + sw - 14; q++) {
+        const tw2 = 12 + r2() * 8, th = 14 + r2() * 12, col = ['#8a5a32', '#6f7a72', '#9a8f80'][q % 3];
+        g.fillStyle = col; g.fillRect(tx, sy - th, tw2, th); g.strokeStyle = STEEL.dark; g.lineWidth = 1.2; g.strokeRect(tx, sy - th, tw2, th);
+        g.fillStyle = 'rgba(255,240,220,0.18)'; g.fillRect(tx + 2, sy - th + 2, 2, th - 4);
+        tx += tw2 + 5;
+      }
     }
     WALL = c; return c;
   }
@@ -1223,7 +1256,7 @@
   // the full workshop wall: cached wall + gears + lamp + warm vignette
   function backdrop(ctx, t, o = {}) {
     const W = VW(), H = VH();
-    ctx.drawImage(wallArt(), 0, 0, W, H);
+    ctx.drawImage(wallArt(), W / 2 - WA / 2, 0, WA, H);
     gear(ctx, W - 26, 40, 74, 16, t * 0.12);
     gear(ctx, W - 132, 104, 42, 10, -t * 0.12 * 1.6 + 0.2);
     gear(ctx, 24, H - 20, 86, 18, -t * 0.08);
@@ -1238,34 +1271,35 @@
       vg.addColorStop(0, 'rgba(20,10,4,0)'); vg.addColorStop(1, 'rgba(20,10,4,0.55)');
       VIG = { W, H, g: vg };
     }
-    ctx.fillStyle = VIG.g; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = VIG.g; ctx.fillRect(-EX(), 0, W + 2 * EX(), H);
   }
   // in-run overlay (pause, saves, options over the game)
   function overlay(ctx, a = 0.9) {
     const W = VW(), H = VH();
-    ctx.fillStyle = `rgba(30,23,17,${a})`; ctx.fillRect(0, 0, W, H);
-    ctx.save(); ctx.globalAlpha = 0.6; ctx.fillStyle = steelPattern(ctx); ctx.fillRect(0, 0, W, H); ctx.restore();
+    ctx.fillStyle = `rgba(30,23,17,${a})`; ctx.fillRect(-EX(), 0, W + 2 * EX(), H);
+    ctx.save(); ctx.globalAlpha = 0.6; ctx.fillStyle = steelPattern(ctx); ctx.fillRect(-EX(), 0, W + 2 * EX(), H); ctx.restore();
   }
   // workbench (title): wood top, steel front with a thin hazard trim, a vise and some loose hardware
   let BENCH = null;
   function benchArt() {
     if (BENCH) return BENCH;
-    const W = 960, top = 566, K2 = 2, H = 640 - top + 10;
-    const c = mkCanvas(W * K2, H * K2), g = c.getContext('2d');
-    g.scale(K2, K2); g.translate(0, -top + 10);
+    const W = 960, top = 566, K2 = 2, H = 640 - top + 10, L = -XM, R = W + XM;      // XM more bench on each side (wide screens)
+    const c = mkCanvas(WA * K2, H * K2), g = c.getContext('2d');
+    g.scale(K2, K2); g.translate(XM, -top + 10);
     const wg = g.createLinearGradient(0, top - 8, 0, top + 12);
     wg.addColorStop(0, '#b67a45'); wg.addColorStop(1, '#7a4c27');
-    g.fillStyle = wg; g.fillRect(0, top - 8, W, 20);
-    const r = rng(5);
+    g.fillStyle = wg; g.fillRect(L, top - 8, R - L, 20);
+    const r = rng(5), r2 = rng(6);
     g.strokeStyle = 'rgba(60,30,10,0.35)'; g.lineWidth = 1;
     for (let i = 0; i < 26; i++) { const y = top - 6 + r() * 16, x = r() * W; g.beginPath(); g.moveTo(x, y); g.bezierCurveTo(x + 60, y + 2, x + 120, y - 2, x + 200, y + 1); g.stroke(); }
-    g.fillStyle = STEEL.dark; g.fillRect(0, top + 12, W, 2);
+    for (let i = 0; i < 6; i++) { const y = top - 6 + r2() * 16, x = i < 3 ? -200 - r2() * 110 : W + r2() * (XM - 30); g.beginPath(); g.moveTo(x, y); g.bezierCurveTo(x + 60, y + 2, x + 120, y - 2, x + 200, y + 1); g.stroke(); }
+    g.fillStyle = STEEL.dark; g.fillRect(L, top + 12, R - L, 2);
     const fg = g.createLinearGradient(0, top + 14, 0, 640);
     fg.addColorStop(0, '#4d4741'); fg.addColorStop(1, '#2a2521');
-    g.fillStyle = fg; g.fillRect(0, top + 14, W, 640 - top);
-    g.fillStyle = g.createPattern(steelTex(), 'repeat'); g.fillRect(0, top + 14, W, 640 - top);
-    hazard(g, 0, top + 14, W, 7, 0.9);
-    for (let x = 40; x < W; x += 120) rivet(g, x, top + 34, 2.4);
+    g.fillStyle = fg; g.fillRect(L, top + 14, R - L, 640 - top);
+    g.fillStyle = g.createPattern(steelTex(), 'repeat'); g.fillRect(L, top + 14, R - L, 640 - top);
+    const hz = -Math.ceil(XM / 16.8) * 16.8; hazard(g, hz, top + 14, R - hz, 7, 0.9);      // whole stripes to the left, so the middle lines up as before
+    for (let x = 40 - 120; x < R; x += 120) rivet(g, x, top + 34, 2.4);
     // loose nuts and bolts
     for (let i = 0; i < 9; i++) {
       const x = 380 + r() * 200, y = top - 3 + r() * 6;
@@ -1753,8 +1787,8 @@
   // made at the screen's own pixel size (k), so a frame copies it 1:1; the lamp's resting pool of light and the vignette are baked in
   function titleWall(k) {
     if (TWALL && TWALL.k === k) return TWALL.c;
-    const W = 960, H = 640, K2 = k, c = mkCanvas(Math.round(W * K2), Math.round(H * K2)), g = c.getContext('2d');
-    g.drawImage(wallArt(), 0, 0, W * K2, H * K2); g.scale(K2, K2);
+    const W = 960, H = 640, K2 = k, c = mkCanvas(Math.round(WA * K2), Math.round(H * K2)), g = c.getContext('2d');      // XM wider on each side
+    g.drawImage(wallArt(), 0, 0, WA * K2, H * K2); g.scale(K2, K2); g.translate(XM, 0);
     // a clean bit of pegboard with a short steel rack for the three loose tools
     const py = 226, x0 = 604, x1 = 724;
     const pg = g.createLinearGradient(0, py, 0, py + 318); pg.addColorStop(0, '#7d5735'); pg.addColorStop(1, '#5f4027');
@@ -1777,15 +1811,15 @@
     for (const yy of [60, 128, 196]) { g.fillStyle = '#4a3020'; g.fillRect(px - 8, yy, 16, 7); g.strokeRect(px - 8, yy, 16, 7); }
     g.beginPath(); g.arc(px - 18, 150, 10, 0, TAU); g.arc(px - 18, 150, 6.5, 0, TAU, true); g.fillStyle = '#c0392b'; g.fill('evenodd'); g.stroke();
     g.fillStyle = '#8a2a20'; g.fillRect(px - 19, 140, 2, 20); g.fillRect(px - 28, 149, 20, 2); g.fillRect(px - 12, 149, 6, 2);
-    g.save(); g.globalCompositeOperation = 'lighter'; g.translate(W / 2, 330); g.fillStyle = lampGrads(g, 1.15).pg; g.fillRect(-W / 2, -330, W, H); g.restore();
-    const vg = g.createRadialGradient(W / 2, H * 0.45, H * 0.3, W / 2, H / 2, H * 0.95); vg.addColorStop(0, 'rgba(20,10,4,0)'); vg.addColorStop(1, 'rgba(20,10,4,0.55)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
+    g.save(); g.globalCompositeOperation = 'lighter'; g.translate(W / 2, 330); g.fillStyle = lampGrads(g, 1.15).pg; g.fillRect(-W / 2 - XM, -330, WA, H); g.restore();
+    const vg = g.createRadialGradient(W / 2, H * 0.45, H * 0.3, W / 2, H / 2, H * 0.95); vg.addColorStop(0, 'rgba(20,10,4,0)'); vg.addColorStop(1, 'rgba(20,10,4,0.55)'); g.fillStyle = vg; g.fillRect(-XM, 0, WA, H);
     TWALL = { c, k }; return c;
   }
   function titleBench(k) {
     if (TBENCH && TBENCH.k === k) return TBENCH;
-    const top = 500, W = 960, H = 640 - top, K2 = k, c = mkCanvas(Math.round(W * K2), Math.round(H * K2)), g = c.getContext('2d');
-    g.scale(K2, K2); g.translate(0, -top);
-    const B = benchArt(); g.drawImage(B.c, 0, B.top - 10, W, 640 - B.top + 10);
+    const top = 500, W = 960, H = 640 - top, K2 = k, c = mkCanvas(Math.round(WA * K2), Math.round(H * K2)), g = c.getContext('2d');
+    g.scale(K2, K2); g.translate(XM, -top);
+    const B = benchArt(); g.drawImage(B.c, -XM, B.top - 10, WA, 640 - B.top + 10);
     // bench grinder at the far right (its wheel is drawn live)
     const gx = 906, gy = 560;
     g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.ellipse(gx + 6, gy + 3, 40, 5, 0, 0, TAU); g.fill();
@@ -2002,8 +2036,8 @@
     for (const a of TS.actors) { const L = looks[a.i] || {}, k = a.p.look; k.head = L.head; k.body = L.body; k.color = L.color; }
     ctx.save();
     // ---- the room
-    const k = clamp(Math.round((ctx.canvas && ctx.canvas.width ? ctx.canvas.width / W : 2) * 4) / 4, 1, 2);
-    ctx.drawImage(titleWall(k), 0, 0, W, H);
+    const k = clamp(Math.round((ctx.getTransform ? Math.abs(ctx.getTransform().a) : ctx.canvas && ctx.canvas.width ? ctx.canvas.width / W : 2) * 4) / 4 || 2, 1, 2);   // device pixels per unit (the canvas is wider than 960 on wide screens)
+    ctx.drawImage(titleWall(k), -XM, 0, WA, H);
     gear(ctx, W - 26, 40, 74, 16, tt * 0.12);
     gear(ctx, W - 132, 104, 42, 10, -tt * 0.12 * 1.6 + 0.2);
     gear(ctx, 24, H - 20, 86, 18, -tt * 0.08);
@@ -2011,7 +2045,7 @@
     eyeDraw(ctx, still);
     lamp(ctx, W / 2, tt, 16, 1.15, true);
     if (!still) steamDraw(ctx, clk);
-    const TB = titleBench(k); ctx.drawImage(TB.c, 0, TB.top, W, H - TB.top);
+    const TB = titleBench(k); ctx.drawImage(TB.c, -XM, TB.top, WA, H - TB.top);
     const grind = !still && grinderDraw(ctx, clk);
     // ---- the brothers
     if (!still) {
@@ -2139,7 +2173,7 @@
     sg.addColorStop(0, rgbaC(0));
     sg.addColorStop(1, rgbaC(0.06));
     ctx.fillStyle = sg;
-    ctx.fillRect(0, sy - 40, W, 40);
+    ctx.fillRect(-EX(), sy - 40, W + 2 * EX(), 40);
     }
 
     // header
@@ -2770,7 +2804,7 @@
     const W = VW(), H = VH();
     ctx.save();
     if (MENU) overlay(ctx, 0.95);
-    else { ctx.fillStyle = 'rgba(2,4,9,0.9)'; ctx.fillRect(0, 0, W, H); }
+    else { ctx.fillStyle = 'rgba(2,4,9,0.9)'; ctx.fillRect(-EX(), 0, W + 2 * EX(), H); }
     hexGrid(ctx, 0, 0.025);
     scanlines(ctx, 0.08);
     let top = 96;
@@ -3010,7 +3044,7 @@
     ctx.save();
     if (info.inRun) {
       if (MENU) overlay(ctx, 0.92);
-      else { ctx.fillStyle = 'rgba(2,4,9,0.88)'; ctx.fillRect(0, 0, W, H); }
+      else { ctx.fillStyle = 'rgba(2,4,9,0.88)'; ctx.fillRect(-EX(), 0, W + 2 * EX(), H); }
       hexGrid(ctx, 0, 0.025);
     } else {
       skyBase(ctx);
@@ -3043,7 +3077,7 @@
     t = num(t); info = info || {};
     const W = VW(), H = VH();
     ctx.save();
-    if (info.inRun) { if (MENU) overlay(ctx, 0.93); else { ctx.fillStyle = 'rgba(2,4,9,0.9)'; ctx.fillRect(0, 0, W, H); } }
+    if (info.inRun) { if (MENU) overlay(ctx, 0.93); else { ctx.fillStyle = 'rgba(2,4,9,0.9)'; ctx.fillRect(-EX(), 0, W + 2 * EX(), H); } }
     else { skyBase(ctx); stars(ctx, t, 0.4); hexGrid(ctx, t, 0.035); vignette(ctx, 0.6); }
     scanlines(ctx, 0.06);
     txt(ctx, 'OPTIONS', W / 2, 62, 34, C.white, 'center', 700, 8);
@@ -3125,7 +3159,8 @@
         const seed = Math.floor(t * 18) * 13 + i * 7;
         const y = hash(seed) * VH(), h = 4 + hash(seed + 1) * 26;
         const dx = (hash(seed + 2) - 0.5) * 70 * k;
-        ctx.drawImage(cv, m.e, m.f + y * m.d, VW() * m.a, h * m.d, dx, y, VW(), h);
+        const ex = Math.min(EX(), m.e / (m.a || 1));                         // whole width, margins included
+        ctx.drawImage(cv, m.e - ex * m.a, m.f + y * m.d, (VW() + 2 * ex) * m.a, h * m.d, dx - ex, y, VW() + 2 * ex, h);
       }
     } catch (e) { /* ignore */ }
   }
@@ -3140,8 +3175,8 @@
     // red flash then darken
     const flash = Math.max(0, 1 - e / 0.35);
     ctx.fillStyle = `rgba(4,2,6,${0.35 + 0.55 * ease(e / 1.0)})`;
-    ctx.fillRect(0, 0, W, H);
-    if (flash > 0) { ctx.fillStyle = A(C.danger, 0.35 * flash); ctx.fillRect(0, 0, W, H); }
+    ctx.fillRect(-EX(), 0, W + 2 * EX(), H);
+    if (flash > 0) { ctx.fillStyle = A(C.danger, 0.35 * flash); ctx.fillRect(-EX(), 0, W + 2 * EX(), H); }
     if (MENU) scrap(ctx, W / 2, H / 2 - 30, e, H - 70);
     // chromatic tint split
     ctx.save();
@@ -3240,7 +3275,7 @@
     const W = VW(), H = VH();
     ctx.save();
     ctx.fillStyle = `rgba(3,5,10,${0.4 + 0.45 * ease(e / 1.2)})`;
-    ctx.fillRect(0, 0, W, H);
+    ctx.fillRect(-EX(), 0, W + 2 * EX(), H);
     stars(ctx, t, 0.5);
     const cx = W / 2, cy = 214;
     // fracture lines
@@ -3284,15 +3319,15 @@
     }
     // white flash
     const fl = Math.max(0, 1 - e / 0.5);
-    if (fl > 0) { ctx.fillStyle = `rgba(255,248,230,${0.55 * fl})`; ctx.fillRect(0, 0, W, H); }
+    if (fl > 0) { ctx.fillStyle = `rgba(255,248,230,${0.55 * fl})`; ctx.fillRect(-EX(), 0, W + 2 * EX(), H); }
     const a1 = clamp((e - 0.3) / 0.6);
     if (a1 > 0) {
       ctx.save();
       ctx.globalAlpha = a1;
-      const bg = ctx.createLinearGradient(0, 0, W, 0);
+      const bg = ctx.createLinearGradient(-EX(), 0, W + EX(), 0);
       bg.addColorStop(0, 'rgba(3,5,10,0.2)'); bg.addColorStop(0.5, 'rgba(3,5,10,0.82)'); bg.addColorStop(1, 'rgba(3,5,10,0.2)');
       ctx.fillStyle = bg;
-      ctx.fillRect(0, cy - 44, W, 156);
+      ctx.fillRect(-EX(), cy - 44, W + 2 * EX(), 156);
       ctx.shadowColor = C.gold; ctx.shadowBlur = 26;
       txt(ctx, 'MONDAY IS OVER', cx, cy + 18, 52, '#fff4d6', 'center', 700, 8 + (1 - a1) * 10);
       ctx.restore();
@@ -3517,7 +3552,7 @@
     const sel = v.sel ? at.get(key(v.sel.gx, v.sel.gy)) : null;
     ctx.save();
     backdrop(ctx, t, { lamp: false });
-    ctx.fillStyle = 'rgba(16,11,7,0.35)'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(16,11,7,0.35)'; ctx.fillRect(-EX(), 0, W + 2 * EX(), H);
     // the base: a steel plate with the blueprint pinned on top
     const m = 0.85, bx0 = c.gx0 - m, bx1 = c.gx1 + m, by0 = c.gy0 - m, by1 = c.gy1 + m;
     mbox(ctx, c, bx0 - 0.12, by0 - 0.12, bx1 + 0.12, by1 + 0.12, -0.2, -0.02, '#6d665f');

@@ -452,7 +452,7 @@
   const quiet = () => { const sc = G.S && G.S.screen; if (sc === 'title') return true; if (sc !== 'play') return false; return !(G.enemies || []).some((e) => e && !e.dead && !e.gone) && !(G.run && G.run.boss && !G.run.boss.dead); };
   const noteBox = () => {
     const w = 264, h = 46, play = G.S && G.S.screen === 'play', coop = (G.players || []).length > 1;
-    return { w, h, x: 960 - 12 - w - (play && coop ? 160 : 0), y: 640 - 12 - h };      // in couch play the room map holds the corner
+    return { w, h, x: (+G.VW || 960) - 12 - w - (play && coop ? 160 : 0), y: 640 - 12 - h };      // in couch play the room map holds the corner
   };
   const covers = () => { const c = G.cam, b = noteBox(); return !!c && G.S && G.S.screen === 'play' && (G.players || []).some((p) => { const x = p.x - c.x, y = p.y - c.y; return x > b.x - 20 && x < b.x + b.w + 20 && y > b.y - 30 && y < b.y + b.h + 20; }); };
   const update = guard((dt) => {
@@ -550,7 +550,7 @@
       if (!rows) layout();
       const s = sv(), sum = summary();
       ctx.save();
-      if (!kit('backdrop', ctx, t, { lampX: 560, pool: 0.6 })) { ctx.fillStyle = '#2f2620'; ctx.fillRect(0, 0, 960, 640); }
+      if (!kit('backdrop', ctx, t, { lampX: 560, pool: 0.6 })) { ctx.fillStyle = '#2f2620'; const ex = Math.max(0, +G.VX || 0); ctx.fillRect(-ex, 0, 960 + 2 * ex, 640); }
       const sel = rows[V.sel], acc = catOf[V.tab >= 0 ? CATS[V.tab][0] : sel.cat].col;
       // header
       plate(ctx, 676, 18, 244, 62, GOLD, { r: 8 });
