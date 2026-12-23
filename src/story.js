@@ -49,6 +49,7 @@
     if (!s.said || typeof s.said !== 'object') s.said = {};
     if (!s.foes || typeof s.foes !== 'object') s.foes = {};
     if (!s.deaths || typeof s.deaths !== 'object') s.deaths = {};
+    if (!Array.isArray(s.learned) || s.learned.length !== 2) s.learned = [{}, {}];
     if (!Array.isArray(s.parts) || s.parts.length !== 3) s.parts = [0, 0, 0];
     return s;
   }
@@ -83,14 +84,14 @@
       return n < 3 ? `Take the ${PARTS[f][n]} from the ${BOSS[f]}` : `Get past the ${BOSS[f]} and keep going`;
     }
     if (s === 2) return f === 2 ? 'Beat the Recurrent. Bring Mom home' : `Go back for Mom. Get past the ${BOSS[f]}`;
-    return f === 2 ? 'Beat the Recurrent. Mend this Monday' : `Another Monday to mend. Beat the ${BOSS[f]}`;
+    return f === 2 ? 'Beat the Recurrent. Fix this Monday' : `Another Monday to fix. Beat the ${BOSS[f]}`;
   }
   function progress() {
     const w = wins(), s = stage(w);
     if (s === 1) return { label: 'Fix the ship: parts recovered', have: haveParts(), need: 9 };
     if (s === 2) return { label: 'Bring Mom home: rings opened', have: w - 3, need: 3 };
     const n = w - 6;
-    return { label: 'Mondays mended so far: ' + n, have: n % 5, need: 5 };
+    return { label: 'Mondays fixed so far: ' + n, have: n % 5, need: 5 };
   }
 
   // ---------------------------------------------------------------- cast
@@ -132,150 +133,174 @@
   const R = (c, ...d) => ({ c, d, r: 1 });
   const LINES = {
     loop_start: [
-      L((c) => c.loop === 1 && !c.coop, ['ODILE', "Line's good. Your brother is up here on the radio with me. Go down, get the parts, mind the flowers."]),
-      L((c) => c.loop === 1 && c.coop, ['ODILE', "Line One, Line Two, you're both clipped on. Before you two start arguing about who's in charge, it's me."]),
-      L((c) => c.loop === 2, ['TALLY', 'Welcome back, dear. It is Monday. Again. I found nearly all of your screws. Wipe your feet.']),
-      L((c) => c.loop >= 3, ['ONE', "I'm the oldest, so I'm in charge."], ['TWO', 'By four minutes.'], ['ONE', "And they were a very responsible four minutes."]),
-      L((c) => c.loop >= 4 && c.depth < 1, ['ODILE', 'Same breakfast, same eggs. Nine parts and we fly out of here. Do it for the eggs.']),
-      L((c) => c.loop >= 4 && c.depth < 1, ['TALLY', 'Vestige comes back up with you. Echoes do not. Neither does dignity, I am told.']),
-      L((c) => c.loop >= 5 && c.depth < 1, ['TWO', 'I told Harlan about the loop today. He took it really well.'], ['ODILE', 'And?'], ['TWO', 'At 6:12 he forgot.']),
-      L((c) => c.loop >= 5, ['TWO', "Mom asked where her good spanner went. I covered for you."], ['ONE', 'I gave it to you.'], ['TWO', 'Then I covered for me.']),
-      L((c) => c.loop >= 6, ['TALLY', 'You lean left when you dodge. If I have noticed, so has everything down there.']),
+      L((c) => c.loop === 1 && !c.coop, ['ODILE', "Rope's good. Your brother's up here on the radio with me. Get the parts, and stay out of the flowers."]),
+      L((c) => c.loop === 1 && c.coop, ['ODILE', "Line One, Line Two, both clipped on. Before you two start arguing about who's in charge, it's me."]),
+      L((c) => c.loop === 2, ['TALLY', 'Welcome back, dear. It is Monday again. I found nearly all of your screws. Wipe your feet.']),
+      L((c) => c.loop >= 3, ['ONE', "I'm the oldest. I'm in charge."], ['TWO', 'By four minutes!'], ['ONE', 'Four minutes is a lot. Move.']),
+      L((c) => c.loop >= 4 && c.depth < 1, ['ODILE', 'Monday. Same eggs, same weather, same 6:12. Nine parts and we get out of here.']),
+      L((c) => c.loop >= 4 && c.depth < 1, ['TALLY', 'Vestige is the part you get to keep. Bring it to my workshop and I will put it to use.']),
+      L((c) => c.loop >= 5 && c.depth < 1, ['TWO', 'So I told Harlan about the loop, and he was great about it! He had all these questions, and...'], ['ODILE', 'And?'], ['TWO', 'And then it was 6:12.']),
+      L((c) => c.loop >= 5, ['TWO', "Mom asked who lost her good wrench. Don't worry, I covered for you."], ['ONE', 'I gave it to you.'], ['TWO', 'Oh. Oh no.']),
+      L((c) => c.loop >= 6, ['TALLY', 'You lean left when you dodge. The things down there have noticed.']),
       L((c) => c.loop >= 7 && c.depth < 3, ['ONE', 'Where did you learn to swim?'], ['TWO', 'The quarry. My brother pushed me in.'], ['ONE', "I'm your brother."], ['TWO', '...Did you push me in a quarry?']),
       L((c) => c.loop >= 8 && c.coop, ['TALLY', 'Somebody came home with a dent shaped like an elbow. Stop hitting your brother.'], ['TWO', 'Which one of us?'], ['TALLY', 'Yes.']),
-      L((c) => c.loop >= 8 && !c.coop, ['TALLY', 'Your brother says he could do this with his eyes off. Your brother may do the dishes.']),
-      L((c) => c.loop >= 9, ['ODILE', 'The mayor asked me where you two came from. I told him to go and ask your mother.']),
-      L((c) => c.depth === 1, ['ODILE', "It's Tuesday. A real one. Nobody knows what to do with it. Go and fetch us a Wednesday."]),
-      L((c) => c.depth === 1, ['TWO', 'People keep asking what happens next. I love that. Nobody has asked that in ages.']),
-      L((c) => c.depth === 2, ['ODILE', "{have} parts of nine. Everybody's packing. Harlan is packing his anvil."]),
-      L((c) => c.depth === 2, ['TWO', "So we help fix that ship, and then it's a hundred years old and we find it. I need to be switched off for a bit."]),
-      L((c) => c.depth === 3, ['ODILE', "We're parked right above you with the engine on. Take your time. Not too much time."]),
-      L((c) => c.depth >= 3 && c.depth < 6, ['TALLY', 'Odile told me what I turn into. I would like it noted that I have excellent follow-through.']),
-      L((c) => c.depth >= 3 && c.depth < 6, ['ONE', "We're going down to get you, Mom."], ['TALLY', 'I am right here, dear.'], ['ONE', 'The other you.'], ['TALLY', 'Oh. Then take her something warm.']),
-      L((c) => c.depth >= 4 && c.depth < 6, ['ODILE', 'Harlan has started a choir up here. Please hurry.']),
-      L((c) => c.depth >= 6, ['TALLY', 'New Monday, same hole. They have no idea we are coming. This is my favorite part.']),
-      L((c) => c.depth >= 6, ['ODILE', 'Another town, another me. Be polite to her. She has had a very long day.']),
-      R((c) => c.loop > 5, ['TALLY', 'Loop {loop}. I would bake a cake, but it would only be {day} cake.']),
-      R((c) => c.loop > 3, ['ODILE', 'Both lines are good. Down you go.']),
-      R((c) => c.loop > 3, ['ODILE', 'Clip on, check your knots, bring me back something shiny.']),
+      L((c) => c.loop >= 8 && !c.coop, ['TWO', 'I could do this with my eyes off. Mom, tell him I could do this with my eyes off.'], ['TALLY', 'Then you may do the dishes, dear.']),
+      L((c) => c.depth === 1, ['ODILE', "It's Tuesday. A real one. It rained, and the whole town stood in it. Go get us a Wednesday."]),
+      L((c) => c.depth === 2, ['ODILE', '{have} parts out of nine. The town is packing. I told Harlan one bag.']),
+      L((c) => c.depth === 2, ['TWO', "So we fix the ship, and it gets a hundred years old, and we find it, and we fix it? Can that be right?"]),
+      L((c) => c.depth === 3, ['ODILE', "Ship's parked right above you, engine running. Get her and get back."]),
+      L((c) => c.depth >= 3 && c.depth < 6, ['TALLY', 'Odile told me what happens to me. I asked if everybody got out. She said yes.']),
+      L((c) => c.depth >= 3 && c.depth < 6, ['ONE', "We're going down to get you, Mom."], ['TALLY', 'I am right here, dear.'], ['ONE', 'The other you.'], ['TALLY', 'Oh. Then take her a blanket.']),
+      L((c) => c.depth >= 4 && c.depth < 6, ['ODILE', 'Harlan started a choir up here. Hurry up.']),
+      L((c) => c.depth >= 6, ['TALLY', 'A new Monday and the same hole. The people in this town have not met us yet.']),
+      L((c) => c.depth >= 6, ['ODILE', "Another town, another me. Be nice to her. She's had a long day."]),
+      R((c) => c.loop > 3, ['ODILE', 'Both ropes are good. Down you go.']),
+      R((c) => c.loop > 3, ['TALLY', 'Loop {loop}. I have tightened everything.']),
+      R((c) => c.loop > 3 && !c.coop, ['TWO', "I'll be on the radio. I mean, I'm always on the radio. But I'm here!"]),
+      R((c) => c.loop > 3 && c.coop, ['TWO', 'Can I pick the door this time? You always pick the door.']),
+      R((c) => c.loop > 3, ['ODILE', 'Clip on. Check your knots. Go.']),
     ],
     floor0: [
-      R((c) => c.loop > 2, ['TALLY', 'Garden deck. It has made lunch. Please do not be lunch.']),
-      L((c) => c.loop > 3, ['TWO', 'Swept floors. Empty lockers. Who tidies up before a crash?']),
+      R((c) => c.loop > 2, ['TALLY', 'You are on the garden deck. Please do not eat anything.']),
+      L((c) => c.loop > 3, ['TWO', "Did you see the lockers? They're all empty, and the floor's been swept. Who sweeps before they crash?"]),
+      R((c) => c.loop > 2, ['ODILE', 'Garden deck. Watch the flowers.']),
     ],
     floor1: [
-      L(null, ['ONE', 'Odile, there is a sun down here.'], ['ODILE', 'Then stay in the shade. The next part is under all that glass.']),
-      L(null, ['TWO', 'Three hills, and one has a notch in it. I know that view. Why do I know that view?']),
-      L((c) => c.depth === 2, ['ODILE', "That glass is where we take off from. Don't scratch the launch pad."]),
-      L((c) => c.depth >= 3 && c.depth < 6, ['TALLY', 'You can wave to the ship from here. Harlan is waving back. He has been waving for some time.']),
-      R(null, ['TALLY', 'The glass is nine meters thick. You will not fall through. Worry about everything else.']),
+      L(null, ['ONE', "Odile. There's a sun down here."], ['ODILE', 'Then stay in the shade. Next part is under all that glass.']),
+      L(null, ['TWO', "Three hills, and the middle one's got a notch in it. I know those hills. How do I know those hills?"]),
+      L((c) => c.depth === 2, ['ODILE', "That glass is where we take off from. Don't scratch it."]),
+      R(null, ['TALLY', 'The glass is thirty feet thick. You will not fall through.']),
+      R(null, ['ODILE', 'Glass deck. Bright out there. Keep moving.']),
     ],
     floor2: [
-      L(null, ['TWO', "That's the end of the rope, Odile."], ['ODILE', "Then I'll tie on some more. Last guardian's down there. Keep walking."]),
-      L((c) => c.depth < 3, ['ONE', "There are tally marks all over this wall. Somebody's been counting us in."]),
+      L(null, ['TWO', "That's the end of the rope, Odile. There's, uh, there's more hole."], ['ODILE', "I'll tie on another one. Last guardian's down there."]),
+      L((c) => c.depth < 3, ['ONE', 'Marks all over this wall. In fives.'], ['TWO', 'Is somebody counting us?']),
       L((c) => c.depth >= 3 && c.depth < 6, ['TALLY', 'Say hello to me for me.']),
-      R(null, ['TALLY', 'Local time: late. I cannot be more exact than that. It is just very late.']),
+      R(null, ['TALLY', 'I do not have a time for where you are. It is very late.']),
     ],
     room_treasure: [
-      L(null, ['TALLY', 'A clean mod. The ship is full of spares. Whoever packed it packed properly.']),
-      R((c) => c.loop > 4, ['TWO', 'Ooh. Presents.'], ['ONE', 'Oldest first.']),
+      L(null, ['TALLY', 'The ship is full of spare mods. That one has no catch, so take it.']),
+      L((c) => c.loop > 2, ['TWO', 'Ooh. Presents.'], ['ONE', 'Oldest first.']),
+      R((c) => c.loop > 3, ['ODILE', 'Spare parts. Take what fits.']),
+      R((c) => c.loop > 3, ['TWO', "Is that for us? That's for us, right?"]),
     ],
     room_shop: [
-      L(null, ['TALLY', 'The Mod Shop. It takes echoes, which are loose seconds. So yes, time is money. Sorry.']),
-      L(coop, ['TWO', 'Can I borrow some echoes?'], ['ONE', 'No.'], ['TWO', "I'm telling Mom."], ['TALLY', 'Mom heard. No.']),
-      R((c) => c.loop > 4, ['ODILE', "Don't haggle with the shop. I tried once. It put the price up."]),
+      L(null, ['TALLY', 'Spend your echoes at the Mod Shop. They do not come home with you.']),
+      L(coop, ['TWO', 'Can I borrow some echoes?'], ['ONE', 'No.'], ['TWO', "I'm telling Mom."], ['TALLY', 'I heard. No.']),
+      R((c) => c.loop > 3, ['ODILE', 'Mod Shop. Spend it or lose it.']),
+      R((c) => c.loop > 3, ['TWO', 'What are we getting? Can we get the big one?']),
+      R((c) => c.loop > 3, ['TALLY', 'If you are hurt, buy the Integrity Cell first.']),
     ],
     room_graft: [
-      L(null, ['ODILE', 'Glitched mods. Very strong, slightly broken. So is Harlan, and I keep him around.']),
-      R((c) => c.loop > 4, ['TALLY', 'Glitched mods. Read the small print. On these, all of the print is small.']),
+      L(null, ['ODILE', "Glitched mods. Strong, and there's something wrong with every one. Read the label."]),
+      R((c) => c.loop > 3, ['TALLY', 'Glitched mods. Read both halves of the label.']),
+      R((c) => c.loop > 3, ['ODILE', 'Strong stuff, with a catch. Your call.']),
     ],
     room_malign: [
-      L(null, ['TALLY', 'These work very well and will also break something in you. I thought you should have both facts.']),
-      R((c) => c.loop > 4, ['TWO', "It's glowing red and it's humming. I say we touch it."], ['ONE', 'You said that about the toaster.']),
+      L(null, ['TALLY', 'These work very well and may also break something in you. I thought you should have both facts.']),
+      L((c) => c.loop > 2, ['TWO', "It's red and it's humming. I think we should touch it."], ['ONE', 'You said that about the toaster.']),
+      R((c) => c.loop > 3, ['TALLY', 'That one may give you a Fault. Decide before you touch it.']),
+      R((c) => c.loop > 3, ['ODILE', 'Red light means it bites. Up to you.']),
     ],
     boss_intro0: [
-      L(null, ['GARDEN', 'LUNCH IS SERVED. 406 PLACES. SIT DOWN.']),
-      L(null, ['TALLY', 'That was the ship\'s kitchen garden. I have told it you are robots. It says my boys look thin. The nerve.']),
-      L((c) => c.depth >= 1, ['ODILE', "Don't feel bad about it. It'll have grown back by breakfast."]),
-      R((c) => c.loop > 5, ['GARDEN', 'YOU LEFT WITHOUT FINISHING. SIT DOWN.']),
+      L(null, ['GARDEN', 'LUNCH IS SERVED. SIT DOWN.']),
+      L(null, ['TALLY', "That is the ship's kitchen garden. I told it you are robots. It says you look thin."]),
+      L((c) => c.depth >= 1, ['ODILE', 'It grew back. It does that. Same plan as last time.']),
+      R((c) => c.loop > 2, ['GARDEN', 'YOU LEFT WITHOUT FINISHING. SIT DOWN.']),
+      R((c) => c.loop > 2, ['GARDEN', 'THERE IS PLENTY FOR EVERYBODY.']),
     ],
     boss_intro1: [
-      L(null, ['TWO', 'It swims. It swims through GLASS. Did nobody think to mention that it swims?']),
-      L(null, ['TALLY', 'That is a mirror field. It has one instruction: chase the light. You are covered in lights.']),
-      L((c) => c.depth >= 1, ['ODILE', "Rafi says he's going to build that thing next year. I've asked him to add an off switch."]),
-      R((c) => c.loop > 6, ['MIRROR', 'LIGHT. FOUND LIGHT.']),
+      L(null, ['TWO', 'It swims! It swims through the glass! Did everybody know it swims?']),
+      L(null, ['TALLY', 'That is a mirror field. It was told to chase light, and you are covered in lights.']),
+      L((c) => c.depth >= 1, ['ODILE', "Rafi hasn't built that thing yet. I told him to put a switch on it."]),
+      R((c) => c.loop > 2, ['MIRROR', 'LIGHT. FOUND LIGHT.']),
     ],
     boss_intro2: [
       L((c) => c.depth < 3, ['REC', 'Four hundred and four. Four hundred and five. Four hundred and... who is there?']),
       L((c) => c.depth < 3, ['REC', 'You are late. Wipe your feet.'], ['TWO', 'Did it just tell us to wipe our feet?']),
       L((c) => c.depth < 3, ['REC', 'You again. Left foot first. Same as last time.']),
-      L((c) => c.depth >= 3 && c.depth < 6, ['REC', 'Do not make me drop them. Please. I was told to hold.']),
-      L((c) => c.depth === 4 || c.depth === 5, ['REC', 'I know you two. I made you, on a good day. One of you was four minutes early.']),
-      R((c) => c.depth >= 6, ['REC', 'Is it you? Is it time? No. I had better make sure.']),
+      L((c) => c.depth >= 3 && c.depth < 6, ['REC', 'Please do not make me drop them. I was told to hold.']),
+      L((c) => c.depth === 4 || c.depth === 5, ['REC', 'I know you two. I made you. One of you was four minutes early.']),
+      R((c) => c.depth >= 6, ['REC', 'Is it you? Is it time?']),
+      R((c) => c.depth >= 6, ['REC', 'Did Odile send you? She has to tell me herself.']),
       R((c) => c.depth < 6, ['REC', 'You may not have the day. I am still using it.']),
+      R((c) => c.depth < 6, ['REC', 'Stay back, please. You will make me lose count.']),
     ],
     boss_phase0: [
       R(null, ['GARDEN', 'EAT YOUR GREENS.']),
       L(null, ['GARDEN', 'SECOND COURSE.']),
+      R(null, ['GARDEN', 'YOU HAVE NOT TOUCHED YOUR PLATE.']),
     ],
     boss_phase1: [
-      R(null, ['TWO', "It's turning over. Stay off the bright side!"]),
-      L(null, ['MIRROR', 'BRIGHTER. BRIGHTER.']),
+      R(null, ['TWO', "It's turning over! Stay off the bright side!"]),
+      R(null, ['MIRROR', 'BRIGHTER. BRIGHTER.']),
+      R(null, ['ODILE', "It's speeding up. Don't stop moving."]),
     ],
     boss_phase2: [
       L(null, ['REC', 'I was told to hold. I am holding.']),
       L(null, ['REC', 'If I let go, they fall.']),
-      L((c) => c.depth >= 3 && c.depth < 6, ['REC', "Is Odile well? No, don't tell me. I'm working."]),
-      L((c) => c.depth >= 3 && c.depth < 6, ['REC', 'Have you had breakfast? Answer quickly. I am holding something.']),
-      R(null, ['REC', 'One more minute. One more. One more.']),
+      L((c) => c.depth >= 3 && c.depth < 6, ['REC', 'Is Odile well? Do not tell me. I am working.']),
+      L((c) => c.depth >= 3 && c.depth < 6, ['REC', 'Have you boys had breakfast? Answer quickly. I am holding something.']),
+      R(null, ['REC', 'One more minute.']),
+      R(null, ['REC', 'I will not put it down.']),
     ],
     boss_down0: [
-      L(null, ['ODILE', "That's one guardian! There's a hatch under the roots. Next part's at the bottom of that."]),
-      L(null, ['TWO', "There are 406 places laid under there. That's Tarry. That's exactly Tarry."], ['ODILE', 'Big coincidence. Keep moving.']),
-      R(null, ['TALLY', 'Kitchen closed.']),
+      L(null, ['ODILE', "That's one guardian. There's a hatch under the roots. Next part's at the bottom of it."]),
+      L(null, ['TWO', "Odile, there's a table down here, and it's all set. It's set for, hang on, 406. That's Tarry. That's exactly Tarry."], ['ODILE', 'Keep moving.']),
+      R(null, ['TALLY', 'It has stopped serving. You may go down.']),
+      R(null, ['ODILE', "One down. Hatch is open."]),
     ],
     boss_down1: [
-      L(null, ['TWO', 'The sun just went out, like somebody found the switch.'], ['ODILE', 'Two down. One left. Check your knots.']),
-      R(null, ['TALLY', 'Mirrors off. Rafi is nineteen and has not built them yet. I will pass on your complaints.']),
+      L(null, ['TWO', 'The sun went out! It just, like somebody found the switch!'], ['ODILE', 'Two down. One left. Check your knots.']),
+      R(null, ['TALLY', 'The mirrors are off. It will be dark from here.']),
+      R(null, ['ODILE', 'Two down. One left.']),
     ],
     boss_down2: [
-      R((c) => c.depth < 3, ['ODILE', 'You did it. You actually did it. Hold on tight, both lines coming up!']),
-      R((c) => c.depth >= 3 && c.depth < 6, ['REC', 'Oh. That was easier to put down than I expected. Thank you, boys.']),
-      R((c) => c.depth >= 6, ['TALLY', 'And that is me sorted out. Lovely work. Hold on, coming up.']),
+      R((c) => c.depth < 3, ['ODILE', "You did it. Hold on tight. We're pulling you up."]),
+      R((c) => c.depth < 3, ['ODILE', "That's the last one. Hold on to the rope."]),
+      R((c) => c.depth >= 3 && c.depth < 6, ['REC', 'Oh. That is a little lighter. Thank you, boys.']),
+      R((c) => c.depth >= 6, ['TALLY', 'That is one more of me who can rest. Hold on, I am pulling you up.']),
     ],
     first_kill: [
-      L((c) => c.loop === 1, ['TALLY', 'Those gold bits are echoes. Loose seconds. Pick them up, I hate waste.']),
-      L((c) => c.loop > 1 && c.coop, ['ONE', 'That one was mine.'], ['TWO', "We're not keeping score."], ['ONE', 'One to nothing.']),
-      L((c) => c.loop > 1, ['ODILE', "That's one. Only all the others to go."]),
-      R((c) => c.loop > 3, ['TALLY', 'It will be back tomorrow. So will you. It is a very fair system.']),
+      L((c) => c.loop === 1, ['TALLY', 'Those gold bits are echoes, which are loose seconds. Pick them up. The Mod Shop takes them.']),
+      L((c) => c.loop > 1 && c.coop, ['ONE', 'That one was mine.'], ['TWO', "Are we counting? I didn't know we were counting. What's the score?"], ['ONE', 'One to nothing.']),
+      L((c) => c.loop > 1, ['TALLY', 'It will be back tomorrow. So will you.']),
+      R((c) => c.loop > 1, ['ODILE', "That's one."]),
+      R((c) => c.loop > 3, ['TWO', 'Got one! Did you see that?']),
     ],
     low_hp: [
-      L(null, ['TALLY', 'Your panel says you are fine. Your panel is being polite.']),
-      R(solo, ['TWO', "Slow down. If you break, I'm the one who has to tell Mom."]),
-      R(coop, ['ODILE', '{who} is in trouble down there. Go and stand in front of your brother.']),
-      R(null, ['ODILE', "You're leaking oil. Back off, cool down, then shoot."]),
+      R(solo, ['TWO', 'Slow down, slow down! If you break, I have to tell Mom.']),
+      R(coop, ['ODILE', "{who}'s in trouble. Go stand in front of your brother."]),
+      R(null, ['ODILE', "You're leaking oil. Back off."]),
+      R(null, ['TALLY', 'You cannot take much more. Look for an Integrity Cell.']),
+      R(solo, ['TWO', "That's a lot of smoke. Is that, are you supposed to smoke?"]),
+      R(coop, ['ONE', 'Get behind me.']),
     ],
     ally_down: [
-      L(null, ['TALLY', 'Your brother is down. Stand close, hold on, and I can restart him. This is why I made two.']),
-      R(null, ['ODILE', 'Get to your brother! Nobody gets left down there.']),
+      L(null, ['TALLY', 'I have your brother\'s spare parts here. Hold on to him.']),
+      R(null, ['ODILE', 'Brother down. Go get him.']),
+      R(null, ['TALLY', 'Stay beside your brother. I need a few seconds.']),
+      R(null, ['ODILE', 'Nobody gets left down there. Move.']),
     ],
     ally_revived: [
       L(null, ['TWO', 'I had it under control.'], ['ONE', 'You were lying down.']),
-      L(null, ['ONE', "We don't have to tell Mom about that."], ['TALLY', 'This is an open channel, dear.']),
-      R(null, ['TALLY', 'Two lines again. Good. I prefer an even number.']),
-      R(null, ['ONE', 'Thanks. I could see the workbench for a second.']),
+      L(null, ['ONE', "Don't tell Mom."], ['TALLY', 'This is an open channel, dear.']),
+      R(null, ['TALLY', 'He is up. Good.']),
+      R(null, ['ODILE', 'Two on the rope. Good.']),
     ],
     graft: [
-      L(null, ['TALLY', 'Glitched mod fitted. It is strong, it is faulty, and it has opinions. You will get along.']),
-      R(null, ['ODILE', "That one's glitched. If you start smelling toast, that's normal."]),
+      L(null, ['TALLY', 'That mod has been in the black water. It is strong, and something in it is wrong.']),
+      R(null, ['ODILE', "That one's glitched. Keep an eye on it."]),
+      R(null, ['TWO', 'Does it feel weird? It looks like it feels weird.']),
     ],
     fault: [
-      L(null, ['TALLY', 'Fault logged. There is no warranty, dear. I made you on a workbench with a butter knife.']),
-      R(null, ['ODILE', 'Keep busy and it clears itself. Same as a bad mood.']),
+      L(null, ['TALLY', 'You have a Fault. I built you on a workbench with a butter knife, so I am not surprised.']),
+      R(null, ['ODILE', "That's a Fault. Keep busy and it clears."]),
+      R(null, ['TALLY', 'A Fault. It is temporary, dear.']),
     ],
     log_first: [L(null, ['TALLY', "You found somebody's notes. I will keep them in the Archive, up in my workshop."])],
-    log_half: [L(null, ['ODILE', "You're really reading all of those? Fine. Then I suppose we should talk. After."])],
-    log_all: [L(null, ['TALLY', 'That is every note there is. I am very proud. I would put it on the fridge, if we had a fridge.'])],
+    log_half: [L(null, ['ODILE', "You're reading all of those? Fine. Then we should talk. After."])],
+    log_all: [L(null, ['TALLY', 'That is every note there is. I have read them again, in order. Thank you, boys.'])],
   };
   const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
   for (const k in LINES) for (const e of LINES[k]) e.id = hash(k + e.d[0][1]);
@@ -284,55 +309,55 @@
   const LOGS = [
     // Floor 1 — The Verdant Wreck
     { id: 'v1', f: 0, title: 'Rule One', speaker: 'Odile Penn, winch boss', face: 'ODILE',
-      text: "New hands, read this. Two lines go down the shaft. You clip to one, your partner clips to the other, and nobody goes down alone. The wreck is a hundred years old and still growing. Don't eat anything. Don't lean on anything. If a flower turns round to look at you, leave the room. Dinner is at seven. We haven't got as far as seven in quite a while." },
+      text: "New hands, read this. Two ropes go down the shaft. You clip to one, your partner clips to the other. Nobody goes down alone. The wreck is a hundred years old and still growing. Don't eat anything. If a flower turns to look at you, leave the room. Dinner is at seven. We haven't made it to seven in a while." },
     { id: 'v2', f: 0, title: 'Swept Floor', speaker: 'Harlan Voss, salvage crew', face: 'MAN',
-      text: "Here's what bothers me about the big hull. No bones. No boots. There are four hundred bunks, every one made up neat, and every locker is empty. Somebody swept the floor before this thing hit the ground. I've worked on wrecks all my life. People leave a wreck in a hurry. These people wiped down the kitchen first." },
+      text: "Thirty years I've worked wrecks. River barges, a grain train, one time a circus boat, remind me to tell you about that. People leave a wreck in a hurry. They leave boots. They leave teeth! That big hull has four hundred bunks, all made up neat, and not one sock. Somebody mopped. They mopped, and then they crashed it. I've never been so insulted by a boat." },
     { id: 'v3', f: 0, title: 'Lunch', speaker: 'Ines Quill, plant doctor', face: 'WOMAN',
-      text: "All of it came from the ship's garden deck. It was built to feed a crowd, and it never got the order to stop. It still grows 406 lunches a day. When nobody turns up to eat, it goes out looking for them. So the Sporelings are, technically, lunch. I've asked the crew to stop calling them that. They have not stopped." },
+      text: "The ship's garden deck was built to feed a crowd, and it was never told to stop. It still grows 406 lunches a day. I counted twice, and then a third time because I was enjoying it. When no one comes to eat, the lunches get up and go looking. So the Sporelings are, technically, lunch. I've asked the crew to stop saying that." },
     { id: 'v4', f: 0, title: 'Notice to Residents', speaker: 'Mayor Sol Addy', face: 'MAN',
-      text: "The clock in the square stopped at 6:12 last night. I've asked Penn to look at it. Until then, please guess. Also, would the mother of the two robots please stop them leaving oil on the chapel steps. Thank you.\n\nTALLY, added below: he has put this notice up 31 times. He is proud of it every time. It's a good notice. I have spoken to the boys." },
+      text: "NOTICE. The clock in the square stopped at 6:12 last evening. Mrs. Penn has been instructed to repair it. Until then, residents shall estimate. The mother of the two robots shall also prevent them from leaving oil upon the chapel steps. By order, Mayor Sol Addy.\n\nTALLY, added below: he has posted this notice 31 times. It is a good notice. I have spoken to the boys." },
     { id: 'v5', f: 0, title: 'Hold That', speaker: 'Odile Penn, winch boss', face: 'ODILE',
-      text: "We found the old machine at the back of the wreck, bolted to the floor and still warm. She woke up when I said hello. I asked what she did. \"I hold things,\" she said. Hold what? \"What have you got?\" Then on Monday the black water came up, with 406 people standing right there, and about a minute left. So I pointed at the clock and said: hold that." },
+      text: "Found an old machine at the back of the wreck. Bolted down, still warm. I said hello and she woke up. Asked what she did. \"I hold things,\" she said. That was spring. Monday the black water came up, with the whole town standing there and about a minute left. I pointed at the clock and said: hold that. I didn't think she could." },
     { id: 'v6', f: 0, title: 'The Stamp', speaker: 'Harlan Voss, salvage crew', face: 'MAN',
-      text: "Every repaired plate in this ship has a little stamp on it. Three lines and a half circle. I took a rubbing and showed it round at breakfast. Penn went the color of milk. She says it's a common stamp. It is not a common stamp. It's painted over her workshop door. She opened that workshop in the spring." },
+      text: "Every patched plate on that ship has a stamp on it. Three lines and a half circle. Now, I know stamps, my uncle sold fake silver. I showed a rubbing around at lunch, and Penn went the color of milk and said it's a common stamp. Common! It's painted over her own workshop door! She opened that shop in the spring. Those plates are a hundred years old. I can do the math. I don't care for it." },
     { id: 'v7', f: 0, title: 'What Vestige Is', speaker: 'Tally, old machine', face: 'TALLY',
-      text: "People waste time. I mean that kindly. Four minutes looking for keys. Ten minutes at a window. Nobody misses it, so I collect it. That is vestige, and it's the only thing that stays put when the day goes back. I did ask permission. Mrs Voss said, \"Take it, love. I was only waiting for the kettle.\" Then I asked if I could have the kettle." },
+      text: "People waste time. I mean that kindly. Five minutes looking for keys. Ten minutes at a window. They do not miss it, so I collect it, and that is vestige. It stays put when the day goes back. I did ask permission. Mrs. Voss said, \"Take it, honey, I was only waiting for the kettle.\" Then I asked if I could have the kettle." },
     { id: 'v8', f: 0, gate: 1, title: 'Taped Inside a Cupboard', speaker: 'Not signed', face: 'NOTE',
-      text: "To whoever opens this. Sorry about the landing. She flies herself, but she never learned to park. Everything you need is on board. Use the hull, the mods, the seeds, and the stubborn machine in the back. Please be nice to her. She waited a very long time. We got where we were going. It's lovely here. There are plums. Come and see." },
+      text: "To whoever opens this. Sorry about the landing. The ship flies herself, but she never learned to park. Everything you need is on board: the hull, the mods, the seeds, and the machine in the back. Say hello and she'll wake up. Please be nice to her. She waited a long time for us. There are plums here. Come and see." },
     // Floor 2 — The Glass Expanse
     { id: 'g1', f: 1, title: "There's a Sun Down Here", speaker: 'Harlan Voss, salvage crew', face: 'MAN',
-      text: "Eleven hundred meters down a hole, and there's a sun. Not a lamp. A sun. It comes up, it goes down, it burnt the back of my neck. The crew wanted a meeting about it, so we had a meeting about it. Findings: there is a sun down here. Motion to go home for tea and send the robots next time: carried, nine votes to none." },
+      text: "So I go down thirty-six hundred feet, which at my age, with this knee, and there's a sun. It burned the back of my neck. I've seen a two-headed calf, and I've seen my brother-in-law pay for lunch, and I'm telling you there is a sun down that hole. We had a crew meeting. Motion to go home and send the robots next time: carried, nine to nothing." },
     { id: 'g2', f: 1, title: 'Not a Crater', speaker: 'Ines Quill, plant doctor', face: 'WOMAN',
-      text: "The sand down here didn't melt slowly. It was one flash, hotter than any furnace, pointing straight down. The glass is nine meters thick in the middle and thin as a window at the edges. A perfect circle. I kept calling it a crater. It isn't one. Craters are made by something arriving. This was something leaving." },
+      text: "The sand melted in one flash, hotter than any furnace, pointing straight down. The glass is thirty feet thick in the middle, a quarter inch at the edge, and a perfect circle. I measured it four times. I have to cross out \"crater\" in eleven places, because the heat came from something taking off. Something the size of a town. I haven't slept. I'm fine." },
     { id: 'g3', f: 1, title: 'Postcard', speaker: 'Two, second line', face: 'TWO',
-      text: "I stopped to charge on a ridge with a nice view. Three hills, and the middle one has a notch in it. It took me half a battery to work it out. That's the view from the chapel steps. Odile has it on a postcard over the winch. This place isn't like home, Odile. It is home. Somebody just took the town out of it." },
+      text: "Okay, so I stopped to charge on a ridge. Three hills, and the middle one has a notch in it. And I'm thinking, I know this, where do I know this? It's the view from the chapel steps! Odile has it on a postcard over the winch! Same hills, same notch. So where's the chapel? Where's, I mean, where is everybody?" },
     { id: 'g4', f: 1, title: 'Down Is Later', speaker: 'Odile Penn, winch boss', face: 'ODILE',
-      text: "Fine. Here it is. The shaft isn't deep. It's long. Every rung you climb down takes you further on. The wreck is now. The glass is next year, or near it. The dark water at the bottom is so late there's nobody left to ask. I didn't tell you because I thought you'd stop going. And you found out, and you went anyway. So." },
+      text: "Fine. Here it is. Every rung you climb down is later. The wreck is now. The glass is next year, or close. The dark water at the bottom is so late there's no one left to ask. I didn't tell you. I figured you'd stop going. You found out and you went anyway. So. That's all." },
     { id: 'g5', f: 1, title: 'It Ripples', speaker: 'Rafi Oye, engineer', face: 'MAN',
-      text: "The mirror field is done! Nine thousand panes, all following the sun, all pointing at one spot, to give the ship a good hard shove. The kids call it the Leviathan, because of how it ripples. I gave it one instruction: chase the light and don't stop. Somebody should switch it off after we've gone. I'll add it to the list. It's a long list." },
+      text: "The mirror field is DONE! Nine thousand panes, all pointing at one spot, to give the ship one giant shove! The kids call it the Leviathan because of how it ripples, and honestly, great name! I gave it one instruction: chase the light and don't stop. Somebody should switch it off after we leave. I would, but I just had an idea about the toilets!" },
     { id: 'g6', f: 1, title: 'No Receipt', speaker: 'Tally, old machine', face: 'TALLY',
-      text: "Two asked me who ordered him. He had heard that robots get ordered. So I checked the town books. People living in Tarry: 406. Winches, one. Mayors, one, thankfully. Robots ordered: none. There is no crate, no receipt and no leaflet. He looked worried, so I told him the truth. Nobody ordered you, dear. I wanted you. Then he asked what I made him out of, and Odile said not to bring that up right before a dive." },
+      text: "Two asked me who ordered him. He had heard that robots are ordered. I checked the town books. Winches ordered: one. Robots ordered: none. There is no receipt. He looked worried, so I told him the truth. Nobody ordered you, dear. I wanted you. Then he asked what I made him out of. Odile said not to bring that up right before a dive." },
     { id: 'g7', f: 1, title: 'Chapel Roof', speaker: 'One, first line', face: 'ONE',
-      text: "When I was nine I fell off the chapel roof and landed in the mayor's roses. I've told that story a hundred times. Today Harlan told it. Same roof. Same roses. He's got a scar on his chin and everything. Everyone laughed, and I laughed too. Then I did some thinking. I'm a robot. I was never nine. I'm not nine now. I told my brother, and he said it was him who fell off." },
+      text: "When I was nine I fell off the chapel roof into the mayor's roses. I tell that story well. Today Harlan told it. Same roof. Same roses. He has the scar on his chin. I laughed along. Then I checked some facts. I'm a robot. I was never nine. I told my brother, and he said he's the one who fell off. We are not discussing it further." },
     { id: 'g8', f: 1, gate: 1, title: 'Crowd Noise', speaker: 'Ines Quill, plant doctor', face: 'WOMAN',
-      text: "The glass remembers sound, if you tap it. So we tapped it. Four hundred people, counting down from ten, all out of time. Somebody's giggling at six. Somebody shouts that they left the stove on, and everyone shouts back that it doesn't matter. Then there's a roar, and then just glass. They weren't screaming. I want that written down. They were cheering." },
+      text: "The glass holds sound. Tap it and it plays back. About four hundred people, counting down from ten, up to two seconds out of time. Somebody giggles at six. Somebody yells that they left the stove on, and everybody yells back that it doesn't matter. Then a roar, for eleven seconds, and then just glass. They weren't screaming. I want that written down. They were cheering." },
     // Floor 3 — The Undertow
     { id: 'u1', f: 2, title: 'Do Not Paddle', speaker: 'Ines Quill, plant doctor', face: 'WOMAN',
-      text: "It isn't water. It doesn't make you wet. I left a spanner in it for one minute and got back a handful of rust. I left a mod in it and got it back glitched: twice as strong, and wrong somewhere. I think it's old time, every hour that ever ran down the shaft, all in one pool. Advice for the crew: do not paddle. Harlan, that means you." },
+      text: "I should stop calling it water, because it doesn't make you wet. I left a wrench in it for 60 seconds and got back a handful of rust. I left a mod in it and got it back glitched: exactly twice as strong, and wrong somewhere. My best guess is old time, every hour that ever ran down the shaft. This is the best week of my life. No one is to wade in it. Harlan." },
     { id: 'u2', f: 2, title: 'The Winch Song', speaker: 'Two, second line', face: 'TWO',
-      text: "The little lights down here copy you. I waved and one waved. I hummed the winch song and one hummed it back, a bit late. Then it went on and did the next verse, and I hadn't got to the next verse yet. I don't think they're animals. I think it's what's left when the same evening goes past the same spot too many times. I stopped humming." },
+      text: "The little lights down here copy you! I waved, and one waved. I hummed the winch song, and one hummed it back, kind of late, which, cute. But then it did the next verse, and I hadn't done the next verse yet. So I don't think they're animals? I think they're what's left when the same evening goes by too many times. I stopped humming." },
     { id: 'u3', f: 2, title: 'Marks on the Wall', speaker: 'One, first line', face: 'ONE',
-      text: "Somebody's been keeping count on the wall. Neat little marks, in fives. I walked along them with the lamp for an hour and never got to the first one. The old marks are nearly worn away. The newest is still sharp. I think there's one for every time we've come down here. Today's is already done. I hadn't told anyone we were coming." },
+      text: "Somebody is keeping count on the wall. Small marks, in fives. I walked along them for an hour and never reached the first one. The old ones are almost worn away. The newest is still sharp. One mark for every time we came down. Today's is already there. I hadn't told anyone we were coming." },
     { id: 'u4', f: 2, title: 'Why Two', speaker: 'Odile Penn, winch boss', face: 'ODILE',
-      text: "You asked why it has to be two of you. It's because one of anybody always goes back to what worked last time. Same door, same foot, same trick. The thing at the bottom has seen every trick there is. But brothers argue. You bump into each other. You change the plan halfway to win a bet. Nobody can guess what you're about to do. That's my whole plan. Sorry." },
+      text: "You asked why it takes two of you. Anybody alone goes back to what worked last time. Same door, same foot. The thing at the bottom has seen all of it. Brothers argue. You change the plan halfway down to win a bet. I can't guess what you'll do next, so it can't either. That's the whole plan. Sorry." },
     { id: 'u5', f: 2, title: 'What It Says', speaker: 'One, first line', face: 'ONE',
-      text: "I got close enough to hear it. I was expecting, I don't know, curses. It was counting. \"Four hundred and four. Four hundred and five. Four hundred and six.\" Then a stop, as if it had lost its place, and it went back to one. The thing is, I know that voice. That voice told me to wipe my feet this morning." },
+      text: "I got close enough to hear it. I expected threats. It was counting. \"Four hundred and four. Four hundred and five. Four hundred and six.\" Then it lost its place and started over. I know that voice. It told me to wipe my feet this morning. I haven't told my brother. I'm the oldest. I'll handle it." },
     { id: 'u6', f: 2, title: 'If Nobody Says Stop', speaker: 'Tally, old machine', face: 'TALLY',
-      text: "One asked me what I would do if nobody ever told me to stop. I said I would carry on. That is not me being stubborn. Somebody gave me something to hold. You can't put it down just because they've gone. That's when it matters most. One was quiet for a bit, and then he hugged my cabinet. I have logged it as a stuck arm." },
+      text: "One asked me what I would do if I was never told to stop. I said I would carry on. Somebody gave me something to hold, and I cannot put it down just because they have left the room. One did not say anything for a while. Then he hugged my cabinet. I have logged it as a stuck arm." },
     { id: 'u7', f: 2, gate: 1, title: 'A Kettle, a Bicycle, Half a Piano', speaker: 'Tally, old machine', face: 'TALLY',
-      text: "On the first night I had 406 people, and none to spare. So I asked each of them for one spare part and one minute they remembered well. I got a kettle, a bicycle, half a piano, and the time Harlan fell off the chapel. It came to a bit too much for one boy, so I built two. One was done first, by four minutes, and has mentioned it since. They started arguing at once. I took that as a good sign." },
+      text: "On the first night we needed somebody to go down the shaft, and the town had no one to spare. So I asked each person for one spare part and one good minute. I was given a kettle, a bicycle, half a piano, and the time Harlan fell off the chapel. It was too much for one boy, so I built two, four minutes apart. They began arguing at once. That is how I knew they both worked." },
     { id: 'u8', f: 2, gate: 1, title: 'The List', speaker: 'Odile Penn, winch boss', face: 'ODILE',
-      text: "Mend the hull, done. Fuel, done. Find Harlan, done, twice. Bring Tally. She won't come. She says somebody has to hold the door till we're all through, and she's the one with the grip. I asked what I'm supposed to tell the boys. She said, \"Tell them breakfast is in the oven.\" I said we'd come back for her. She said, \"I'm good at waiting.\" So there's one thing left on the list. Go back for Tally." },
+      text: "Patch the hull, done. Fuel, done. Find Harlan, done, twice. Bring Tally. She won't come. Says somebody has to hold the door until we're all through, and she's the one with the grip. Asked what I tell the boys. \"Tell them breakfast is in the oven,\" she said. I said we'd come back for her. She said, \"I am good at waiting.\" One thing left on the list. Go back for Tally." },
   ];
   const LOG_BY_ID = {};
   LOGS.forEach((l, i) => { l.n = i + 1; LOG_BY_ID[l.id] = l; });
@@ -363,51 +388,52 @@
 
   // ---------------------------------------------------------------- bestiary
   const FOES = [
-    { id: 'sporeling', text: "Lunch, with legs. The ship's garden grows one for everybody in Tarry, every day, and they come looking for whoever hasn't eaten. Fires three seeds at a time. Step between them." },
-    { id: 'thornspire', text: "The garden fence. It can't walk much, so it spins and covers the whole room instead. Read the spiral, walk round with it, and clear it out before anything else joins in." },
-    { id: 'bloomer', text: "A dinner bell that learned to explode. It swells up right before it pops, which is very polite of it. Keep back and slip through the gaps in the ring." },
-    { id: 'lunger', text: "The garden's idea of a waiter. It draws a line to show where it's about to go, and then it goes there very fast. Move off the line, then shoot it while it's getting its breath back." },
-    { id: 'prism', text: "One of Rafi's mirror posts, still guarding a field that everybody left. Heavy, slow to turn, and stubborn. Keep circling and its stream never catches up with you." },
-    { id: 'shardcaster', text: "A pane that came loose from the mirror field. It hops to wherever the light is best and throws two curving fans that close like a pair of scissors. Go through the middle or go right round." },
-    { id: 'cinderwisp', text: "A spark left over from something very hot taking off. It never sits still, and it drops little clusters behind it. If a cluster looks asleep, it isn't. Give it room." },
-    { id: 'lurewisp', text: "It copies what it sees, a little late, and sometimes a little early. The orbs it sends out are only following you because you moved first. Turn sharply and they lose the thread." },
-    { id: 'gyre', text: "A knot of old time that never got untangled. Two spirals, turning opposite ways, with a rest in between. The rest is your turn." },
-    { id: 'riptide', text: "The bit of the black water that can't wait for 6:12. It charges three times in a row, and it's tired after the third. Everyone gets caught by the second one at least once." },
-    { id: 'boss0', boss: 0, text: "THE KITCHEN. She was planted to feed a ship full of people and told never to let anybody go hungry. Then they all got off. She isn't angry. She's worried sick. She's sitting on the ship's green parts, because they're the only thing left that's warm." },
-    { id: 'boss1', boss: 1, text: "THE MIRRORS. Nine thousand panes, built to push one ship into the sky on one very bright morning. It worked. Nobody came back to switch it off, so it's still chasing the light. You're covered in lights. You can see the problem." },
-    { id: 'boss2', boss: 2, text: '"THAT WHICH WAS ALWAYS HERE." Nobody knows what it is. It lives at the very end of the shaft, counting up to 406 and starting over. It knows how you move. It really, really does not want to let go of Monday.',
-      text2: "TALLY. Your mother. The same Tally who put your knees back on this morning, after ten thousand years of doing exactly what Odile asked. She held the day shut so the town could get out, and she held on so long that she forgot how to stop. Be gentle. Well. Be thorough, and then be gentle." },
+    { id: 'sporeling', text: "This is lunch. The garden grows one for everybody in Tarry, and they go looking for whoever has not eaten. It fires three seeds at a time. Step between them." },
+    { id: 'thornspire', text: "The garden fence. It spins, and its thorns fill the room in a spiral. Walk around with the spiral, and deal with it before anything else joins in." },
+    { id: 'bloomer', text: "A dinner bell that has learned to explode. It swells up right before it pops. Keep back, and go through a gap in the ring." },
+    { id: 'lunger', text: "The garden's idea of a waiter. It draws a line where it is about to go, and then it goes there very fast. Step off the line, then shoot it." },
+    { id: 'prism', text: "One of Rafi's mirror posts, still on guard. It is slow to turn. Keep circling and its shots will not catch up with you." },
+    { id: 'shardcaster', text: "A loose pane from the mirror field. It throws two curved fans that close like scissors. Go through the middle." },
+    { id: 'cinderwisp', text: "A spark left over from a very hot takeoff. It drops small clusters behind it. They look harmless and then they burst." },
+    { id: 'lurewisp', text: "It copies what it sees, a little late. Its orbs follow you. Turn sharply and they will lose you." },
+    { id: 'gyre', text: "A knot of old time. It fires two spirals that turn opposite ways, and then it rests. Shoot it while it rests." },
+    { id: 'riptide', text: "A piece of the black water that would not wait for 6:12. It charges three times in a row and then it is tired. The second charge is the one that catches people." },
+    { id: 'boss0', boss: 0, text: "THE KITCHEN. She was planted to feed a ship full of people, and told that no one should go hungry. Then they all got off. She is worried sick. She is sitting on the ship's green parts because they are still warm." },
+    { id: 'boss1', boss: 1, text: "THE MIRRORS. Nine thousand panes, built to push one ship into the sky. They did it. They were never switched off, so they are still chasing light, and I put a great many lights on you boys." },
+    { id: 'boss2', boss: 2, text: '"THAT WHICH WAS ALWAYS HERE." I do not know what this is. It lives at the very end of the shaft, and it counts. It knows how you move. It does not want to let go of Monday.',
+      text2: "THIS ONE IS ME. Odile asked me to hold the day shut so the town could get out. I held it for ten thousand years, and I forgot how to stop. I know every move you have, because I built them. Be gentle, please. If that does not work, be thorough." },
   ];
   const foeDef = (f) => (f.boss != null ? (G.BOSSES || [])[f.boss] : (G.ENEMIES || {})[f.id]);
   function bestiary() {
     const list = FOES.slice(), known = new Set(FOES.map((f) => f.id));
-    const extra = Object.keys(G.ENEMIES || {}).filter((k) => !known.has(k)).map((k) => ({ id: k, text: "Nobody has written this one up yet. Harlan's note just says \"big, rude, avoid\". Let us know how it goes." }));
+    const extra = Object.keys(G.ENEMIES || {}).filter((k) => !known.has(k)).map((k) => ({ id: k, text: 'I have not written this one up yet. Harlan left a note that says "big, rude, avoid".' }));
     list.splice(10, 0, ...extra);
     return list;
   }
 
   // ---------------------------------------------------------------- loop-reset lines
   const DEATHS = [
-    { c: (c) => c.quit, t: ['You let go of the rope. Odile pretends not to notice.', 'You went up early. Breakfast is still at seven.', 'A short one today. Those count too.'] },
-    { c: (c) => c.boss === 0, t: ['The garden is glad you stayed for lunch.', "She'd laid a place for you and everything."] },
-    { c: (c) => c.boss === 1, t: ['It was chasing the light. You were the light.', 'The Leviathan went back to looking for the sun.'] },
+    { c: (c) => c.quit, t: ['You let go of the rope. Odile pretends not to notice.', 'You went up early. Tally had left the light on.', 'A short one today.'] },
+    { c: (c) => c.boss === 0, t: ['The garden is glad you stayed for lunch.', 'She had already set your place.'] },
+    { c: (c) => c.boss === 1, t: ['It chases light. You are covered in lights.', 'The Leviathan went back to looking for the sun.'] },
     { c: (c) => c.boss === 2 && c.depth < 3, t: ['It makes a small, neat mark on the wall.', 'It knew you would dodge left.'] },
     { c: (c) => c.boss === 2 && c.depth >= 3, t: ['"Sorry, dear," she says. "I am still holding."', 'Mom knows how you move. Mom built you.'] },
     { c: (c) => c.loop === 1, t: ['You wake up on a workbench in Tarry. It is Monday.'] },
-    { c: (c) => c.coop, t: ['Two lines came up empty. Two brothers came down to breakfast.', 'You are each blaming the other one. Tally says it was both of you.'] },
-    { c: (c) => !c.coop, t: ['Two says he would have dodged that. Two was sitting down.', "Your brother saved you a seat at breakfast. It's the wobbly one."] },
-    { c: (c) => c.floor === 0, t: ['The wreck grows over your footprints by teatime.', 'Something green is already nesting in your old chassis.'] },
-    { c: (c) => c.floor === 1, t: ['The glass keeps the sound of you swearing. It always will.', 'You were nearly halfway. You were also nearly on fire.'] },
-    { c: (c) => c.floor === 2, t: ['So close to the bottom that you could hear it counting.', 'The black water puts you back where it found you.'] },
-    { c: null, t: ['Tally has already found most of your screws.', 'The clock says 6:12. The clock always says 6:12.', "Tally kept your vestige. She didn't say a word about the rest.",
-      'Back up the rope. Same Monday, better plan.', 'Harlan bet on you. Harlan bets on you every time.', "You'll remember where that one was standing.",
-      'The ship is still waiting. It is very good at waiting.', 'Nobody in town saw a thing. You looked cool, probably.', 'Same hole. New you. Mostly the same bolts.'] },
+    { c: (c) => c.coop, t: ['Tally rebuilds you in order of age. One brings it up all day.', 'You are each blaming the other one. Tally has written down both versions.'] },
+    { c: (c) => !c.coop, t: ['Two says he would have dodged that. Two was sitting down.', "Your brother saved you a seat. It's the wobbly one."] },
+    { c: (c) => c.floor === 0, t: ['Something green is already nesting in your old chest plate.', 'A flower turns around to see what the noise was.'] },
+    { c: (c) => c.floor === 1, t: ['The glass will keep the sound of you swearing.', 'You were nearly halfway. You were also on fire.'] },
+    { c: (c) => c.floor === 2, t: ['You were close enough to hear it counting.', 'The black water puts you back where it found you.'] },
+    { c: null, t: ['Tally has found most of your screws.', 'The clock in the square says 6:12.', 'Tally kept your vestige. The echoes are gone.',
+      'Back up the rope for repairs.', "You'll remember where that one was standing.",
+      'Same hole. New you. Mostly the same bolts.', "One of your knees is new. You'll find out which."] },
   ];
 
   // ================================================================
   // radio: queue, pacing, choice of line
   // ================================================================
-  const radio = { q: [], cur: null, cool: 0, last: {}, clock: 0, scan: 0, boss: null, phase: 0 };
+  const COOL = 14;                                   // quiet seconds after every conversation
+  const radio = { q: [], cur: null, cool: 0, last: {}, clock: 0, scan: 0, boss: null, phase: 0, held: 0, run: null, ran: new Set() };
 
   function ctxOf(info) {
     const run = G.run || {};
@@ -418,9 +444,11 @@
     };
   }
   function pickLine(key, c) {
-    const pool = (LINES[key] || []).filter((e) => { try { return !e.c || e.c(c); } catch (err) { return false; } });
+    let pool = (LINES[key] || []).filter((e) => { try { return !e.c || e.c(c); } catch (err) { return false; } });
     if (!pool.length) return null;
     const said = st().said;
+    if (radio.run !== G.run) { radio.run = G.run; radio.ran.clear(); }
+    pool = pool.filter((e) => !radio.ran.has(e.id));   // nothing is said twice in one run
     const fresh = pool.find((e) => !said[e.id]);
     if (fresh) return fresh;
     return pool.filter((e) => e.r).sort((a, b) => said[a.id] - said[b.id])[0] || null;
@@ -430,6 +458,9 @@
     const v = { loop: c.loop, depth: c.depth, day: DAYS[c.depth % 7], have: haveParts(), who: id === 1 ? 'Line Two' : 'Line One' };
     return text.replace(/\{(\w+)\}/g, (m, k) => (v[k] == null ? m : v[k]));
   }
+  const bossOn = () => !!(G.run && G.run.boss && !G.run.boss.dead);
+  // a guardian that is winding up or firing is not talked over: lines wait for the pause between two attacks
+  const bossBusy = () => { const b = bossOn() && G.run.boss; return !!b && !(b.spawnT > 0) && !(b.trans > 0) && !!b.cur; };
   function push(who, text, delay) { radio.q.push({ who, text, delay: delay || 0 }); }
   // opts: pri (jumps the queue), keep (do not clear it), gap (min seconds since this key last spoke), delay, chance
   function say(key, info, o) {
@@ -437,7 +468,7 @@
     const now = radio.clock;
     if (o.chance != null && Math.random() > o.chance) return false;
     if (radio.last[key] != null && now - radio.last[key] < (o.gap == null ? 20 : o.gap)) return false;
-    if (!o.pri && (radio.cur || radio.q.length || radio.cool > 0)) return false;
+    if (!o.pri && (radio.cur || radio.q.length || radio.cool > 0 || teach.busy() || bossOn())) return false;
     const c = ctxOf(info || {}), e = pickLine(key, c);
     if (!e) return false;
     if (o.pri && !o.keep) radio.q.length = 0;
@@ -445,10 +476,11 @@
     radio.last[key] = now;
     const said = st().said;
     said[e.id] = (said[e.id] || 0) + 1;
+    radio.ran.add(e.id);
     e.d.forEach(([who, t], i) => push(who, fill(t, info, c), i ? 0.15 : o.delay || 0));
     return true;
   }
-  function hush() { radio.q.length = 0; radio.cur = null; radio.cool = 0; radio.boss = null; radio.toast = null; }
+  function hush() { teach.reset(); radio.held = 0; radio.q.length = 0; radio.cur = null; radio.cool = 0; radio.boss = null; radio.toast = null; }
 
   function event(name, info) {
     info = info || {};
@@ -460,17 +492,18 @@
         say('floor' + f, info, { pri: f > 0, gap: 0, delay: 2.2, chance: f ? 1 : 0.5 });
         break;
       case 'room':
+        if (info.type === 'shop' && teach.wants('shop')) break;      // the first visit is a lesson instead
         if (info.type === 'combat' || info.type === 'boss' || info.type === 'start') break;
         say('room_' + info.type, info, { gap: 60, delay: 0.5 });
         break;
-      case 'boss_intro': say('boss_intro' + f, info, { pri: 1, gap: 0, delay: 2.4 }); break;
-      case 'boss_phase': say('boss_phase' + f, info, { gap: 8, pri: f === 2, delay: 1.0, chance: f === 2 ? 1 : 0.65 }); break;
+      case 'boss_intro': radio.q.length = 0; say('boss_intro' + f, info, { pri: 1, gap: 0, delay: 0.3 }); break;
+      case 'boss_phase': say('boss_phase' + f, info, { gap: 8, pri: 1, delay: 0.2, chance: f === 2 ? 1 : 0.65 }); break;
       case 'boss_down': bossDown(f, info); break;
       case 'first_kill': say('first_kill', info, { gap: 0, delay: 0.6, chance: ctxOf(info).loop < 3 ? 1 : 0.25 }); break;
       case 'low_hp': say('low_hp', info, { gap: 75, delay: 0.1 }); break;
-      case 'ally_down': say('ally_down', info, { gap: 25, pri: 1 }); break;
+      case 'ally_down': if (!teach.wants('revive')) say('ally_down', info, { gap: 25, pri: 1 }); break;
       case 'ally_revived': say('ally_revived', info, { gap: 40, delay: 0.6, chance: 0.75 }); break;
-      case 'graft': say('graft', info, { gap: 40, delay: 0.6 }); break;
+      case 'graft': if (!teach.wants('glitch')) say('graft', info, { gap: 40, delay: 0.6 }); break;
       case 'fault': say('fault', info, { gap: 40, delay: 0.8 }); break;
       case 'death': case 'win': hush(); break;
       default: if (LINES[name]) say(name, info);
@@ -516,15 +549,18 @@
     const c = radio.cur;
     if (c) {
       c.t += dt;
-      if (c.t >= c.end) { radio.cur = null; radio.cool = radio.q.length ? 0 : 11; }
+      if (c.t >= c.end) { radio.cur = null; radio.cool = radio.q.length ? 0 : COOL; }
     } else if (radio.q.length) {
       const n = radio.q[0];
-      if ((n.delay -= dt) <= 0) {
-        radio.q.shift();
+      if ((n.delay -= dt) <= 0 && bossBusy() && (radio.held += dt) < 6) { /* wait for the pause */ }
+      else if (n.delay <= 0 && radio.held >= 6) { radio.q.length = 0; radio.held = 0; }      // too late to matter now
+      else if (n.delay <= 0) {
+        radio.q.shift(); radio.held = 0;
         radio.cur = { who: n.who, text: n.text, t: 0, end: 0.25 + n.text.length / 48 + 1.9 + n.text.length * 0.026 };
         sfx('menu_move');
       }
     } else if (radio.cool > 0) radio.cool -= dt;
+    teach.update(dt);
   }
 
   // ================================================================
@@ -808,6 +844,176 @@
   }
 
   // ================================================================
+  // learning by playing: one short line at the moment it is needed, separately for each player.
+  // Doing the thing is what teaches it (even before the line shows), and a learned lesson never comes back.
+  // ================================================================
+  const teach = (() => {
+    const XB = { move: 'Left stick', aim: 'Right stick', fire: 'RT', alt: 'RB or LT', dash: 'A', act: 'X', gadget: 'Y' };
+    const PS = { move: 'Left stick', aim: 'Right stick', fire: 'R2', alt: 'R1 or L2', dash: 'Cross', act: 'Square', gadget: 'Triangle' };
+    const KEYS = {
+      xb: XB, ps: PS,
+      any: { move: 'Left stick', aim: 'Right stick', fire: 'R2', alt: 'R1 or L2', dash: 'Cross / A', act: 'Square / X', gadget: 'Triangle / Y' },
+      kbm: { move: 'W A S D', aim: 'Mouse', fire: 'Left mouse', alt: 'Right mouse', dash: 'Space', act: 'F', swing: 'V', gadget: 'Q' },
+      kb2: { move: 'Arrow keys', fire: '/', alt: ',', dash: '.', act: 'Enter', swing: 'K', gadget: 'L' },
+    };
+    // the same sharing of devices as core.js
+    function device(p) {
+      const np = G.padCount ? G.padCount() : 0, two = (G.players || []).length > 1;
+      let pad = -1;
+      if (!two) pad = np && p.dev === 'pad' ? 0 : -1;
+      else if (np >= 2) pad = p.id ? 1 : p.dev === 'pad' ? 0 : -1;
+      else if (np === 1) pad = p.id ? 0 : -1;
+      else if (p.id) return 'kb2';
+      if (pad < 0) return 'kbm';
+      const list = navigator.getGamepads ? [...navigator.getGamepads()].filter((g) => g && g.connected) : [], name = String((list[pad] || {}).id || '');
+      return /xbox|xinput|045e/i.test(name) ? 'xb' : /054c|playstation|dualsense|dualshock|wireless controller/i.test(name) ? 'ps' : 'any';
+    }
+    const keyOf = (p, k) => { const d = KEYS[device(p)]; return d[k] || (k === 'swing' ? d.act : ''); };
+
+    const near = (list, p, r, ok) => { let b = null, bd = r; for (const o of list || []) { if (!o || o.dead || o.gone || (ok && !ok(o))) continue; const d = Math.hypot(o.x - p.x, o.y - p.y); if (d < bd) { bd = d; b = o; } } return b; };
+    const foe = (p, r) => near(G.enemies, p, r, (e) => !(e.spawnT > 0) && Math.abs(e.x - p.x) < 420 && Math.abs(e.y - p.y) < 270);      // on screen
+    const shot = (p, r) => near(G.ebul, p, r);
+    const boxGap = (p, o) => Math.hypot(Math.max(o.x - p.x, 0, p.x - o.x - o.w), Math.max(o.y - p.y, 0, p.y - o.y - o.h));
+    const pockets = (p) => (p.gadgets || []).filter(Boolean).length;
+    const owned = (p) => p.relics.length + p.grafts.length + pockets(p) + (p.recon || 0);
+    // say: what the brother says, [Two talking to One, One talking to Two], or Mom's words. when: is it needed right now.
+    const LESSONS = [
+      { id: 'revive', now: 1, mom: 'Your brother is down. Stand next to him and hold on, and I can restart him.', key: 'act', act: 'Hold to restart him',
+        when: (p) => G.players.some((q) => q !== p && q.downed) },
+      { id: 'heat', now: 1, mom: 'Your gun is too hot, dear. Let go, then press once when the line is in the bright part.', key: 'fire', act: 'Press once, on the bright part',
+        when: (p) => !!p.oh || p.heat > 0.72 },
+      { id: 'glitch', now: 1, mom: 'That mod is glitched. It helps you, but there is a catch.', act: (p) => ((G.GRAFTS || {})[p.grafts[p.grafts.length - 1]] || {}).down || '', bad: 1,
+        when: (p, s) => s.newGraft && p.grafts.length > 0 },
+      { id: 'shop', mom: 'Everything here costs echoes. Stand next to what you want, dear.', key: 'act', act: 'Buy it',
+        when: (p) => G.room && G.room.type === 'shop' && !!near(G.room.items, p, 900, (i) => i.price && i.price <= p.echoes && !(i.by && i.by.includes(p.id))) },
+      { id: 'bow', mom: 'That bow does not aim for you. You have to point it yourself.', key: 'aim', act: (p) => `Aim, then hold ${keyOf(p, 'fire')}`,
+        when: (p) => p.weapon && p.weapon.id === 'longbow' && device(p) !== 'kb2' },
+      { id: 'fire', say: ["It's coming this way! Hold the trigger! It aims for you, you just hold it!", 'Hold the trigger. It aims by itself.'], key: 'fire', act: 'Hold to shoot',
+        when: (p) => !!foe(p, 500) },
+      { id: 'dash', say: ["Go through the bullets! I'm serious! They can't touch you when you dash!", "Don't run from bullets. Dash through them."], key: 'dash', act: 'Dash through',
+        when: (p, s) => s.has.fire && p.dashCd <= 0 && !!shot(p, 150) },
+      { id: 'melee', mom: 'Your arm can cut bullets, dear. Swing at them.', key: 'swing', act: 'Swing at bullets',
+        when: (p, s) => s.has.dash && p.meleeCd <= 0 && !!shot(p, 110) },
+      { id: 'alt', say: ['Wait, there are two triggers? What does the other one do? Press it!', 'Use the big shot. The other trigger.'], key: 'alt', act: 'Big shot, then it recharges',
+        when: (p, s) => s.has.fire && p.altCd <= 0 && p.weapon && p.weapon.alt && !!foe(p, 420) },
+      { id: 'gadget', say: ["You've got a gadget! What does it do? Use it, use it!", "Use your gadget. That's what it's for."], key: 'gadget', act: 'Use it. It works once',
+        when: (p, s) => s.has.fire && pockets(p) > 0 && !!foe(p, 480) },
+      { id: 'pick', calm: 1, say: ["Ooh, what's that? Go look! What is it?", "That's ours. Go get it."], key: 'act', act: 'Pick it up',
+        when: (p) => !!near(G.room && G.room.items, p, 340, (i) => !i.price && !(i.by && i.by.includes(p.id))) },
+      { id: 'vault', calm: 1, say: ['That box is pretty short. I bet you can get over it. Dash at it!', 'Low box. Dash into it and go over.'], key: 'dash', act: 'Dash into a low box',
+        when: (p) => ((G.room && G.room.low) || []).some((o) => boxGap(p, o) < 95) },
+      { id: 'move', calm: 1, say: ["You know you've got legs, right? Try the legs!", 'Stop standing there. Walk.'], key: 'move', act: 'Walk',
+        when: (p, s) => s.time > 3 },
+    ];
+    const BY = {}; for (const l of LESSONS) BY[l.id] = l;
+    const LAST = 9, MAXSHOW = 4;
+    const fresh = () => ({ cur: null, gap: 2, time: 0, walked: 0, shot: 0, rest: {}, shows: {}, dashes: 0, swings: 0, prev: null, newGraft: false, has: {} });
+    let P = [fresh(), fresh()], run = null, room = null;
+    const known = (p) => st().learned[p.id ? 1 : 0] || (st().learned[p.id ? 1 : 0] = {});
+    function learn(p, s, id) {
+      const k = known(p);
+      if (s.cur && s.cur.id === id && !s.cur.out) { s.cur.done = true; s.cur.out = 0.001; s.gap = 5; }
+      if (!k[id]) { k[id] = 1; persist(); }
+    }
+    // what did this player just do?
+    function watch(p, s, dt) {
+      const k = s.has = known(p), v = s.prev, cur = s.cur && s.cur.id, now = { alt: p.altCd, dash: p.dashT, swing: p.meleeCd, over: p.overclockT, own: owned(p), pock: pockets(p), graft: p.grafts.length, gun: p.weapon, echo: p.echoes, down: G.players.some((q) => q !== p && q.downed), room: G.room };
+      s.prev = now;
+      if (!v || v.room !== now.room) return;
+      if (!k.move) { s.walked += Math.hypot(p.vx, p.vy) * dt; if (s.walked > 110) learn(p, s, 'move'); }
+      if (p.sinceFire < 0.08) { s.shot += dt; if (!k.fire && s.shot > 0.5) learn(p, s, 'fire'); if (!k.bow && p.weapon && p.weapon.id === 'longbow') learn(p, s, 'bow'); }
+      if (!k.alt && now.alt > v.alt + 0.5) learn(p, s, 'alt');
+      if (!k.dash && now.dash > 0 && !(v.dash > 0) && (cur === 'dash' || shot(p, 120) || ++s.dashes > 5)) learn(p, s, 'dash');
+      if (!k.melee && now.swing > 0.2 && now.swing > v.swing + 0.2 && (cur === 'melee' || shot(p, 120) || ++s.swings > 5)) learn(p, s, 'melee');
+      if (!k.heat && now.over > 0 && !(v.over > 0)) learn(p, s, 'heat');
+      if (!k.vault && p.vault) learn(p, s, 'vault');
+      if (!k.gadget && now.pock < v.pock) learn(p, s, 'gadget');
+      if (!k.pick && (now.own > v.own || now.gun !== v.gun)) learn(p, s, 'pick');
+      if (!k.shop && now.own + (now.gun !== v.gun ? 1 : 0) >= v.own && now.echo < v.echo && G.room && G.room.type === 'shop') learn(p, s, 'shop');
+      if (!k.revive && v.down && !now.down && !p.downed) learn(p, s, 'revive');
+      if (now.graft > v.graft) s.newGraft = true;
+    }
+    function update(dt) {
+      if (!G.run || !Array.isArray(G.players)) return;
+      if (run !== G.run) { run = G.run; P = [fresh(), fresh()]; }
+      const swap = room !== G.room; room = G.room;
+      const fight = (G.enemies || []).some((e) => !e.dead), talking = !!radio.cur || radio.q.some((q) => q.delay < 1.5);
+      for (const p of G.players) {
+        const s = P[p.id ? 1 : 0];
+        s.time += dt;
+        watch(p, s, dt);
+        for (const id in s.rest) s.rest[id] -= dt;
+        const c = s.cur;
+        if (c) {
+          c.t += dt;
+          if (c.out) { if ((c.out += dt) > (c.done ? 0.85 : 0.3)) { s.cur = null; if (c.id === 'glitch') s.newGraft = false; } continue; }
+          const l = BY[c.id];
+          const over = c.t > LAST || p.downed || (swap && !l.now) || (!l.now && radio.cur) || (l.calm && fight) || (c.id === 'revive' && !l.when(p, s)) || (c.id === 'heat' && c.t > 4.5 && !l.when(p, s));
+          if (c.id === 'glitch' && c.t > 6.5) { learn(p, s, 'glitch'); c.done = false; }
+          else if (over) { c.out = 0.001; s.gap = 6; s.rest[c.id] = 45; if (s.shows[c.id] >= MAXSHOW) learn(p, s, c.id); }
+          if (c.out || l.now) continue;
+        }
+        s.gap -= dt;
+        if (p.downed) continue;
+        for (const l of LESSONS) {
+          if (s.has[l.id] || s.rest[l.id] > 0 || (c && c.id === l.id)) continue;
+          if (!l.now && (c || s.gap > 0 || talking || bossOn() || (l.calm && fight) || swap)) continue;
+          if (!l.when(p, s)) continue;
+          s.cur = { id: l.id, t: 0, out: 0, done: false, key: l.key ? keyOf(p, l.key) : '', act: typeof l.act === 'function' ? l.act(p) : l.act, who: l.mom ? 'TALLY' : p.id ? 'ONE' : 'TWO', text: l.mom || l.say[p.id ? 1 : 0], bad: l.bad };
+          s.shows[l.id] = (s.shows[l.id] || 0) + 1;
+          sfx('menu_move');
+          break;
+        }
+      }
+    }
+    // a small card under that player's own status panel
+    function draw(ctx) {
+      const list = G.players || [], cam = G.cam || { x: 0, y: 0 };
+      for (const p of list) {
+        const c = P[p.id ? 1 : 0].cur;
+        if (!c) continue;
+        const W0 = 232, X = p.id ? VW - 12 - W0 : 12, Y = list.length > 1 ? 236 : 214, who = cast(c.who), acc = c.bad ? '#ff7a6b' : heroCol(p.id ? 1 : 0);
+        const lines = wrap(ctx, c.text, W0 - 24, 14.5, 600), kw = c.key ? tw(ctx, c.key, 13, 700, 0.3) + 14 : 0;
+        const acts = wrap(ctx, (c.bad ? 'Catch: ' : '') + c.act, c.key && kw < 112 ? W0 - 24 - kw - 8 : W0 - 24, 13.5, 700), below = kw >= 112;
+        const H = 30 + lines.length * 17 + 8 + (below ? 24 : 0) + Math.max(c.key && !below ? 22 : 0, acts.length * 16 + 4) + 6;
+        let a = clamp(c.t / 0.18); if (c.out) a = clamp(((c.done ? 0.85 : 0.3) - c.out) / 0.25);
+        let under = 0;
+        for (const q of list) { const x = q.x - cam.x, y = q.y - cam.y; if (x > X - 16 && x < X + W0 + 16 && y > Y - 10 && y < Y + H + 34) under = 1; }
+        c.dim = lerp(c.dim == null ? 1 : c.dim, under ? 0.3 : 1, 0.15);
+        ctx.save();
+        ctx.globalAlpha = a * c.dim;
+        ctx.translate((1 - ease(c.t / 0.22)) * (p.id ? 20 : -20), 0);
+        panel(ctx, X, Y, W0, H, c.done ? '#9be86a' : acc, { c: 8, fill: 'rgba(6,10,16,0.88)' });
+        txt(ctx, c.who === 'TALLY' ? 'MOM' : who.name, X + 12, Y + 19, 12, who.col, 'left', 700, 1.4);
+        let y = Y + 37;
+        for (const l of lines) { txt(ctx, l, X + 12, y, 14.5, C.white, 'left', 600); y += 17; }
+        y += 4;
+        if (c.done) {
+          ctx.strokeStyle = '#9be86a'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.moveTo(X + 14, y + 2); ctx.lineTo(X + 19, y + 7); ctx.lineTo(X + 28, y - 5); ctx.stroke();
+          txt(ctx, 'Got it', X + 36, y + 7, 14, '#9be86a', 'left', 700);
+        } else {
+          let x = X + 12;
+          if (c.key) {
+            box(ctx, x, y - 9, kw, 20, 5); ctx.fillStyle = '#f1e5d3'; ctx.fill();
+            txt(ctx, c.key, x + kw / 2, y + 5.5, 13, '#1d1712', 'center', 700, 0.3);
+            if (below) y += 24; else x += kw + 8;
+          }
+          for (const l of acts) { txt(ctx, l, x, y + 5.5, 13.5, c.bad ? '#ff9a8c' : C.gold, 'left', 700); y += 16; }
+        }
+        ctx.restore();
+      }
+    }
+    return {
+      update, draw, LESSONS, KEYS, device, state: () => P,
+      reset() { P = [fresh(), fresh()]; run = G.run; },
+      busy: () => P.some((s) => !!s.cur),
+      // is someone who can act still missing this lesson? then the radio leaves the explaining to it
+      wants: (id) => (G.players || []).some((p) => !p.downed && !known(p)[id]),
+    };
+  })();
+
+  // ================================================================
   // workshop look (shared with the menus through G.ui, with a plain fallback for every piece)
   // ================================================================
   const W = { white: '#fff7ea', text: '#f1e5d3', dim: '#cdbda5', faint: '#a3968a', amber: '#ffb547', dark: '#17120e', ink: '#2b1d10', ink2: '#6b5338' };
@@ -1026,6 +1232,7 @@
     p.t = t;
     const nx = x / s, ny = y / s - 11, vx = o.move && dt > 0.001 ? clamp((nx - p.x) / dt, -300, 300) : 0;
     p.vx = o.move ? lerp(p.vx, vx, 0.3) : 0; p.x = nx; p.y = ny;
+    p.noGun = !o.gun;                               // two ordinary hands, except on the way down to a fight
     p.look = lookOf(i); p.color = heroCol(i); p.aim = o.aim != null ? o.aim : o.flip ? Math.PI - 0.85 : 0.85;
     p.vault = o.pose === 'ride' ? { k: 0.42 + Math.sin(t * 1.7 + i * 2) * 0.07, dx: dir, dy: 0, style: 'hurdle', side: dir }
       : o.pose === 'sit' ? { k: 0.5 + Math.sin(t * 0.9 + i) * 0.02, dx: dir, dy: 0.5, style: 'slide', side: i ? -1 : 1 }
@@ -1123,7 +1330,7 @@
     const e = { x: 0, y: 0, vx: 0, vy: 0, r, hp: 100, maxHp: 100, t, seed: 1, ang: 0, rot: t, flash: 0, phase: 0, trail: [], tm: {}, st: 0, state: '', elite: false, isBoss: r > 30, dead: false, spawnT: 0, def, color: def.color, bc: def.bc, type: key };
     ctx.save();
     try {
-      if (def.init) { const keep = { rot: e.rot, t: e.t }; def.init(e); Object.assign(e, { rot: keep.rot, t: keep.t, face: 0, tele: null, trail: [] }); for (const q in e) if (/^(cd|cd2|charge|pulse|fire|k)$/.test(q)) e[q] = q[0] === 'c' && q !== 'charge' ? 2 : 0; }
+      if (def.init) { const keep = { rot: e.rot, t: e.t }; def.init(e); Object.assign(e, { rot: keep.rot, t: keep.t, face: 0, tele: null, trail: [], intro: 0, dying: 0, trans: 0, phaseAge: 99 }); for (const q in e) if (/^(cd|cd2|charge|pulse|fire|k)$/.test(q)) e[q] = q[0] === 'c' && q !== 'charge' ? 2 : 0; }
       ctx.translate(x, y); ctx.scale(k, k);
       def.draw(ctx, e);
       ctx.restore();
@@ -1347,7 +1554,7 @@
         ctx.strokeStyle = A(c, 0.28); ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(x, 40); ctx.lineTo(x, 498); ctx.stroke();
         ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, 40); ctx.lineTo(x, 498); ctx.stroke();
         light(ctx, x, y, 90, c, 0.3);
-        robot(ctx, x + (i ? -12 : 12), y + 56, 2, c, { climb: 1, pose: 'ride', two: i, flip: i, tint: i ? '#1f6a50' : '#8a5a20', dim: 0.16 });
+        robot(ctx, x + (i ? -12 : 12), y + 56, 2, c, { gun: 1, climb: 1, pose: 'ride', two: i, flip: i, tint: i ? '#1f6a50' : '#8a5a20', dim: 0.16 });
       });
       bands.forEach(([y0, y1, , col], b) => {
         const cx = b === 1 ? 700 : 260, cy = (y0 + y1) / 2 + 6, a = clamp((t - 0.5 - b * 0.7) * 2.2);
@@ -1564,7 +1771,7 @@
       light(ctx, 480, y, 380, '#ffe0a0', 0.35, 0.5);
       for (let i = 0; i < 9; i++) person(ctx, 420 + i * 16, y - 77 + Math.pow((i - 1) / 8, 2) * 14, 0.42, '#05070c', { arm: 1.2 + Math.sin(t * 5 + i) * 0.4 });
       const go = smooth(t / 7);
-      [0, 1].forEach((i) => { const x = i ? 540 : 420, ry = lerp(y + 140, 376, go) + (i ? 0 : 50); ctx.strokeStyle = A(heroCol(i), 0.3); ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(x, y + 56); ctx.lineTo(x, 450); ctx.stroke(); ctx.strokeStyle = heroCol(i); ctx.lineWidth = 2; ctx.stroke(); robot(ctx, x + (i ? -13 : 13), ry, 2.1, heroCol(i), { climb: 1, pose: 'ride', two: i, flip: i, tint: '#ffd9a0', dim: 0.12 }); });
+      [0, 1].forEach((i) => { const x = i ? 540 : 420, ry = lerp(y + 140, 376, go) + (i ? 0 : 50); ctx.strokeStyle = A(heroCol(i), 0.3); ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(x, y + 56); ctx.lineTo(x, 450); ctx.stroke(); ctx.strokeStyle = heroCol(i); ctx.lineWidth = 2; ctx.stroke(); robot(ctx, x + (i ? -13 : 13), ry, 2.1, heroCol(i), { gun: 1, climb: 1, pose: 'ride', two: i, flip: i, tint: '#ffd9a0', dim: 0.12 }); });
     },
     climb(ctx, t) {
       layer(ctx, 'climb', (g) => {
@@ -1657,50 +1864,50 @@
   // scene player
   // ================================================================
   const INTRO = [
-    { art: 'tarry', cap: "This is Tarry. Population 406. It's a small town built around a very big hole." },
-    { art: 'wreck', cap: "Down the hole there's a ship. It's old, it's huge, and it could still fly, if it weren't missing nine parts." },
+    { art: 'tarry', cap: "This is Tarry. Population 406. It's a small town around a very big hole." },
+    { art: 'wreck', cap: "Down the hole there's a ship. It's old, it's huge, and it would still fly if it weren't missing nine parts." },
     { art: 'flood', cap: "On Monday, at 6:12 in the evening, black water came up the hole. The whole town had about a minute left." },
-    { art: 'hold', cap: "So Odile Penn turned to Tally, a stubborn old machine from the wreck, and told her: hold that. She did. Now every day is Monday." },
-    { art: 'goal', cap: "Tally has two sons. That's you. You're brothers, you're robots, and you're good at holes. Beat the three guardians, bring back the nine parts, and fly everybody out. If you get smashed, Mom will have you rebuilt by breakfast.", hold: 1.5 },
+    { art: 'hold', cap: 'Odile Penn turned to Tally, an old machine from the wreck, and said: hold that. So Tally took hold of the day and did not let go. Now every day is Monday.' },
+    { art: 'goal', cap: "Tally has two sons, and that's you. You're brothers, you're robots, and you're good at holes. Beat three guardians, bring back nine parts, and fly everybody out. If you get smashed, Mom will have you rebuilt by breakfast.", hold: 1.5 },
   ];
   function endingPanels(d) {
     const n = haveParts();
     if (d <= 1) return [
       { art: 'letgo', cap: 'The Recurrent comes apart, ring by ring. Inside is the Hour Key, still ticking. "One day," it says. "You may have one day."' },
-      { art: 'clock613', cap: 'Up in Tarry, the black water reaches the top of the hole, and stops, and goes back down. The clock in the square says 6:13.' },
-      { art: 'tuesday', cap: "And then it's Tuesday. Nobody has ever seen this one before. The mayor says it looks like rain. Everybody cheers." },
-      { art: 'waking', cap: `Down in the wreck, some of the lights come on. That's ${n} parts out of nine. At 6:12 the water will be back. So will you.` },
+      { art: 'clock613', cap: 'Up in Tarry, the black water reaches the top, stops, and goes back down. The clock in the square says 6:13.' },
+      { art: 'tuesday', cap: "Then it's Tuesday. The baker has to think of something new to make. The mayor says it looks like rain, and the whole square cheers." },
+      { art: 'waking', cap: `Down in the wreck, some of the lights come on. That's ${n} parts out of nine. The water will be back at 6:12, and so will you.` },
     ];
     if (d === 2) return [
-      { art: 'sign', cap: 'It takes the whole town to patch the hull. When it\'s finished, everybody signs the inside in white paint. The mayor signs twice.' },
-      { art: 'sign', o: { old: 1 }, cap: "Then Harlan scrapes the moss off an old plate next door. There are names under there too, a hundred years old. They're the same names." },
-      { art: 'launch', o: { ghost: 1 }, cap: "It was never an alien ship. It's yours. You all fly out in it. Then somebody sends it back through time, so that you'll find it." },
-      { art: 'list', cap: `"So who built it?" asks the mayor. Nobody has an answer. Odile looks at her list. ${n} parts out of nine. "One more trip," she says.` },
+      { art: 'sign', cap: "It takes the whole town to patch the hull. When it's done, everybody signs the inside in white paint. The mayor signs twice." },
+      { art: 'sign', o: { old: 1 }, cap: "Then Harlan scrapes the moss off an old plate next door. It's a hundred years old, and it has the same names on it. The mayor signed twice." },
+      { art: 'launch', o: { ghost: 1 }, cap: "So the wreck is your own ship. You all fly out in it, and then somebody sends it back a hundred years, so that you'll find it." },
+      { art: 'list', cap: `"So who built it?" asks the mayor. No one can tell him. That's ${n} parts out of nine. "One more trip," says Odile.` },
     ];
     if (d === 3) return [
-      { art: 'boarding', cap: 'Nine parts out of nine. All of Tarry goes aboard with one bag each, except for Harlan, who has four.' },
-      { art: 'launch', cap: "They count down from ten, all out of time. The ship goes up so hot that the sand turns to glass. So that's what did that." },
-      { art: 'alone', cap: 'Then the radio crackles. "Four hundred and six, clear," says a small voice. You both know that voice. The Recurrent is Mom. She has been holding Monday shut for ten thousand years, so you could all get out.' },
-      { art: 'made', cap: 'You always knew she made you. You never knew what from. On the first night, everyone in Tarry gave her one spare part and one good minute, and she turned them into two brothers. One of you was ready four minutes early.' },
-      { art: 'hover', cap: 'Odile parks the ship over the hills and lowers two lines. "Nobody goes down alone," she says, "and nobody gets left down there. Go and get your mother."' },
+      { art: 'boarding', cap: 'Nine parts out of nine. All of Tarry goes aboard with one bag each. Harlan has four.' },
+      { art: 'launch', cap: 'They count down from ten, all out of time. Somebody yells that they left the stove on. The ship goes up so hot that the sand turns to glass.' },
+      { art: 'alone', cap: 'Then the radio crackles. "Four hundred and six, clear." You both know that voice. The Recurrent is Mom. She has been holding Monday shut for ten thousand years, so you could all get out.' },
+      { art: 'made', cap: 'You knew she made you. You never knew what from. On the first night, everyone in Tarry gave her one spare part and one good minute, and she built two brothers. One of you was ready four minutes early.' },
+      { art: 'hover', cap: 'Odile parks the ship over the hills and drops two ropes. "Nobody goes down alone," she says, "and nobody gets left down there. Go get your mother."' },
     ];
     if (d === 4) return [
-      { art: 'letgo', o: { tally: 1, open: 0.35 }, cap: '"I know you two," says what is left of Tally. "You are my boys. You have got mud on you. Did everybody get out?"' },
-      { art: 'alone', cap: 'Everybody but you, Mom. She thinks about that for a while. "Then I had better finish up," she says. One ring open. Two to go.' },
+      { art: 'letgo', o: { tally: 1, open: 0.35 }, cap: '"I know you two," says what is left of Tally. "You are my boys. You have mud on you. Did everybody get out?"' },
+      { art: 'alone', cap: 'Everybody but you, Mom. She thinks about that. "Then I had better finish up," she says. One ring open. Two to go.' },
     ];
     if (d === 5) return [
-      { art: 'letgo', o: { tally: 1, open: 0.65 }, cap: '"You came back again," says Tally. "I had a speech ready about why you shouldn\'t. I have lost my place. Have you both eaten?"' },
-      { art: 'hover', cap: 'Two rings open. One to go. Up on the ship, Harlan\'s choir has learned a second song. Nobody asked for a second song.' },
+      { art: 'letgo', o: { tally: 1, open: 0.65 }, cap: '"You came back again," says Tally. "I had a speech ready about why you should not, and I have lost my place. Are you both eating?"' },
+      { art: 'hover', cap: "Two rings open. One to go. Up on the ship, Harlan's choir has learned a second song. It's better than the first one." },
     ];
     if (d === 6) return [
       { art: 'letgo', o: { tally: 1, open: 1 }, cap: '"Are they clear?" asks Tally. "All of them?" All of them, Mom. "Oh," she says. "Good." And after ten thousand years, she lets go.' },
       { art: 'climb', cap: 'Monday ends. You carry her all the way back up, one brother on each side, and she complains about the stairs. There are no stairs.' },
-      { art: 'plums', cap: 'The place they landed has two moons and a great many plums. Population: 409. Tally counts it twice, and then she makes everybody breakfast.' },
-      { art: 'sendback', cap: 'Then they sweep the ship, leave a note in the kitchen, and send it back to where it all began. Tally packs a copy of herself. "Somebody has to have the boys," she says.' },
+      { art: 'plums', cap: 'They land in a place with two moons and a lot of plums. Population: 409. You stop at her door to wipe your feet. "Never mind that, dear," says Tally. "Breakfast."' },
+      { art: 'sendback', cap: 'Then they mop the ship, leave a note in the kitchen, and send it back to where it all began. Tally packs a copy of herself. "Somebody has to have the boys," she says.' },
     ];
     return [
-      { art: 'beads', cap: "That's another Monday mended. There are more of them, strung out like beads, and in every one it's nearly 6:12." },
-      { art: 'plums', cap: `"That makes ${d - 6}," says Tally, from the good seat under the plum tree. "Off you go, then. Look after your brother." She says it to both of you.` },
+      { art: 'beads', cap: "That's another Monday fixed. There are hundreds more, all in a row, and in every one of them it's almost 6:12." },
+      { art: 'plums', cap: `"That makes ${d - 6}," says Tally, from her chair under the plum tree. "Off you go, then. Look after your brother." She says it to both of you.` },
     ];
   }
 
@@ -1892,11 +2099,11 @@
   }
   function foePane(ctx, e, x, y, w, acc, t) {
     const f = e.item, def = foeDef(f) || {};
-    if (!e.open) { lockedPane(ctx, x, y, w, 'NOT MET YET', 'Tally only writes up things you have actually bumped into.'); return; }
+    if (!e.open) { lockedPane(ctx, x, y, w, 'NOT MET YET', 'Tally only writes up things you have bumped into yourself.'); return; }
     ctx.save(); box(ctx, x + 26, y + 26, w - 52, 208, 3); ctx.fillStyle = '#1f3a52'; ctx.fill(); ctx.strokeStyle = W.ink; ctx.lineWidth = 1.5; ctx.stroke(); ctx.clip(); ctx.lineWidth = 1;      // blueprint
     ctx.strokeStyle = 'rgba(190,225,255,0.13)'; for (let q = 0; q < w; q += 22) { ctx.beginPath(); ctx.moveTo(x + 26 + q, y); ctx.lineTo(x + 26 + q, y + 240); ctx.stroke(); } for (let q = 0; q < 220; q += 22) { ctx.beginPath(); ctx.moveTo(x, y + 26 + q); ctx.lineTo(x + w, y + 26 + q); ctx.stroke(); }
     light(ctx, x + w / 2, y + 130, 160, def.color && def.color[0] === '#' ? def.color : acc, 0.22);
-    creature(ctx, def, x + w / 2, y + (f.boss === 2 || f.boss === 1 ? 134 : 176), f.boss === 0 ? 36 : f.boss != null ? 50 : 32, t, f.id);   // standing creatures are drawn upwards from their feet
+    creature(ctx, def, x + w / 2, y + (f.boss != null ? 196 : 176), f.boss === 0 ? 46 : f.boss === 1 ? 38 : f.boss === 2 ? 40 : 32, t, f.id);   // standing creatures are drawn upwards from their feet
     ctx.restore();
     txt(ctx, fit(ctx, String(def.name || f.id), w - 56, 28, 700, 1), x + 28, y + 274, 28, W.ink, 'left', 700, 1);
     txt(ctx, fit(ctx, f.boss != null ? def.title || 'Guardian' : 'Creature', w - 60, 14, 600, 1), x + 28, y + 296, 14, acc, 'left', 700, 1);
@@ -1925,11 +2132,11 @@
 
   // ---------------------------------------------------------------- register
   G.story = {
-    event: guard(event), update: guard(update), draw: guard(drawRadio),
+    event: guard(event), update: guard(update), draw: guard((ctx, t) => { drawRadio(ctx, t); teach.draw(ctx); }),
     objective: guard(objective, ''), progress: guard(progress, { label: 'Fix the ship: parts recovered', have: 0, need: 9 }),
     nextLog: guard(nextLog, null), collect: guard(collect), logCard: guard(logCard),
     intro, ending: guard(ending, null), codex, deathLine: guard(deathLine, ''),
     // for tests and tools
-    _data: { LINES, LOGS, FOES, DEATHS, INTRO, endingPanels, PARTS, radio, codexState: cx },
+    _data: { LINES, LOGS, FOES, DEATHS, INTRO, endingPanels, PARTS, radio, teach, codexState: cx },
   };
 })();

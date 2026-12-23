@@ -2110,6 +2110,16 @@
     b.moveMul = 1;
     b.tele = null;
     b.dashAng = null;
+    b.sig = null;
+    b.windUp = false;
+    b.rec = null;
+    if (b.under) {
+      // cut short while burrowed: come back up where it is
+      b.under = false;
+      b.invuln = false;
+    }
+    if (b.r0) b.r = b.r0;
+    b.sink = 0;
     A(b).auxT = 0;
   }
 
@@ -2238,7 +2248,8 @@
     }
     if (!b.lock) drift(b, dt, cfg.speed * b.moveMul);
     // anticipation ramps up in the last half-second of each pause
-    an.antT = b.cur ? 0.55 : clamp(1 - b.pause / 0.55, 0, 1);
+    // (signature moves set b.windUp while their warning shows: the boss winds up fully then)
+    an.antT = b.cur ? (b.windUp ? 1 : 0.55) : clamp(1 - b.pause / 0.55, 0, 1);
     animate(b, dt, { face: cfg.face ? cfg.face(b) : undefined, turn: 3, stride: b.r * 1.5, sref: 700, antRate: 6, auxRate: 7 });
     if (cfg.anim) cfg.anim(b, dt);
     if (b.pause > 0) {
@@ -2251,13 +2262,26 @@
       b.lastAtk = `P${b.phase + 1}.${(b.ai % list.length) + 1} ${b.cur.label || '?'}`;
       b.ai++;
       b.as = { t: 0 };
+      if (cfg.record) {
+        b.rec = [];
+        b.recX = b.x;
+        b.recY = b.y;
+      }
       kick(b, 0.9);
     }
     b.as.t += dt;
+    b.sig = [];
+    b.windUp = false;
     const n0 = G.ebul.length;
     const fin = b.cur(b, dt, b.as, rate);
     tagShots(n0, b.lastAtk, cfg.shotMul);
-    if (fin) endAttack(b, cfg.pause / Math.sqrt(rate));
+    if (cfg.record) recordShots(b, n0);
+    if (fin) {
+      // the replay move fires the last volley again, from where it was fired
+      if (cfg.record && b.rec && b.rec.length >= 6 && !/replay/.test(b.cur.label || '')) b.lastRec = { list: b.rec, x: b.recX, y: b.recY };
+      b.rec = null;
+      endAttack(b, cfg.pause / Math.sqrt(rate));
+    }
   }
 
   // Entrance progress 0..1 (1 = done) and death progress 0..1 (0 = alive).
@@ -2630,6 +2654,1019 @@
     };
   }
 
+
+  // ================= Signature moves: every boss has its own =================
+  // Each frame an attack lists what it shows on the floor in b.sig (warnings and live hazards);
+  // drawBossTele draws them under the boss, and G.bossDanger lets test bots read them.
+  // The hazards themselves are ordinary enemy bullets, so dashing passes through them, co-op
+  // rules stay the same, and cover stops beams, whips and hands (rays end at blocks).
+  function sig(b, o) {
+    (b.sig || (b.sig = [])).push(o);
+  }
+  const ease = (k) => k * k * (3 - 2 * k);
+  // How far a ray gets before a wall or block.
+  function rayLen(x, y, a, L, step) {
+    const c = Math.cos(a), sn = Math.sin(a);
+    let d = 0;
+    while (d < L) {
+      const nx = x + c * (d + step), ny = y + sn * (d + step);
+      if (nx < G.T || ny < G.T || nx > G.W - G.T || ny > G.H - G.T || G.inObstacle(nx, ny, 0)) break;
+      d += step;
+    }
+    return d;
+  }
+  // A bullet that lives for one frame: sweeping lines are re-made every frame from these.
+  function flash1(x, y, r, col, dt) {
+    const u = G.eShot(x, y, 0, 0, r, col, { life: Math.max(0.03, dt * 1.6) });
+    if (u) {
+      u.s = 0;
+      u.kin = true;
+    }
+    return u;
+  }
+  // A line of one-frame bullets along a ray, from d0 to d1, skipping the stretch [g0, g1].
+  function rayShots(x, y, a, d0, d1, step, r, col, dt, g0, g1) {
+    const c = Math.cos(a), sn = Math.sin(a);
+    for (let d = d0; d <= d1; d += step) {
+      if (g0 != null && d > g0 && d < g1) continue;
+      flash1(x + c * d, y + sn * d, r, col, dt);
+    }
+  }
+  // A bullet that stays put (moved by hand if at all).
+  function still(x, y, r, col, life) {
+    const u = G.eShot(x, y, 0, 0, r, col, { life });
+    if (u) {
+      u.s = 0;
+      u.kin = true;
+    }
+    return u;
+  }
+  // A ring of n shots with a gap of gapN missing shots centred on angle ga.
+  function gapRing(x, y, n, gapN, ga, speed, r, col) {
+    const m = n + gapN;
+    for (let i = 0; i < n; i++) G.eShot(x, y, ga + Math.PI + ((i - (n - 1) / 2) * TAU) / m, speed, r, col);
+  }
+  const lock = (b, dt) => {
+    b.lock = true;
+    brake(b, dt, 8);
+  };
+  const windOf = (o, rate) => o.wind / Math.min(rate, 1.3);
+
+  // ---- THORNMOTHER: roots and vines ----
+
+  // Vine whip: a vine sweeps an arc (shown on the floor first). Get out of its reach, get
+  // behind her or behind a block, or dash through it. n = 2 adds a return stroke.
+  // Options: n, reach, sweep, wind, back, dur, step, r, col.
+  const whip = (o) => Object.assign(whipF(o), { label: 'whip' });
+  function whipF(o) {
+    return (b, dt, s, rate) => {
+      lock(b, dt);
+      const an = A(b);
+      if (s.ph == null) {
+        s.ph = 'wind';
+        s.pt = 0;
+        s.k = 0;
+        const a = aimAt(b, playersCenter());
+        const dir = Math.random() < 0.5 ? 1 : -1;
+        s.a0 = a - (dir * o.sweep) / 2;
+        s.span = dir * o.sweep;
+        s.wind = windOf(o, rate);
+      }
+      s.pt += dt;
+      if (s.ph === 'wind') {
+        an.auxT = 1;
+        b.windUp = true;
+        const p = s.pt / s.wind;
+        sig(b, { k: 'wedge', x: b.x, y: b.y, r0: b.r, r1: o.reach, a0: s.a0, span: s.span, p, col: o.col });
+        sig(b, { k: 'vine', x: b.x, y: b.y, a: s.a0, len: o.reach * (0.3 + 0.2 * p), col: o.col, ghost: 1 });
+        if (s.pt >= s.wind) {
+          s.ph = 'go';
+          s.pt = 0;
+          G.shake(4);
+          kick(b, 1.0);
+        }
+      } else {
+        an.auxT = 0;
+        const k = clamp(s.pt / (o.dur / Math.sqrt(rate)), 0, 1);
+        const a = s.a0 + s.span * ease(k);
+        const L = rayLen(b.x, b.y, a, o.reach, 10);
+        rayShots(b.x, b.y, a, b.r + 6, L, o.step, o.r, o.col, dt);
+        sig(b, { k: 'vine', x: b.x, y: b.y, a, len: L, col: o.col });
+        sig(b, { k: 'wedge', x: b.x, y: b.y, r0: b.r, r1: o.reach, a0: a, span: s.span * (1 - ease(k)), p: 1, col: o.col, on: 1 });
+        if (k >= 1) {
+          s.k++;
+          if (s.k >= o.n) return true;
+          // the return stroke, after a shorter warning
+          s.a0 += s.span;
+          s.span = -s.span;
+          s.ph = 'wind';
+          s.pt = 0;
+          s.wind = o.back / Math.min(rate, 1.3);
+        }
+      }
+      return false;
+    };
+  }
+
+  // Creeping roots: roots crawl out along the floor in fixed lanes (shown first), leaving thorns
+  // that close those lanes for a few seconds. The lanes pass beside the players, not at them.
+  // Options: n, spread, len, speed, step, life, wind, r, col.
+  const roots = (o) => Object.assign(rootsF(o), { label: 'roots' });
+  function rootsF(o) {
+    return (b, dt, s, rate) => {
+      lock(b, dt);
+      if (s.ph == null) {
+        s.ph = 'wind';
+        s.pt = 0;
+        s.wind = windOf(o, rate);
+        const c = playersCenter(), a = Math.atan2(c.y - b.y, c.x - b.x);
+        // with an odd number of lanes, shift them half a step so no lane runs straight at the players
+        const off = o.n % 2 ? (o.spread / 2) * (Math.random() < 0.5 ? 1 : -1) : 0;
+        s.lanes = [];
+        for (let i = 0; i < o.n; i++) {
+          const la = a + (i - (o.n - 1) / 2) * o.spread + off;
+          s.lanes.push({ a: la, L: rayLen(b.x, b.y, la, o.len, 12), d: b.r, next: b.r + o.step });
+        }
+      }
+      s.pt += dt;
+      const pts = (ln, d0) => [[b.x + Math.cos(ln.a) * d0, b.y + Math.sin(ln.a) * d0], [b.x + Math.cos(ln.a) * ln.L, b.y + Math.sin(ln.a) * ln.L]];
+      if (s.ph === 'wind') {
+        A(b).auxT = 1;
+        b.windUp = true;
+        for (const ln of s.lanes) sig(b, { k: 'lines', pts: pts(ln, b.r), w: 22, p: s.pt / s.wind, col: o.col, root: 1 });
+        if (s.pt >= s.wind) {
+          s.ph = 'go';
+          s.ox = b.x;
+          s.oy = b.y;
+          G.shake(5);
+          kick(b, 1.1);
+        }
+        return false;
+      }
+      A(b).auxT = 0;
+      let busy = false;
+      for (const ln of s.lanes) {
+        if (ln.d >= ln.L) continue;
+        busy = true;
+        ln.d = Math.min(ln.L, ln.d + o.speed * dt);
+        const c = Math.cos(ln.a), sn = Math.sin(ln.a);
+        flash1(s.ox + c * ln.d, s.oy + sn * ln.d, o.r + 3, o.col, dt); // the crawling tip
+        while (ln.next <= ln.d) {
+          const x = s.ox + c * ln.next, y = s.oy + sn * ln.next;
+          if (nearestPlayerDist(x, y) > 28) {
+            const u = still(x, y, o.r, o.col, o.life + rnd(0, 0.3));
+            if (u) u.thorn = 1;
+          }
+          ln.next += o.step;
+        }
+        sig(b, { k: 'lines', pts: [[s.ox + c * ln.d, s.oy + sn * ln.d], [s.ox + c * ln.L, s.oy + sn * ln.L]], w: 22, p: 1, col: o.col, root: 1, on: 1 });
+      }
+      return !busy;
+    };
+  }
+
+  // Seed pods: lobbed beside the players (the landing spot is marked), they burst into a ring
+  // with a gap on landing. Options: n, gap, fly, near [min, max], ring, gapN, speed, r, col, podCol.
+  const pods = (o) => Object.assign(podsF(o), { label: 'pods' });
+  function podsF(o) {
+    return (b, dt, s, rate) => {
+      if (s.k == null) {
+        s.k = 0;
+        s.f = 0.25;
+        s.pods = [];
+      }
+      s.f -= dt;
+      if (s.k < o.n && s.f <= 0) {
+        s.f += o.gap / rate;
+        const ps = livePlayers(), p = ps[s.k % ps.length];
+        let t = null;
+        for (let i = 0; i < 12 && !t; i++) {
+          const a = Math.random() * TAU, d = rnd(o.near[0], o.near[1]);
+          const q = inside(p.x + Math.cos(a) * d, p.y + Math.sin(a) * d, 40);
+          if (!G.inObstacle(q.x, q.y, 16) && nearestPlayerDist(q.x, q.y) > o.near[0] * 0.8) t = q;
+        }
+        if (t) s.pods.push({ x0: b.x, y0: b.y, tx: t.x, ty: t.y, t: 0 });
+        kick(b, 0.5);
+        s.k++;
+      }
+      let busy = s.k < o.n;
+      for (const pd of s.pods) {
+        if (pd.done) continue;
+        busy = true;
+        pd.t += dt;
+        const k = clamp(pd.t / o.fly, 0, 1);
+        sig(b, { k: 'circ', x: pd.tx, y: pd.ty, R: 40, p: k, col: o.col });
+        sig(b, { k: 'pod', x: lerp(pd.x0, pd.tx, k), y: lerp(pd.y0, pd.ty, k), h: b.r * 2 * (1 - k) + Math.sin(k * Math.PI) * 130, col: o.podCol });
+        if (k >= 1) {
+          pd.done = true;
+          if (room(o.ring)) gapRing(pd.tx, pd.ty, o.ring, o.gapN, Math.random() * TAU, o.speed, o.r, o.col);
+          G.particles(pd.tx, pd.ty, 16, o.podCol, 220, 0.5, 3);
+          G.shake(3);
+        }
+      }
+      return !busy;
+    };
+  }
+
+  // Strangling ring (last phase): roots close in around the players in a shrinking ring with one
+  // marked gap. Leave through the gap, or dash through the roots. Options: R0, R1, spacing, gw, wind, dur, r, col.
+  const strangle = (o) => Object.assign(strangleF(o), { label: 'strangle' });
+  function strangleF(o) {
+    return (b, dt, s, rate) => {
+      lock(b, dt);
+      if (s.ph == null) {
+        s.ph = 'wind';
+        s.pt = 0;
+        s.wind = windOf(o, rate);
+        const c = playersCenter();
+        s.cx = c.x;
+        s.cy = c.y;
+        // the gap faces away from her, so the way out leads somewhere quiet
+        s.ga = Math.atan2(c.y - b.y, c.x - b.x) + rnd(-0.8, 0.8);
+      }
+      s.pt += dt;
+      if (s.ph === 'wind') {
+        A(b).auxT = 1;
+        b.windUp = true;
+        sig(b, { k: 'ring', x: s.cx, y: s.cy, R: o.R0, R1: o.R1, ga: s.ga, gw: o.gw, p: s.pt / s.wind, col: o.col });
+        if (s.pt >= s.wind) {
+          s.ph = 'go';
+          s.pt = 0;
+          G.shake(6);
+          kick(b, 1.2);
+        }
+        return false;
+      }
+      A(b).auxT = 0;
+      const k = clamp(s.pt / o.dur, 0, 1), R = lerp(o.R0, o.R1, ease(k));
+      // close enough together that nobody slips between two thorns
+      const n = Math.ceil(((TAU - o.gw) * R) / o.spacing) + 1;
+      for (let i = 0; i < n; i++) {
+        const a = s.ga + o.gw / 2 + (i / (n - 1)) * (TAU - o.gw);
+        const x = s.cx + Math.cos(a) * R, y = s.cy + Math.sin(a) * R;
+        if (x < G.T + 8 || y < G.T + 8 || x > G.W - G.T - 8 || y > G.H - G.T - 8 || G.inObstacle(x, y, 0)) continue;
+        flash1(x, y, o.r, o.col, dt);
+      }
+      sig(b, { k: 'ring', x: s.cx, y: s.cy, R, R1: o.R1, ga: s.ga, gw: o.gw, p: 1, col: o.col, on: 1 });
+      return k >= 1;
+    };
+  }
+
+  // ---- GLASS LEVIATHAN: glass and light ----
+
+  // Mirror beam: glass panes stand up around the room and one bright beam bounces from its mouth
+  // between them. The whole path is shown first; step off it or put a block between you and it.
+  // Options: mirrors, count, wind, on, step, r, col.
+  const beam = (o) => Object.assign(beamF(o), { label: 'beam' });
+  function beamF(o) {
+    function plan(b, s) {
+      const c = playersCenter();
+      s.pts = [[b.x, b.y]];
+      s.mir = [];
+      let px = b.x, py = b.y;
+      for (let m = 0; m < o.mirrors; m++) {
+        let got = null;
+        for (let i = 0; i < 24 && !got; i++) {
+          const a = Math.random() * TAU, d = rnd(200, 340);
+          const q = inside(c.x + Math.cos(a) * d, c.y + Math.sin(a) * d, 70);
+          const L = Math.hypot(q.x - px, q.y - py);
+          if (L < 200 || G.inObstacle(q.x, q.y, 24) || nearestPlayerDist(q.x, q.y) < 110) continue;
+          if (rayLen(px, py, Math.atan2(q.y - py, q.x - px), L, 12) < L - 14) continue;
+          got = q;
+        }
+        if (!got) break;
+        s.pts.push([got.x, got.y]);
+        s.mir.push({ x: got.x, y: got.y, a: Math.atan2(got.y - py, got.x - px) });
+        px = got.x;
+        py = got.y;
+      }
+      const fa = Math.atan2(c.y - py, c.x - px) + rnd(-0.35, 0.35);
+      const L = rayLen(px, py, fa, 1500, 12);
+      s.pts.push([px + Math.cos(fa) * L, py + Math.sin(fa) * L]);
+      s.ph = 'wind';
+      s.pt = 0;
+    }
+    return (b, dt, s, rate) => {
+      lock(b, dt);
+      if (s.ph == null) {
+        s.k = 0;
+        s.wind = windOf(o, rate);
+        plan(b, s);
+      }
+      s.pt += dt;
+      for (const m of s.mir) sig(b, { k: 'mirror', x: m.x, y: m.y, a: m.a, p: s.ph === 'wind' ? clamp(s.pt / 0.35, 0, 1) : 1, col: o.col });
+      if (s.ph === 'wind') {
+        b.windUp = true;
+        sig(b, { k: 'lines', pts: s.pts, w: 20, p: s.pt / s.wind, col: o.col });
+        if (s.pt >= s.wind) {
+          s.ph = 'on';
+          s.pt = 0;
+          G.shake(5);
+          kick(b, 1.2);
+        }
+        return false;
+      }
+      for (let i = 1; i < s.pts.length; i++) {
+        const [x0, y0] = s.pts[i - 1], [x1, y1] = s.pts[i];
+        const a = Math.atan2(y1 - y0, x1 - x0), L = rayLen(x0, y0, a, Math.hypot(x1 - x0, y1 - y0), 10);
+        rayShots(x0, y0, a, i === 1 ? b.r : 0, L, o.step, o.r, o.col, dt);
+      }
+      sig(b, { k: 'lines', pts: s.pts, w: 20, p: 1, col: o.col, on: 1, beam: 1 });
+      if (s.pt >= o.on) {
+        s.k++;
+        if (s.k >= o.count) return true;
+        s.wind = (o.wind * 0.8) / Math.min(rate, 1.3);
+        plan(b, s);
+      }
+      return false;
+    };
+  }
+
+  // Burrow: it sinks into the sand (it can't be hurt down there), a ripple runs under the floor,
+  // the spot where it will burst out is marked, and it erupts there with a ring that has a gap.
+  // It always comes up well away from the players. Options: dives, sink, travel, warn, ring, gapN, speed, r, col.
+  const burrow = (o) => Object.assign(burrowF(o), { label: 'burrow' });
+  function burrowF(o) {
+    return (b, dt, s, rate) => {
+      b.lock = true;
+      if (s.ph == null) {
+        s.ph = 'sink';
+        s.pt = 0;
+        s.k = 0;
+      }
+      s.pt += dt;
+      if (s.ph === 'sink') {
+        brake(b, dt, 10);
+        b.sink = clamp(s.pt / o.sink, 0, 1);
+        if (b.sink > 0.5 && !b.under) {
+          b.under = true;
+          b.invuln = true;
+          b.r0 = b.r0 || b.r;
+          b.r = 4; // nothing to bump into while it's under the sand
+          G.particles(b.x, b.y, 24, '#e8c080', 240, 0.6, 3);
+          G.shake(4);
+        }
+        if (s.pt >= o.sink) {
+          const ps = livePlayers(), p = ps[s.k % ps.length], R = b.r0 || 46;
+          let t = null;
+          for (let i = 0; i < 20 && !t; i++) {
+            const a = Math.random() * TAU, d = rnd(180, 240);
+            const q = inside(p.x + Math.cos(a) * d, p.y + Math.sin(a) * d, R + 30);
+            if (!G.inObstacle(q.x, q.y, R) && nearestPlayerDist(q.x, q.y) > 170) t = q;
+          }
+          t = t || { x: b.x, y: b.y };
+          s.fx = b.x;
+          s.fy = b.y;
+          s.tx = t.x;
+          s.ty = t.y;
+          s.ph = 'travel';
+          s.pt = 0;
+        }
+      } else if (s.ph === 'travel' || s.ph === 'warn') {
+        b.vx = b.vy = 0;
+        if (s.ph === 'travel') {
+          const k = ease(clamp(s.pt / o.travel, 0, 1));
+          b.x = lerp(s.fx, s.tx, k);
+          b.y = lerp(s.fy, s.ty, k);
+          if (s.pt >= o.travel) {
+            s.ph = 'warn';
+            s.pt = 0;
+          }
+        }
+        if (s.ph === 'warn') b.windUp = true;
+        sig(b, { k: 'ripple', x: b.x, y: b.y, col: o.col });
+        sig(b, { k: 'circ', x: s.tx, y: s.ty, R: (b.r0 || 46) * 1.5, p: s.ph === 'warn' ? s.pt / o.warn : 0, col: o.col });
+        if (s.ph === 'warn' && s.pt >= o.warn) {
+          b.r = b.r0 || b.r;
+          b.under = false;
+          b.invuln = false;
+          if (room(o.ring)) gapRing(b.x, b.y, o.ring, o.gapN, aimAt(b) + Math.PI + rnd(-1, 1), o.speed, o.r, o.col);
+          G.particles(b.x, b.y, 40, '#e8c080', 340, 0.8, 4);
+          G.shake(10);
+          kick(b, 1.5);
+          s.ph = 'rise';
+          s.pt = 0;
+        }
+      } else {
+        brake(b, dt, 10);
+        b.sink = clamp(1 - s.pt / 0.35, 0, 1);
+        if (s.pt >= 0.35) {
+          b.sink = 0;
+          s.k++;
+          if (s.k >= o.dives) return true;
+          s.ph = 'sink';
+          s.pt = 0;
+        }
+      }
+      return false;
+    };
+  }
+
+  // Shed skin: glass plates peel off and stand round it, then each one bursts outward in a small
+  // fan (they flash first). Keep clear of the plates, or stand between two of them.
+  // Options: n, R, peel, hang, frag, fstep, speed, r, col.
+  const shed = (o) => Object.assign(shedF(o), { label: 'shed' });
+  function shedF(o) {
+    return (b, dt, s, rate) => {
+      lock(b, dt);
+      if (s.ph == null) {
+        s.ph = 'peel';
+        s.pt = 0;
+        const a0 = Math.random() * TAU;
+        s.sh = [];
+        for (let i = 0; i < o.n; i++) {
+          const a = a0 + (i * TAU) / o.n, x = b.x + Math.cos(a) * o.R, y = b.y + Math.sin(a) * o.R;
+          if (x < G.T + 20 || y < G.T + 20 || x > G.W - G.T - 20 || y > G.H - G.T - 20 || G.inObstacle(x, y, 10)) continue;
+          if (nearestPlayerDist(x, y) < 70) continue;
+          s.sh.push({ x, y, a });
+        }
+      }
+      s.pt += dt;
+      if (s.ph === 'peel') {
+        b.windUp = true;
+        const k = clamp(s.pt / o.peel, 0, 1);
+        for (const p of s.sh) sig(b, { k: 'shard', x: lerp(b.x, p.x, ease(k)), y: lerp(b.y, p.y, ease(k)), a: p.a, p: k, col: o.col });
+        if (k >= 1) {
+          for (const p of s.sh) p.u = still(p.x, p.y, 13, o.col, o.hang + 0.3);
+          s.ph = 'hang';
+          s.pt = 0;
+          kick(b, 0.8);
+        }
+        return false;
+      }
+      const warn = s.pt > o.hang - 0.5;
+      for (const p of s.sh) {
+        sig(b, { k: 'shard', x: p.x, y: p.y, a: p.a, p: 1, col: o.col, hot: warn ? 0.5 + 0.5 * Math.sin(s.pt * 30) : 0 });
+        if (warn) sig(b, { k: 'lines', pts: [[p.x, p.y], [p.x + Math.cos(p.a) * 160, p.y + Math.sin(p.a) * 160]], w: 40, p: (s.pt - (o.hang - 0.5)) / 0.5, col: o.col });
+      }
+      if (s.pt >= o.hang) {
+        for (const p of s.sh) {
+          if (p.u) p.u.life = 0;
+          if (room(o.frag)) G.fan(p.x, p.y, p.a, o.frag, o.fstep, o.speed, o.r, o.col);
+          G.particles(p.x, p.y, 10, o.col, 200, 0.4, 3);
+        }
+        G.shake(6);
+        return true;
+      }
+      return false;
+    };
+  }
+
+  // Refraction (last phase): its light splits into a fan of beams that sweeps across the room.
+  // The beams and the sweep are shown first; get behind it, outside the sweep, or behind a block.
+  // Options: beams, spread, sweep, reach, wind, dur, step, r, col.
+  const refract = (o) => Object.assign(refractF(o), { label: 'refract' });
+  function refractF(o) {
+    return (b, dt, s, rate) => {
+      lock(b, dt);
+      if (s.ph == null) {
+        s.ph = 'wind';
+        s.pt = 0;
+        s.wind = windOf(o, rate);
+        const a = aimAt(b, playersCenter()), dir = Math.random() < 0.5 ? 1 : -1;
+        s.a0 = a - (dir * o.sweep) / 2;
+        s.span = dir * o.sweep;
+      }
+      s.pt += dt;
+      const angs = (a) => Array.from({ length: o.beams }, (_, i) => a + (i - (o.beams - 1) / 2) * o.spread);
+      if (s.ph === 'wind') {
+        b.windUp = true;
+        const p = s.pt / s.wind;
+        const lo = Math.min(s.a0, s.a0 + s.span) - ((o.beams - 1) / 2) * o.spread;
+        sig(b, { k: 'wedge', x: b.x, y: b.y, r0: b.r, r1: o.reach * 0.7, a0: lo, span: Math.abs(s.span) + (o.beams - 1) * o.spread, p: p * 0.6, col: o.col });
+        for (const a of angs(s.a0)) {
+          const L = rayLen(b.x, b.y, a, o.reach, 12);
+          sig(b, { k: 'lines', pts: [[b.x, b.y], [b.x + Math.cos(a) * L, b.y + Math.sin(a) * L]], w: 20, p, col: o.col });
+        }
+        if (s.pt >= s.wind) {
+          s.ph = 'go';
+          s.pt = 0;
+          G.shake(6);
+          kick(b, 1.3);
+        }
+        return false;
+      }
+      const k = clamp(s.pt / o.dur, 0, 1), a = s.a0 + s.span * ease(k);
+      for (const aa of angs(a)) {
+        const L = rayLen(b.x, b.y, aa, o.reach, 10);
+        rayShots(b.x, b.y, aa, b.r, L, o.step, o.r, o.col, dt);
+        sig(b, { k: 'lines', pts: [[b.x, b.y], [b.x + Math.cos(aa) * L, b.y + Math.sin(aa) * L]], w: 20, p: 1, col: o.col, on: 1, beam: 1 });
+        sig(b, { k: 'wedge', x: b.x, y: b.y, r0: b.r, r1: o.reach * 0.7, a0: aa, span: s.span * (1 - ease(k)) * 0.5, p: 1, col: o.col, on: 1 });
+      }
+      return k >= 1;
+    };
+  }
+
+  // ---- THE RECURRENT: time ----
+
+  // Clock hands: hands sweep round the room from its body. The dial and hands show first, each hand
+  // has a marked gap to slip through, and blocks stop them. Options: hands [{len, w, gap: [a, b]}], wind, dur, step, r, col.
+  const hands = (o) => Object.assign(handsF(o), { label: 'hands' });
+  function handsF(o) {
+    return (b, dt, s, rate) => {
+      lock(b, dt);
+      if (s.ph == null) {
+        s.ph = 'wind';
+        s.pt = 0;
+        s.wind = windOf(o, rate);
+        // they start pointing away from the players, so the first pass comes round late
+        const a = aimAt(b, playersCenter()) + Math.PI;
+        s.h = o.hands.map((h, i) => ({ len: h.len, w: h.w, g0: h.gap[0] * h.len, g1: h.gap[1] * h.len, a: a + i * 0.9 }));
+      }
+      s.pt += dt;
+      const R = Math.max(...s.h.map((h) => h.len));
+      if (s.ph === 'wind') {
+        b.windUp = true;
+        const p = s.pt / s.wind;
+        sig(b, { k: 'dial', x: b.x, y: b.y, R, p, col: o.col });
+        for (const h of s.h) sig(b, { k: 'hand', x: b.x, y: b.y, a: h.a, len: h.len, g0: h.g0, g1: h.g1, p, col: o.col });
+        if (s.pt >= s.wind) {
+          s.ph = 'go';
+          s.pt = 0;
+          kick(b, 1.0);
+        }
+        return false;
+      }
+      sig(b, { k: 'dial', x: b.x, y: b.y, R, p: 1, col: o.col, on: 1 });
+      for (const h of s.h) {
+        h.a += h.w * dt * Math.sqrt(rate);
+        const L = rayLen(b.x, b.y, h.a, h.len, 10);
+        rayShots(b.x, b.y, h.a, b.r + 6, L, o.step, o.r, o.col, dt, h.g0, h.g1);
+        sig(b, { k: 'hand', x: b.x, y: b.y, a: h.a, len: L, g0: h.g0, g1: h.g1, p: 1, col: o.col, on: 1 });
+        sig(b, { k: 'wedge', x: b.x, y: b.y, r0: b.r, r1: h.len, a0: h.a, span: Math.sign(h.w) * 0.45, p: 1, col: o.col, on: 1, faint: 1 });
+      }
+      return s.pt >= o.dur;
+    };
+  }
+
+  // The bell: it fires a slow volley, then rings a bell that stops every bullet in the air.
+  // They hang (walk between them) and, after the bell glows again, all fly on a little faster.
+  // Options: wind, fly, hold, mul, ring {n, speed, r, col}, fan {n, step, speed, r, col}.
+  const bell = (o) => Object.assign(bellF(o), { label: 'bell' });
+  function bellF(o) {
+    return (b, dt, s, rate) => {
+      lock(b, dt);
+      const an = A(b);
+      if (s.ph == null) {
+        s.ph = 'wind';
+        s.pt = 0;
+      }
+      s.pt += dt;
+      if (s.ph === 'wind') {
+        an.auxT = 1;
+        b.windUp = true;
+        sig(b, { k: 'bell', x: b.x, y: b.y, p: s.pt / o.wind, col: o.ring.col });
+        if (s.pt >= o.wind) {
+          an.auxT = 0;
+          const R = o.ring;
+          if (room(R.n)) G.ring(b.x, b.y, R.n, Math.random() * TAU, R.speed, R.r, R.col);
+          if (o.fan) for (const p of livePlayers()) G.fan(b.x, b.y, aimAt(b, p), o.fan.n, o.fan.step, o.fan.speed, o.fan.r, o.fan.col);
+          kick(b, 1.0);
+          s.ph = 'fly';
+          s.pt = 0;
+        }
+      } else if (s.ph === 'fly') {
+        sig(b, { k: 'bell', x: b.x, y: b.y, p: s.pt / o.fly, col: C.pale, ring: 1 });
+        if (s.pt >= o.fly) {
+          s.frz = [];
+          for (const u of G.ebul) {
+            if (u.frz0 || u.kin) continue;
+            u.frz0 = { s: u.s, acc: u.acc, home: u.home };
+            u.s = 0;
+            u.acc = 0;
+            u.home = 0;
+            u.life += o.hold;
+            s.frz.push(u);
+          }
+          G.shake(7);
+          G.sfx('phase');
+          kick(b, 1.4);
+          s.ph = 'hold';
+          s.pt = 0;
+        }
+      } else {
+        const warn = s.pt > o.hold - 0.45;
+        sig(b, { k: 'frost', list: s.frz, p: s.pt / o.hold, warn, col: C.pale });
+        if (warn) sig(b, { k: 'bell', x: b.x, y: b.y, p: (s.pt - (o.hold - 0.45)) / 0.45, col: C.pale, ring: 1 });
+        if (s.pt >= o.hold) {
+          for (const u of s.frz) {
+            if (!u.frz0) continue;
+            u.s = u.frz0.s * o.mul;
+            u.acc = u.frz0.acc;
+            u.home = u.frz0.home;
+            u.frz0 = null;
+          }
+          G.shake(4);
+          return true;
+        }
+      }
+      return false;
+    };
+  }
+
+  // Replay: its ghost stands where it stood during its last volley, then that volley is fired
+  // again from there, exactly as before, in pale light. Options: wind, col.
+  const replay = (o) => Object.assign(replayF(o), { label: 'replay' });
+  function replayF(o) {
+    return (b, dt, s, rate) => {
+      lock(b, dt);
+      const R = b.lastRec;
+      if (s.ph == null) {
+        s.ph = 'wind';
+        s.pt = 0;
+        s.i = 0;
+        if (!R || !R.list.length) return true; // nothing to replay yet
+      }
+      s.pt += dt;
+      const an = A(b);
+      an.key = (an.key || 0) - dt * 14; // the key winds backwards
+      if (s.ph === 'wind') {
+        b.windUp = true;
+        sig(b, { k: 'ghost', x: R.x, y: R.y, r: b.r, p: s.pt / o.wind, col: o.col });
+        sig(b, { k: 'circ', x: R.x, y: R.y, R: b.r * 1.6, p: s.pt / o.wind, col: o.col });
+        if (s.pt >= o.wind) {
+          s.ph = 'go';
+          s.pt = 0;
+          kick(b, 1.0);
+        }
+        return false;
+      }
+      sig(b, { k: 'ghost', x: R.x, y: R.y, r: b.r, p: 1, col: o.col, on: 1 });
+      const L = R.list;
+      while (s.i < L.length && L[s.i].t <= s.pt) {
+        const q = L[s.i++];
+        if (nearestPlayerDist(q.x, q.y) < 40 || !room(1)) continue;
+        const u = G.eShot(q.x, q.y, q.a, 0, q.r, o.col, { life: q.life, av: q.av, acc: q.acc, home: q.home, homeT: q.homeT });
+        if (u) {
+          u.s = q.s;
+          u.dmg = q.dmg;
+          u.src = b.lastAtk;
+          u.rp = 1;
+        }
+      }
+      return s.i >= L.length && s.pt > 0.2;
+    };
+  }
+  // Remember the shots of the attack in progress (for replay).
+  function recordShots(b, n0) {
+    if (!b.rec || b.rec.length > 260) return;
+    const E = G.ebul;
+    for (let i = n0; i < E.length; i++) {
+      const u = E[i];
+      if (!u || u.kin || u.rp || u.src !== b.lastAtk) continue;
+      b.rec.push({ t: b.as.t, x: u.x, y: u.y, a: u.a, s: u.s, r: u.r, dmg: u.dmg, life: u.life, av: u.av, acc: u.acc, home: u.home, homeT: u.homeT });
+    }
+  }
+
+  // Twelve strikes (last phase): twelve hour marks light up round the players, then strike one after
+  // another, each firing a short burst across the dial. The next marks to strike glow brightest.
+  // Options: R, rounds, wind, iv, burst, speed, r, col.
+  const strikes = (o) => Object.assign(strikesF(o), { label: 'strikes' });
+  function strikesF(o) {
+    return (b, dt, s, rate) => {
+      lock(b, dt);
+      if (s.ph == null) {
+        s.ph = 'wind';
+        s.pt = 0;
+        s.wind = windOf(o, rate);
+        const c = playersCenter();
+        s.cx = c.x;
+        s.cy = c.y;
+        s.m = [];
+        for (let k = 0; k < 12; k++) {
+          const a = -Math.PI / 2 + (k * TAU) / 12, x = c.x + Math.cos(a) * o.R, y = c.y + Math.sin(a) * o.R;
+          s.m.push({ x, y, ok: x > G.T + 20 && y > G.T + 20 && x < G.W - G.T - 20 && y < G.H - G.T - 20 && !G.inObstacle(x, y, 8) });
+        }
+        s.seq = [];
+        for (let r = 0; r < o.rounds; r++) for (let k = 0; k < 12; k++) s.seq.push(r % 2 ? (18 - k) % 12 : k);
+        s.i = 0;
+        s.f = 0;
+      }
+      s.pt += dt;
+      const lit = {};
+      for (let j = 0; j < 3; j++) if (s.i + j < s.seq.length) lit[s.seq[s.i + j]] = 1 - j * 0.3;
+      sig(b, { k: 'marks', x: s.cx, y: s.cy, m: s.m, lit: s.ph === 'wind' ? {} : lit, p: s.ph === 'wind' ? s.pt / s.wind : 1, col: o.col });
+      if (s.ph === 'wind') {
+        b.windUp = true;
+        if (s.pt >= s.wind) {
+          s.ph = 'go';
+          s.pt = 0;
+        }
+        return false;
+      }
+      for (let j = 0; j < 2 && s.i + j < s.seq.length; j++) {
+        const m = s.m[s.seq[s.i + j]];
+        if (m.ok) sig(b, { k: 'lines', pts: [[m.x, m.y], [2 * s.cx - m.x, 2 * s.cy - m.y]], w: 18, p: j ? 0.4 : 1 - s.f / (o.iv / Math.sqrt(rate)), col: o.col });
+      }
+      s.f -= dt;
+      while (s.f <= 0 && s.i < s.seq.length) {
+        s.f += o.iv / Math.sqrt(rate);
+        const m = s.m[s.seq[s.i++]];
+        if (!m.ok || nearestPlayerDist(m.x, m.y) < 50 || !room(o.burst)) continue;
+        const a = Math.atan2(s.cy - m.y, s.cx - m.x);
+        for (let j = 0; j < o.burst; j++) G.eShot(m.x, m.y, a, o.speed - j * 28, o.r, o.col);
+        kick(b, 0.3);
+      }
+      return s.i >= s.seq.length && s.f <= -0.3;
+    };
+  }
+
+  // ---- reading the warnings (for the test bots) ----
+  function segDist(px, py, x0, y0, x1, y1) {
+    const dx = x1 - x0, dy = y1 - y0, L2 = dx * dx + dy * dy || 1;
+    const t = clamp(((px - x0) * dx + (py - y0) * dy) / L2, 0, 1);
+    return Math.hypot(x0 + dx * t - px, y0 + dy * t - py);
+  }
+  function inWedge(q, x, y) {
+    const d = Math.hypot(x - q.x, y - q.y);
+    if (d < q.r0 || d > q.r1) return false;
+    const sg = q.span < 0 ? -1 : 1;
+    const t = ((((Math.atan2(y - q.y, x - q.x) - q.a0) * sg) % TAU) + TAU) % TAU;
+    return t <= Math.abs(q.span);
+  }
+  // How dangerous (0 = safe) the point (x, y) is by the boss's current warnings and hazards.
+  G.bossDanger = (b, x, y) => {
+    let c = 0;
+    for (const q of b.sig || []) {
+      if (q.k === 'wedge') {
+        if (inWedge(q, x, y)) c += q.faint ? 0.5 : 1;
+      } else if (q.k === 'lines') {
+        for (let i = 1; i < q.pts.length; i++) if (segDist(x, y, q.pts[i - 1][0], q.pts[i - 1][1], q.pts[i][0], q.pts[i][1]) < q.w + 12) c += 1;
+      } else if (q.k === 'circ') {
+        if (Math.hypot(x - q.x, y - q.y) < q.R + 14) c += 1;
+      } else if (q.k === 'ring') {
+        const d = Math.hypot(x - q.x, y - q.y);
+        const ad = Math.abs(((((Math.atan2(y - q.y, x - q.x) - q.ga + Math.PI) % TAU) + TAU) % TAU) - Math.PI);
+        if (d < q.R + 30 && ad > q.gw / 2) c += 1;
+      } else if (q.k === 'hand') {
+        if (segDist(x, y, q.x, q.y, q.x + Math.cos(q.a) * q.len, q.y + Math.sin(q.a) * q.len) < 30) c += 1;
+      }
+    }
+    return c;
+  };
+
+  // ---- drawing the warnings and hazards (under the boss) ----
+  function drawSig(ctx, b) {
+    const t = A(b).t;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const q of b.sig) {
+      const col = q.col || C.pale;
+      const p = clamp(q.p == null ? 1 : q.p, 0, 1);
+      const pulse = 0.5 + 0.5 * Math.sin(t * 18);
+      if (q.k === 'wedge') {
+        const a1 = q.a0 + q.span, ccw = q.span < 0;
+        ctx.beginPath();
+        ctx.arc(q.x, q.y, q.r1, q.a0, a1, ccw);
+        ctx.arc(q.x, q.y, q.r0, a1, q.a0, !ccw);
+        ctx.closePath();
+        ctx.fillStyle = G.hexA(col, q.faint ? 0.06 : q.on ? 0.1 : 0.06 + 0.16 * p);
+        ctx.fill();
+        if (!q.faint) {
+          ctx.strokeStyle = G.hexA(col, q.on ? 0.35 : 0.3 + 0.5 * p);
+          ctx.lineWidth = q.on ? 2 : 2 + 2 * p;
+          ctx.stroke();
+          if (!q.on) {
+            // the edge of reach fills in as the wind-up runs out
+            ctx.strokeStyle = G.hexA(col, 0.85);
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.arc(q.x, q.y, q.r1, q.a0, q.a0 + q.span * p, ccw);
+            ctx.stroke();
+          }
+        }
+      } else if (q.k === 'lines') {
+        ctx.beginPath();
+        ctx.moveTo(q.pts[0][0], q.pts[0][1]);
+        for (let i = 1; i < q.pts.length; i++) ctx.lineTo(q.pts[i][0], q.pts[i][1]);
+        if (q.on && q.beam) {
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.strokeStyle = G.hexA(col, 0.35);
+          ctx.lineWidth = q.w * 1.6;
+          ctx.stroke();
+          ctx.strokeStyle = G.hexA('#ffffff', 0.85);
+          ctx.lineWidth = q.w * 0.35;
+          ctx.stroke();
+          ctx.globalCompositeOperation = 'source-over';
+        } else {
+          ctx.strokeStyle = q.root ? 'rgba(46,30,18,0.5)' : G.hexA(col, q.on ? 0.12 : 0.1 + 0.12 * p);
+          ctx.lineWidth = q.w * 2;
+          ctx.stroke();
+          ctx.setLineDash(q.on ? [] : [14, 10]);
+          ctx.lineDashOffset = -t * 60;
+          ctx.strokeStyle = G.hexA(col, q.on ? 0.4 : 0.35 + 0.55 * p * (0.75 + 0.25 * pulse));
+          ctx.lineWidth = 2 + 3 * p;
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      } else if (q.k === 'circ') {
+        ctx.fillStyle = G.hexA(col, 0.08 + 0.2 * p);
+        ctx.strokeStyle = G.hexA(col, 0.45 + 0.5 * p);
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(q.x, q.y, q.R, 0, TAU);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(q.x, q.y, q.R * p, 0, TAU);
+        ctx.fill();
+      } else if (q.k === 'ring') {
+        const a0 = q.ga + q.gw / 2, a1 = q.ga - q.gw / 2 + TAU;
+        ctx.strokeStyle = q.on ? 'rgba(46,30,18,0.55)' : G.hexA(col, 0.12 + 0.15 * p);
+        ctx.lineWidth = 30;
+        ctx.beginPath();
+        ctx.arc(q.x, q.y, q.R, a0, a1);
+        ctx.stroke();
+        ctx.strokeStyle = G.hexA(col, 0.4 + 0.5 * p);
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        if (!q.on) {
+          ctx.setLineDash([8, 10]);
+          ctx.strokeStyle = G.hexA(col, 0.35);
+          ctx.beginPath();
+          ctx.arc(q.x, q.y, q.R1, a0, a1);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        // the way out: a bright pale opening with arrows
+        ctx.strokeStyle = G.hexA(C.pale, 0.55 + 0.4 * pulse);
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(q.x, q.y, q.R, q.ga - q.gw / 2, q.ga + q.gw / 2);
+        ctx.stroke();
+        const gx = q.x + Math.cos(q.ga) * q.R, gy = q.y + Math.sin(q.ga) * q.R;
+        ctx.beginPath();
+        for (const s2 of [-1, 1]) {
+          ctx.moveTo(gx - Math.cos(q.ga) * 26 + Math.cos(q.ga + s2 * 2.4) * 12, gy - Math.sin(q.ga) * 26 + Math.sin(q.ga + s2 * 2.4) * 12);
+          ctx.lineTo(gx - Math.cos(q.ga) * 26, gy - Math.sin(q.ga) * 26);
+        }
+        ctx.stroke();
+      } else if (q.k === 'vine') {
+        // a thorned vine lying along the sweep
+        const L = q.len, c = Math.cos(q.a), sn = Math.sin(q.a);
+        ctx.globalAlpha = q.ghost ? 0.55 : 1;
+        ctx.strokeStyle = '#2c4a22';
+        ctx.lineWidth = 13;
+        ctx.beginPath();
+        ctx.moveTo(q.x + c * b.r * 0.6, q.y + sn * b.r * 0.6);
+        const wob = Math.sin(t * 9) * 10;
+        ctx.quadraticCurveTo(q.x + c * L * 0.5 - sn * wob, q.y + sn * L * 0.5 + c * wob, q.x + c * L, q.y + sn * L);
+        ctx.stroke();
+        ctx.strokeStyle = '#5f8a3a';
+        ctx.lineWidth = 5;
+        ctx.stroke();
+        ctx.strokeStyle = '#e8d8b0';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let d = b.r + 20; d < L; d += 26) {
+          const x = q.x + c * d, y = q.y + sn * d, s2 = (d / 26) % 2 < 1 ? 1 : -1;
+          ctx.moveTo(x - sn * 5 * s2, y + c * 5 * s2);
+          ctx.lineTo(x - sn * 13 * s2 + c * 5, y + c * 13 * s2 + sn * 5);
+        }
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      } else if (q.k === 'pod') {
+        // a seed pod in flight: its shadow on the floor and the pod above it
+        ctx.fillStyle = 'rgba(0,0,0,0.3)';
+        ctx.beginPath();
+        ctx.ellipse(q.x, q.y, 12, 6, 0, 0, TAU);
+        ctx.fill();
+        const y = q.y - q.h;
+        ctx.fillStyle = '#6a4a2a';
+        ctx.beginPath();
+        ctx.ellipse(q.x, y, 11, 14, Math.sin(t * 8) * 0.4, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = G.hexA(q.col, 0.9);
+        ctx.beginPath();
+        ctx.ellipse(q.x, y + 2, 5, 9, Math.sin(t * 8) * 0.4, 0, TAU);
+        ctx.fill();
+      } else if (q.k === 'mirror' || q.k === 'shard') {
+        // a standing glass pane: a tall quad over its foot, with a glint
+        const h = (q.k === 'mirror' ? 64 : 34) * (0.2 + 0.8 * p), w = q.k === 'mirror' ? 22 : 14;
+        const nx = -Math.sin(q.a) * w, ny = Math.cos(q.a) * w * 0.5;
+        ctx.fillStyle = 'rgba(0,0,0,0.25)';
+        ctx.beginPath();
+        ctx.ellipse(q.x, q.y, w * 1.1, w * 0.45, 0, 0, TAU);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(q.x - nx, q.y - ny);
+        ctx.lineTo(q.x + nx, q.y + ny);
+        ctx.lineTo(q.x + nx * 0.8, q.y + ny - h);
+        ctx.lineTo(q.x - nx * 0.8, q.y - ny - h * 0.9);
+        ctx.closePath();
+        ctx.fillStyle = G.hexA(q.hot ? '#ffffff' : '#d8e8ff', 0.35 + 0.4 * (q.hot || 0));
+        ctx.fill();
+        ctx.strokeStyle = G.hexA(col, 0.9);
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+        ctx.beginPath();
+        ctx.moveTo(q.x - nx * 0.3, q.y - ny * 0.3 - h * 0.25);
+        ctx.lineTo(q.x + nx * 0.1, q.y + ny * 0.1 - h * 0.7);
+        ctx.stroke();
+      } else if (q.k === 'ripple') {
+        // sand heaving over it as it moves underground
+        for (let i = 0; i < 3; i++) {
+          const k = (t * 1.6 + i / 3) % 1;
+          ctx.strokeStyle = `rgba(240,200,130,${0.55 * (1 - k)})`;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.ellipse(q.x, q.y, 18 + 46 * k, (18 + 46 * k) * 0.55, 0, 0, TAU);
+          ctx.stroke();
+        }
+        ctx.fillStyle = 'rgba(90,60,30,0.45)';
+        ctx.beginPath();
+        ctx.ellipse(q.x, q.y, 26, 13, 0, 0, TAU);
+        ctx.fill();
+      } else if (q.k === 'dial') {
+        ctx.strokeStyle = G.hexA(col, q.on ? 0.25 : 0.2 + 0.35 * p);
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(q.x, q.y, q.R * (q.on ? 1 : 0.6 + 0.4 * p), 0, TAU);
+        ctx.stroke();
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        for (let k = 0; k < 12; k++) {
+          const a = (k * TAU) / 12, R = q.R * (q.on ? 1 : 0.6 + 0.4 * p);
+          ctx.moveTo(q.x + Math.cos(a) * R, q.y + Math.sin(a) * R);
+          ctx.lineTo(q.x + Math.cos(a) * (R - (k % 3 ? 10 : 22)), q.y + Math.sin(a) * (R - (k % 3 ? 10 : 22)));
+        }
+        ctx.stroke();
+      } else if (q.k === 'hand') {
+        const c = Math.cos(q.a), sn = Math.sin(q.a), L = q.len;
+        const seg = (d0, d1, wdt, st) => {
+          ctx.strokeStyle = st;
+          ctx.lineWidth = wdt;
+          ctx.beginPath();
+          ctx.moveTo(q.x + c * d0, q.y + sn * d0);
+          ctx.lineTo(q.x + c * d1, q.y + sn * d1);
+          ctx.stroke();
+        };
+        const st = q.on ? '#c89a4a' : G.hexA(col, 0.25 + 0.6 * p);
+        seg(b.r, Math.min(L, q.g0), q.on ? 10 : 6, st);
+        if (L > q.g1) seg(q.g1, L, q.on ? 10 : 6, st);
+        // the gap is marked with two pale ticks
+        ctx.strokeStyle = G.hexA(C.pale, 0.6 + 0.4 * (0.5 + 0.5 * Math.sin(t * 10)));
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        for (const d of [q.g0, q.g1]) {
+          if (d > L) continue;
+          ctx.moveTo(q.x + c * d - sn * 14, q.y + sn * d + c * 14);
+          ctx.lineTo(q.x + c * d + sn * 14, q.y + sn * d - c * 14);
+        }
+        ctx.stroke();
+      } else if (q.k === 'bell') {
+        // rings spreading from the bell (the wind-up and the moment it is about to ring)
+        for (let i = 0; i < 3; i++) {
+          const k = (p * 2 + i / 3) % 1;
+          ctx.strokeStyle = G.hexA(col, (q.ring ? 0.7 : 0.45) * (1 - k) * (0.4 + 0.6 * p));
+          ctx.lineWidth = q.ring ? 5 : 3;
+          ctx.beginPath();
+          ctx.ellipse(q.x, q.y, b.r * (1 + 2.5 * k), b.r * (1 + 2.5 * k) * 0.6, 0, 0, TAU);
+          ctx.stroke();
+        }
+      } else if (q.k === 'frost') {
+        // stopped bullets: a pale ring round each, flashing just before they go again
+        ctx.strokeStyle = G.hexA(col, q.warn ? 0.5 + 0.5 * pulse : 0.45);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        let n = 0;
+        for (const u of q.list) {
+          if (!u.frz0 || u.life <= 0 || n++ > 220) continue;
+          ctx.moveTo(u.x + u.r + 5, u.y);
+          ctx.arc(u.x, u.y, u.r + 5, 0, TAU);
+        }
+        ctx.stroke();
+      } else if (q.k === 'ghost') {
+        // where it stood last time: a pale outline of its cabinet and a clock running backwards
+        ctx.globalAlpha = 0.25 + 0.45 * p;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 3;
+        ctx.strokeRect(q.x - q.r * 0.7, q.y - q.r * 2.6, q.r * 1.4, q.r * 2.2);
+        ctx.beginPath();
+        ctx.arc(q.x, q.y - q.r * 1.7, q.r * 0.45, 0, TAU);
+        ctx.moveTo(q.x, q.y - q.r * 1.7);
+        ctx.lineTo(q.x + Math.cos(-t * 8) * q.r * 0.38, q.y - q.r * 1.7 + Math.sin(-t * 8) * q.r * 0.38);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      } else if (q.k === 'marks') {
+        // hour marks round the players; the next to strike glow brightest
+        q.m.forEach((m, k) => {
+          if (!m.ok) return;
+          const L = q.lit[k] || 0, R = 12 + 8 * L;
+          ctx.fillStyle = G.hexA(col, (0.15 + 0.35 * p) + 0.5 * L);
+          ctx.strokeStyle = G.hexA(L ? '#ffffff' : col, 0.5 + 0.5 * p);
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(m.x, m.y, R * (0.4 + 0.6 * p), 0, TAU);
+          ctx.fill();
+          ctx.stroke();
+        });
+      }
+    }
+    ctx.restore();
+  }
+
   // Squash the boss vertically about its ground point (entrance rise, death sink) and fade it.
   function bodyXf(ctx, b, g, alpha) {
     ctx.translate(b.x, b.y);
@@ -2717,6 +3754,7 @@
   }
   // Shared boss draw bits.
   function drawBossTele(ctx, b) {
+    if (b.sig && b.sig.length) drawSig(ctx, b);
     if (b.tele) drawLane(ctx, b.x, b.y, b.tele.x, b.tele.y, b.tele.k, b.tele.col, b.tele.w, A(b).t);
   }
   // Expanding ground ring on phase change.
@@ -2793,23 +3831,20 @@
         chain(b, 6 + k, THORN_VINE, p.x, p.y, p.z, an.face + a, 0.85 + 0.25 * an.ant - 1.6 * dieK(b), dt, k * 1.3, (1 + b.phase * 0.6) * (1 - dieK(b)));
       }
     },
+    // Shared patterns: aimed fans (phase 1) and sprouting minions (phase 2). The rest is hers.
     phases: [
       [
-        spiral({ arms: 3, iv: 0.11, spin: 1.5, speed: 150, r: 7, col: C.pink, dur: 3.0 }),
+        whip({ n: 1, reach: 400, sweep: 2.3, wind: 0.9, back: 0.55, dur: 0.8, step: 20, r: 9, col: C.orange }),
+        roots({ n: 3, spread: 0.42, len: 760, speed: 300, step: 30, life: 2.6, wind: 0.8, r: 9, col: C.gold }),
         fans({ count: 4, n: 7, step: 0.17, speed: 190, r: 8, col: C.orange, gap: 0.5 }),
-        flower({ count: 3, n: 20, gap: 0.8, speeds: [115, 175], r: 8, cols: [C.gold, C.pink], spin: 0.16 }),
-        dash({ count: 1, wind: 0.85, speed: 560, ring: { n: 18, speed: 140, r: 7, col: C.magenta } }),
+        pods({ n: 3, gap: 0.45, fly: 0.95, near: [100, 160], ring: 12, gapN: 3, speed: 150, r: 8, col: C.pink, podCol: C.gold }),
       ],
       [
-        spiral({ arms: 2, iv: 0.1, spin: 1.7, speed: 150, r: 7, col: C.pink, col2: C.gold, counter: true, dur: 3.4 }),
-        wall({ count: 3, gap: 1.1, speed: 140, r: 9, col: C.orange, spacing: 30, gapW: 130, sides: ['top', 'left', 'right'] }),
-        dash({
-          count: 2, wind: 0.7, speed: 620,
-          ring: { n: 22, speed: 150, r: 7, col: C.magenta },
-          fan: { n: 5, step: 0.22, speed: 200, r: 7, col: C.orange },
-        }),
+        whip({ n: 2, reach: 420, sweep: 2.4, wind: 0.8, back: 0.5, dur: 0.7, step: 20, r: 9, col: C.orange }),
+        strangle({ R0: 340, R1: 120, spacing: 19, gw: 0.6, wind: 1.1, dur: 2.6, r: 9, col: C.ember }),
+        roots({ n: 5, spread: 0.36, len: 800, speed: 320, step: 30, life: 2.4, wind: 0.75, r: 9, col: C.gold }),
         summon({ types: ['sporeling', 'sporeling'], n: 2, cap: 4, col: C.pink }),
-        flower({ count: 4, n: 24, gap: 0.65, speeds: [110, 180], r: 8, cols: [C.gold, C.pink], spin: 0.13 }),
+        pods({ n: 5, gap: 0.38, fly: 0.9, near: [100, 160], ring: 14, gapN: 3, speed: 155, r: 8, col: C.pink, podCol: C.gold }),
       ],
     ],
   };
@@ -2995,26 +4030,20 @@
       const hx = r * (0.2 + 0.25 * an.ant - 0.55 * coil + 0.9 * dk);
       return { sw, hz, hx, coil };
     },
+    // Shared patterns: aimed fans (phase 1) and called-up minions (phase 2). The rest is its own.
     phases: [
       [
+        beam({ mirrors: 2, count: 1, wind: 1.1, on: 0.8, step: 18, r: 8, col: C.magenta }),
         fans({ count: 5, n: 9, step: 0.14, speed: 200, r: 7, col: C.magenta, gap: 0.42, alt: 0.65 }),
-        lattice({ count: 4, n: 16, gap: 0.6, speed: 140, av: 0.35, r: 8, cols: [C.violet, C.rose] }),
-        dash({ count: 2, wind: 0.65, speed: 680, ring: { n: 20, speed: 150, r: 7, col: C.ember } }),
-        spiral({ arms: 4, iv: 0.1, spin: 1.2, speed: 110, acc: 40, r: 7, col: C.rose, dur: 3.2 }),
+        burrow({ dives: 1, sink: 0.5, travel: 0.9, warn: 0.75, ring: 22, gapN: 4, speed: 150, r: 8, col: C.ember }),
+        shed({ n: 6, R: 130, peel: 0.6, hang: 1.3, frag: 3, fstep: 0.28, speed: 180, r: 7, col: C.violet }),
       ],
       [
-        wall({ count: 4, gap: 0.95, speed: 150, r: 9, col: C.magenta, spacing: 30, gapW: 125, sides: ['top', 'left', 'right', 'bottom'] }),
-        dash({
-          count: 3, wind: 0.55, speed: 720,
-          ring: { n: 24, speed: 150, r: 7, col: C.ember },
-          fan: { n: 5, step: 0.2, speed: 210, r: 7, col: C.violet },
-        }),
-        spiral({ arms: 5, iv: 0.12, spin: 1.4, flip: true, speed: 140, r: 7, col: C.rose, dur: 3.6 }),
-        par(
-          lattice({ count: 3, n: 14, gap: 0.75, speed: 130, av: 0.35, r: 8, cols: [C.violet, C.magenta] }),
-          homing({ count: 2, n: 2, gap: 1.1, speed: 110, r: 11, col: C.ember, home: 1.8, homeT: 1.5, spread: 1.2 })
-        ),
+        refract({ beams: 3, spread: 0.55, sweep: 1.1, reach: 900, wind: 1.1, dur: 1.8, step: 18, r: 8, col: C.ember }),
+        burrow({ dives: 2, sink: 0.45, travel: 0.8, warn: 0.65, ring: 24, gapN: 4, speed: 155, r: 8, col: C.ember }),
+        beam({ mirrors: 3, count: 2, wind: 1.0, on: 0.75, step: 18, r: 8, col: C.magenta }),
         summon({ types: ['shardcaster', 'prism'], n: 2, cap: 4, col: C.magenta }),
+        shed({ n: 8, R: 140, peel: 0.55, hang: 1.1, frag: 4, fstep: 0.24, speed: 185, r: 7, col: C.violet }),
       ],
     ],
   };
@@ -3030,15 +4059,18 @@
       const w = b.cur ? 0 : an.ant; // pre-attack wind-up
       const ik0 = introK(b), dk = dieK(b);
       // entrance: bursts up out of the sand; death: hood shatters, it slumps and sinks
-      const g = easeBack(clamp(ik0 * 1.1, 0, 1)) * (1 - 0.8 * clamp((dk - 0.5) / 0.5, 0, 1));
+      // burrowing: it sinks into the sand and, while under, only its ripple shows
+      const sk = b.sink || 0;
+      const g = easeBack(clamp(ik0 * 1.1, 0, 1)) * (1 - 0.8 * clamp((dk - 0.5) / 0.5, 0, 1)) * (1 - 0.97 * sk);
       drawBossTele(ctx, b);
+      if (b.under) return;
       if (ph >= 1) arena(ctx, b, 'crack', clamp(b.phaseAge || 1, 0, 1), P.glow, an.t);
       shadow(ctx, b, r * 1.9 * Math.min(1, 0.3 + g), 0);
       chargeRing(ctx, b, r * 1.6, Math.max(w, coil), P.glow, an.t);
       const jt = tremble(b, Math.max(w * 0.6, coil, dk * 0.8), 2);
       ctx.save();
       ctx.translate(jt.x, jt.y);
-      bodyXf(ctx, b, g, 1 - clamp((dk - 0.8) / 0.2, 0, 1));
+      bodyXf(ctx, b, g, (1 - clamp((dk - 0.8) / 0.2, 0, 1)) * (1 - 0.7 * sk));
       rig(ctx, b, an.face);
       // coils on the ground, each segment carrying a standing glass fin
       const c = an.ch[0];
@@ -3120,7 +4152,7 @@
       });
       paint(ctx);
       ctx.restore();
-      halo(ctx, P.glow, b.x, b.y - hz, r * (1.2 + 1.4 * open), 0.25 + 0.4 * open);
+      halo(ctx, P.glow, b.x, b.y - hz, r * (1.2 + 1.4 * open), (0.25 + 0.4 * open) * (1 - sk));
       if (dk > 0) for (let k = 0; k < 4; k++) halo(ctx, C.ember, b.x + Math.cos(k * 1.9) * r * 0.8, b.y - r * (0.4 + k * 0.35), r * (0.6 + dk), dk * (0.5 + 0.5 * Math.sin(an.t * 20 + k)));
       drawSummonFx(ctx, b, P.glow);
       drawPhaseFx(ctx, b, P.glow);
@@ -3175,38 +4207,32 @@
       // entrance: lifts off the floor; death: settles back down onto it
       return b.r * (0.55 + 0.1 * Math.sin(an.t * 1.1) + 0.15 * an.ant) * clamp(introK(b) * 1.4 - 0.2, 0.05, 1) * (1 - 0.9 * dieK(b));
     },
+    record: true, // remembers each volley for the replay move
+    // Shared patterns: homing orbs and called-up minions. The rest is its own.
     phases: [
       [
-        spiral({ arms: 3, iv: 0.12, spin: 1.3, speed: 140, r: 7, col: C.magenta, col2: C.gold, counter: true, dur: 3.4 }),
-        flower({ count: 4, n: 22, gap: 0.6, speeds: [110, 170], r: 8, cols: [C.pink, C.gold], spin: 0.14 }),
+        hands({ hands: [{ len: 420, w: 1.25, gap: [0.5, 0.68] }], wind: 1.1, dur: 5.2, step: 18, r: 8, col: C.gold }),
         homing({ count: 2, n: 3, gap: 1.0, speed: 115, r: 12, col: C.magenta, home: 1.8, homeT: 1.6 }),
-        fans({ count: 3, n: 7, step: 0.18, speed: 190, r: 8, col: C.orange, col2: C.gold, gap: 0.6, echo: 0.7 }),
+        bell({ wind: 0.6, fly: 0.7, hold: 1.4, mul: 1.15, ring: { n: 26, speed: 120, r: 8, col: C.magenta } }),
+        replay({ wind: 0.9, col: C.pale }),
       ],
       [
-        lattice({ count: 5, n: 16, gap: 0.55, speed: 140, av: 0.38, r: 8, cols: [C.magenta, C.gold] }),
-        wall({ count: 4, gap: 0.9, speed: 155, r: 9, col: C.orange, spacing: 30, gapW: 120, sides: ['left', 'right', 'top'] }),
-        dash({
-          count: 2, wind: 0.6, speed: 700, echo: 0.6, echoCol: C.gold,
-          ring: { n: 24, speed: 150, r: 7, col: C.pink },
-        }),
+        hands({ hands: [{ len: 440, w: 1.3, gap: [0.52, 0.68] }, { len: 260, w: -0.8, gap: [0.42, 0.66] }], wind: 1.1, dur: 5.0, step: 18, r: 8, col: C.gold }),
+        bell({ wind: 0.55, fly: 0.65, hold: 1.4, mul: 1.2, ring: { n: 28, speed: 125, r: 8, col: C.magenta }, fan: { n: 5, step: 0.2, speed: 170, r: 8, col: C.gold } }),
+        replay({ wind: 0.85, col: C.pale }),
         summon({ types: ['lurewisp', 'gyre'], n: 2, cap: 4, col: C.magenta }),
-        spiral({ arms: 6, iv: 0.14, spin: 1.0, speed: 130, r: 7, col: C.gold, flip: true, dur: 3.5 }),
+        homing({ count: 2, n: 3, gap: 1.0, speed: 120, r: 12, col: C.magenta, home: 1.8, homeT: 1.6 }),
+        replay({ wind: 0.85, col: C.pale }),
       ],
       [
+        strikes({ R: 300, rounds: 2, wind: 1.1, iv: 0.2, burst: 3, speed: 240, r: 9, col: C.pale }),
+        bell({ wind: 0.5, fly: 0.6, hold: 1.3, mul: 1.25, ring: { n: 30, speed: 125, r: 8, col: C.pink }, fan: { n: 5, step: 0.2, speed: 175, r: 8, col: C.gold } }),
+        replay({ wind: 0.8, col: C.pale }),
         par(
-          spiral({ arms: 4, iv: 0.12, spin: 1.5, speed: 140, r: 7, col: C.pale, dir: 1, dur: 3.6 }),
-          spiral({ arms: 3, iv: 0.22, spin: 0.8, speed: 95, r: 10, col: C.magenta, dir: -1, dur: 3.6 })
+          hands({ hands: [{ len: 400, w: 1.5, gap: [0.5, 0.68] }], wind: 1.0, dur: 4.4, step: 18, r: 8, col: C.gold }),
+          homing({ count: 2, n: 2, gap: 1.4, speed: 110, r: 12, col: C.magenta, home: 1.8, homeT: 1.5, spread: 1.3 })
         ),
-        mines({ count: 3, gap: 1.1, n: 12, rad: 150, speed: 130, r: 8, col: C.gold, delay: 1.0, gapN: 3 }),
-        par(
-          homing({ count: 2, n: 2, gap: 1.2, speed: 110, r: 12, col: C.magenta, home: 1.8, homeT: 1.5, spread: 1.3 }),
-          flower({ count: 3, n: 20, gap: 0.8, speeds: [105, 165], r: 8, cols: [C.orange, C.pale], spin: 0.15 })
-        ),
-        dash({
-          count: 3, wind: 0.5, speed: 760, echo: 0.55, echoCol: C.pale,
-          ring: { n: 22, speed: 155, r: 7, col: C.pink },
-        }),
-        wall({ count: 5, gap: 0.8, speed: 160, r: 9, col: C.orange, spacing: 30, gapW: 115, sides: ['top', 'left', 'right', 'bottom'] }),
+        replay({ wind: 0.8, col: C.pale }),
       ],
     ],
   };

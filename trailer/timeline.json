@@ -11,8 +11,8 @@
     {"id": "4b_clash",    "file": "shot_battle.py",   "in": 17.2, "out": 20.4, "what": "Three or four very short hits, slow motion snapping to full speed, wreckage past the lens."},
     {"id": "4c_save",     "file": "shot_battle.py",   "in": 20.4, "out": 22.4, "what": "Slow motion: a blast comes for Drifter, Duelist jumps in front. White flash at 22.2."},
     {"id": "5a_silence",  "file": "shot_silence.py",  "in": 22.4, "out": 25.6, "what": "All sound gone but rain. Duelist lies still, eyes dark, a hole in his chest where a bolt belongs. Drifter kneels."},
-    {"id": "5b_bolt",     "file": "shot_silence.py",  "in": 25.6, "out": 30.0, "what": "Drifter looks at his own shoulder, unscrews Mom's bolt, turns it into his brother's chest. Two taps (28.8 and 29.3)."},
-    {"id": "5c_eyes",     "file": "shot_silence.py",  "in": 30.0, "out": 32.6, "what": "Nothing. Rain. One eye flickers at 31.4, then both at 32.0."},
+    {"id": "5b_bolt",     "file": "shot_silence.py",  "in": 25.6, "out": 29.333, "what": "Drifter looks at his own shoulder, unscrews Mom's bolt, turns it into his brother's chest. Two taps (28.8 and 29.3)."},
+    {"id": "5c_eyes",     "file": "shot_silence.py",  "in": 29.333, "out": 32.6, "what": "Nothing. Rain. One eye flickers at 31.4, then both at 32.0."},
     {"id": "6_charge",    "file": "shot_storm.py",    "in": 32.6, "out": 36.4, "what": "Drifter pulls him up; full circle around them back to back; they charge into the light. Cut to black at 36.4."},
     {"id": "title",       "file": "edit.py",          "in": 36.4, "out": 38.8, "what": "NUTS & BOLTZ, heavy steel letters."},
     {"id": "7_arm",       "file": "shot_silence.py",  "in": 38.8, "out": 43.0, "what": "Smoke, morning light, both in a hero pose. A small creak at 40.6. Drifter's arm falls off at 41.2. Duelist looks at the arm, then at him."}

@@ -116,7 +116,7 @@ const GRADE = ['', 'Mk I', 'Mk II', 'Mk III', 'Mk IV'];
 const PROF_STEPS = [8, 25, 55, 100, 160, 240, 340];   // kills with a weapon type to unlock each trait
 const FLOW_NAMES = ['', 'I', 'II', 'III', 'IV', 'V'];
 const UPGRADES = G.UPGRADES = [
-  { id: 'hp', name: 'Reinforced Frame', desc: '+15 max integrity', max: 5, cost: l => 30 + l * 30 },
+  { id: 'hp', name: 'Reinforced Frame', desc: '+15 health', max: 5, cost: l => 30 + l * 30 },
   { id: 'dmg', name: 'Kinetic Coil', desc: '+6% weapon damage', max: 5, cost: l => 40 + l * 35 },
   { id: 'dash', name: 'Phase Capacitor', desc: '-8% dash cooldown', max: 4, cost: l => 35 + l * 30 },
   { id: 'echo', name: 'Echo Resonance', desc: '+15% echoes gained', max: 4, cost: l => 45 + l * 40 },
@@ -138,10 +138,11 @@ G.cam = cam;
 // ---------------------------------------------------------------- canvas
 const cv = document.getElementById('game');
 const ctx = cv.getContext('2d');
-let K = 1;
+let K = 1, softWas;
 function resize() {
+  softWas = !!(G.light && G.light.software);
   const s = Math.min(innerWidth / VW, innerHeight / VH);
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, softWas ? 1 : 2);            // no graphics card: draw fewer pixels
   cv.style.width = Math.floor(VW * s) + 'px'; cv.style.height = Math.floor(VH * s) + 'px';
   cv.width = Math.round(VW * s * dpr); cv.height = Math.round(VH * s * dpr); K = cv.width / VW;
 }
@@ -159,6 +160,8 @@ cv.addEventListener('mousemove', e => { const x = mouse.x, y = mouse.y; mpos(e);
 cv.addEventListener('mousedown', e => { mpos(e); G.audioInit(); if (e.button === 0) { mouse.down = true; mouse.clicked = true; } if (e.button === 2) { mouse.right = true; mouse.rclicked = true; } if (e.button === 1) { mouse.mid = true; mouse.mclicked = true; e.preventDefault(); } });
 addEventListener('mouseup', e => { if (e.button === 0) mouse.down = false; if (e.button === 2) mouse.right = false; if (e.button === 1) mouse.mid = false; });
 cv.addEventListener('contextmenu', e => e.preventDefault());
+
+let wheel = 0; cv.addEventListener('wheel', e => { wheel += Math.sign(e.deltaY); }, { passive: true });
 
 let pads = [];
 const padPrev = {};
@@ -787,11 +790,11 @@ function hurtPlayer(p, dmg) {
   return true;
 }
 function checkWipe(p) {
-  if (players.some(q => !q.downed)) { G.banner('P' + (p.id + 1) + ' DOWN', 'Stand beside them and hold interact'); story('event', 'ally_down'); return; }
+  if (players.some(q => !q.downed)) { G.banner('P' + (p.id + 1) + ' DOWN', 'Stand next to your partner and hold ' + (onPad(players.find(q => !q.downed)) ? (xbox(players.find(q => !q.downed)) ? 'X' : 'Square') : 'the interact key')); story('event', 'ally_down'); return; }
   const back = players.filter(q => q.recon > 0);
   if (back.length) {                                       // whoever owns one gets up; the partner can then be revived
     for (const q of back) { q.recon--; q.downed = false; q.hp = Math.ceil(q.maxHp * 0.6); q.inv = 2.5; }
-    G.clearBullets(0, 0, Infinity); G.banner('RECONSTITUTED', back.length < players.length ? 'P' + (back[0].id + 1) + ' is rebuilt. Go and get your partner' : 'The machine rebuilds you'); sfx('revive'); G.shake(10); return;
+    G.clearBullets(0, 0, Infinity); G.banner('BACK UP', back.length < players.length ? 'P' + (back[0].id + 1) + ' is rebuilt. Go and get your partner' : 'The machine rebuilds you'); sfx('revive'); G.shake(10); return;
   }
   die();
 }
@@ -808,13 +811,13 @@ function faultProgress(type, n, who) {                      // who: the player w
   for (const p of who ? [who] : players) {
     let changed = false;
     for (const f of p.faults) { const d = G.FAULTS[f.id]; if (!d || !d.clear || d.clear.type !== type) continue; f.prog += n; if (f.prog >= d.clear.n) { f.done = true; changed = true; } }
-    if (changed) { for (const f of p.faults) if (f.done) { G.banner('FAULT PURGED', G.FAULTS[f.id].name); sfx('clear'); feat('fault_cleared'); } p.faults = p.faults.filter(f => !f.done); recalc(p); }
+    if (changed) { for (const f of p.faults) if (f.done) { G.banner('FAULT FIXED', G.FAULTS[f.id].name); sfx('clear'); feat('fault_cleared'); } p.faults = p.faults.filter(f => !f.done); recalc(p); }
   }
 }
 function addFault(p) {
   const ids = Object.keys(G.FAULTS).filter(id => !p.faults.some(f => f.id === id)); if (!ids.length) return;
   const id = choice(ids); p.faults.push({ id, prog: 0 }); recalc(p);
-  G.banner('SYSTEM FAULT', G.FAULTS[id].name + ' — ' + (G.FAULTS[id].desc || '')); story('event', 'fault'); feat('fault'); sfx('fault'); G.shake(6);
+  G.banner('FAULT', G.FAULTS[id].name + ': ' + (G.FAULTS[id].desc || '')); story('event', 'fault'); feat('fault'); sfx('fault'); G.shake(6);
 }
 // ---- achievements (feats.js): events in, locked items out
 function feat(name, info) { if (G.feats && G.feats.event) safe(() => G.feats.event(name, info || {})); }
@@ -842,7 +845,7 @@ function itemInfo(it, p) {
   if (it.kind === 'relic') { const d = G.RELICS[it.id] || {}; return { title: d.name || TERMS.relic, lines: [d.desc || ''] }; }
   if (it.kind === 'graft') { const d = G.GRAFTS[it.id] || {}; return { title: (d.name || TERMS.graft) + ' (' + TERMS.graft.toLowerCase() + ')', lines: ['+ ' + (d.up || ''), '− ' + (d.down || '')] }; }
   if (it.kind === 'consumable') { const d = G.CONSUMABLES[it.id] || {}; return { title: d.name || 'Gadget', lines: [d.desc || '', gadgetHint(p)] }; }
-  if (it.kind === 'heal') return { title: TERMS.heal, lines: ['Restore 40 integrity'] };
+  if (it.kind === 'heal') return { title: TERMS.heal, lines: ['Gives back 40 health'] };
   if (it.kind === 'log') return { title: 'Recorded log', lines: ['Read it'] };
   if (it.kind === 'recon') return { title: TERMS.recon, lines: [players.length > 1 ? 'If you both fall, you get rebuilt once' : 'If you fall, you get rebuilt once'] };
   if (it.kind === 'weapon') {
@@ -1399,6 +1402,58 @@ function menuAction(it) {
     }
   }
 }
+// ---------------------------------------------------------------- the big map
+// Touchpad (View on an Xbox pad, M on the keyboard) opens it and the game waits. Left stick moves over the map, right stick turns it.
+// From a quiet room you can jump to any cleared room; in co-op both players go together.
+const mapButton = () => pressed.KeyM || pads.some(p => p.edge(17) || (p.xbox && p.edge(8)));
+const roomAt = q => q ? run.map.rooms.get(key(q.gx, q.gy)) : null;
+function openMap() { S.map = { view: { yaw: S.mapYaw || 0, tilt: S.mapTilt || 1.05, zoom: S.mapZoom || 1, x: room.gx, y: room.gy }, sel: { gx: room.gx, gy: room.gy } }; S.screen = 'map'; wheel = 0; sfx('menu_move'); }
+function closeMap() { const v = S.map.view; S.mapYaw = v.yaw; S.mapTilt = v.tilt; S.mapZoom = v.zoom; S.map = null; S.screen = 'play'; }
+function mapBlock(r) {                                  // why you can't go there, in a few words; '' when you can
+  if (!r || r === room) return 'Pick another room';
+  if (!room.cleared || !room.doorsOpen || enemies.some(e => !e.dead)) return 'Not during a fight';
+  if (!r.visited || !r.cleared) return 'Only to cleared rooms';
+  if (players.some(p => p.downed)) return 'Fix your partner first';
+  return fadeDir ? 'Already on the way' : '';
+}
+function leftIn(r) {
+  const it = r.visited ? r.items.filter(i => !i.gone && !i.price && i.kind !== 'log') : [], n = k => it.some(i => i.kind === k);
+  return { items: it.filter(i => i.kind === 'relic' || i.kind === 'graft' || i.kind === 'recon').length, gadget: n('consumable'), weapon: n('weapon'), health: n('heal') || (r.visited && (r.pickups || []).some(k => k.k === 'heal')) };
+}
+function mapView() {
+  const r = roomAt(S.map.sel), why = mapBlock(r), pad = players.map(p => onPad(p) ? pads[devicesFor(p.id, players.length).pad] : null).find(Boolean);
+  return { minimap: { rooms: [...run.map.rooms.values()].map(q => ({ gx: q.gx, gy: q.gy, type: q.type, visited: q.visited, seen: q.seen, current: q === room, cleared: q.cleared, doors: q.doors, w: q.w, h: q.h, name: q.visited ? q.name : '', note: q.visited && q.items.some(i => i.kind === 'log' && !i.gone), exit: q.type === 'boss' && q.cleared, left: leftIn(q) })) },
+    sel: S.map.sel, canTravel: !why, reason: why, floor: run.floor + 1, view: S.map.view, players: players.map(p => ({ color: p.color, gx: room.gx, gy: room.gy })),
+    keys: pad ? [['L-stick', 'move'], ['R-stick', 'turn'], [pad.xbox ? 'LT / RT' : 'L2 / R2', 'zoom'], [pad.xbox ? 'A' : 'Cross', 'travel'], [pad.xbox ? 'View' : 'Touchpad', 'close']] : [['W A S D', 'move'], ['Q / E', 'turn'], ['Wheel', 'zoom'], ['Enter', 'travel'], ['M', 'close']] };
+}
+function travel(r) {
+  closeMap(); sfx('portal');
+  transition(() => { enterRoom(r, null); const c = freeSpot(r.w / 2, r.h / 2); players.forEach((p, i) => { p.x = c.x + (players.length > 1 ? (i ? 22 : -22) : 0); p.y = c.y; collidePlayer(p); }); snapCamera(); });
+}
+function updateMap(dt) {
+  const M = S.map, V = M.view, m = menuInput(), rooms = [...run.map.rooms.values()].filter(q => q.seen || q.visited);
+  if (m.back || mapButton()) { closeMap(); sfx('menu_move'); return; }
+  let mx = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0), my = (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0), tx = (keys.KeyE ? 1 : 0) - (keys.KeyQ ? 1 : 0), ty = 0, z = -wheel * 0.12; wheel = 0;
+  for (const p of pads) {
+    if (Math.hypot(p.lx, p.ly) > 0.22) { mx += p.lx; my += p.ly; }
+    if (Math.abs(p.rx) > 0.2) tx += p.rx; if (Math.abs(p.ry) > 0.2) ty += p.ry;
+    z += ((p.btn(7) ? 1 : 0) - (p.btn(6) ? 1 : 0)) * dt * 1.2;
+  }
+  const l = Math.hypot(mx, my), e = 1 - Math.exp(-dt * 12); if (l > 1) { mx /= l; my /= l; }
+  M.vx = (M.vx || 0) + (mx * 4.2 / V.zoom - (M.vx || 0)) * e; M.vy = (M.vy || 0) + (my * 4.2 / V.zoom - (M.vy || 0)) * e; M.vt = (M.vt || 0) + (clamp(tx, -1, 1) * 2.4 - (M.vt || 0)) * e;      // weight: it eases in and out
+  const c = Math.cos(V.yaw), s = Math.sin(V.yaw); V.x += (M.vx * c + M.vy * s) * dt; V.y += (M.vy * c - M.vx * s) * dt;
+  if (mouse.down && M.drag && Math.abs(mouse.x - M.drag.x) + Math.abs(mouse.y - M.drag.y) > 0) { M.moved = (M.moved || 0) + Math.abs(mouse.x - M.drag.x); if (M.moved > 6) V.yaw -= (mouse.x - M.drag.x) * 0.008; }
+  M.drag = mouse.down ? { x: mouse.x, y: mouse.y } : null; const wasClick = M.wasDown && !mouse.down && !(M.moved > 6); if (!mouse.down) M.moved = 0; M.wasDown = mouse.down;
+  V.yaw += M.vt * dt; V.tilt = clamp(V.tilt + ty * dt * 1.1, 0.62, 1.4); V.zoom = clamp(V.zoom + z, 0.6, 2);
+  V.x = clamp(V.x, Math.min(...rooms.map(q => q.gx)) - 0.3, Math.max(...rooms.map(q => q.gx)) + 0.3); V.y = clamp(V.y, Math.min(...rooms.map(q => q.gy)) - 0.3, Math.max(...rooms.map(q => q.gy)) + 0.3);
+  const old = M.sel, v = mapView(), hit = wasClick && G.ui && G.ui.mapAt ? safe(() => G.ui.mapAt(v, mouse.x, mouse.y)) : null;
+  if (hit) { const same = old && old.gx === hit.gx && old.gy === hit.gy; M.sel = hit; M.to = hit; if (same) m.ok = true; }
+  if (l > 0.1) M.to = null;
+  if (M.to) { V.x += (M.to.gx - V.x) * (1 - Math.exp(-dt * 9)); V.y += (M.to.gy - V.y) * (1 - Math.exp(-dt * 9)); }
+  else { const near = G.ui && G.ui.mapPick ? safe(() => G.ui.mapPick(v)) : null; if (near) M.sel = near; if (l < 0.1 && M.sel) { V.x += (M.sel.gx - V.x) * (1 - Math.exp(-dt * 5)); V.y += (M.sel.gy - V.y) * (1 - Math.exp(-dt * 5)); } }
+  if (old && M.sel && (old.gx !== M.sel.gx || old.gy !== M.sel.gy)) sfx('menu_move');
+  if (m.ok) { const q = roomAt(M.sel), why = mapBlock(q); if (why) sfx('deny'); else travel(q); }
+}
 function updateMenu() {
   const prevItems = S.menu ? S.menu.items : null;
   S.menu = buildMenu();
@@ -1437,8 +1492,10 @@ function update(dt) {
   if (S.screen === 'play') {
     const m = menuInput();
     if (pressed.Escape || pressed.KeyP || pads.some(p => p.edge(9))) { S.screen = 'pause'; S.menuSel = 0; sfx('menu_move'); }
+    else if (mapButton() && !fadeDir && G.ui && G.ui.map) openMap();
     else updatePlay(dt);
-  } else if (S.screen === 'dead' || S.screen === 'win') {
+  } else if (S.screen === 'map') updateMap(dt);
+  else if (S.screen === 'dead' || S.screen === 'win') {
     if (G.feats && G.feats.update) safe(() => G.feats.update(dt));
     const m = menuInput();
     if (S.t > 1.2 && (m.ok || m.click)) { sfx('menu_ok'); const end = S.screen === 'win' && story('ending', save.wins); if (end) openScene(end, toTerminal); else toTerminal(); }
@@ -1611,7 +1668,7 @@ function fallbackPlayer(p) {
 }
 const onPad = p => { const d = devicesFor(p.id, players.length); return d.pad != null && (!d.kbm || p.dev === 'pad'); };
 const gadgetKey = p => !p ? 'Q or Triangle / Y' : onPad(p) ? (xbox(p) ? 'Y' : 'Triangle') : p.id === 1 && devicesFor(1, players.length).kb2 ? 'L' : 'Q';
-const xbox = p => { const i = devicesFor(p.id, players.length).pad, g = i != null && navigator.getGamepads && navigator.getGamepads()[i]; return !!g && /xbox|xinput/i.test(g.id || ''); };
+const xbox = p => { const i = devicesFor(p.id, players.length).pad; return i != null && !!pads[i] && pads[i].xbox; };
 const interactKey = p => onPad(p) ? (xbox(p) ? 'X' : 'Square') : (p.id === 1 && devicesFor(1, players.length).kb2 ? 'Enter' : 'F');
 function drawRevive(p) {
   ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(p.x, p.y, 26, 0, TAU); ctx.stroke();
@@ -1662,6 +1719,7 @@ function savesScreen(menu, info) {
 }
 function ui(fn, ...a) { if (G.ui && G.ui[fn]) { ctx.save(); safe(() => G.ui[fn](ctx, ...a)); ctx.restore(); return true; } return false; }
 function draw() {
+  if (!!(G.light && G.light.software) !== softWas) resize();
   ctx.setTransform(K, 0, 0, K, 0, 0);
   ctx.fillStyle = '#05060a'; ctx.fillRect(0, 0, VW, VH);
   const inGame = run && room && (S.screen === 'play' || S.screen === 'pause' || (S.screen === 'options' && S.optFrom === 'pause') || S.screen === 'log' || S.screen === 'dead' || S.screen === 'win');
@@ -1681,9 +1739,10 @@ function draw() {
   else if (S.screen === 'log' && logCard) { ctx.save(); safe(() => G.story.logCard(ctx, logCard.log, Math.min(1, logCard.t * 4))); ctx.restore(); }
   else if (S.screen === 'scene' || S.screen === 'codex' || S.screen === 'feats') { ctx.save(); safe(() => (S.screen === 'codex' ? G.story.codex : S.screen === 'feats' ? G.feats.screen : S.scene).draw(ctx, S.t)); ctx.restore(); }
   else if (S.screen === 'pause') ui('pause', S.t, S.menu || buildMenu(), pauseInfo());
+  else if (S.screen === 'map') ui('map', mapView(), S.t);
   else if (S.screen === 'dead') ui('death', S.t, endInfo());
   else if (S.screen === 'win') ui('win', S.t, endInfo());
-  if (G.feats && G.feats.draw && !['feats', 'scene', 'codex'].includes(S.screen)) { ctx.save(); safe(() => G.feats.draw(ctx, S.t)); ctx.restore(); }
+  if (G.feats && G.feats.draw && !['feats', 'scene', 'codex', 'map'].includes(S.screen)) { ctx.save(); safe(() => G.feats.draw(ctx, S.t)); ctx.restore(); }
   const showCursor = S.screen !== 'play' || (players[0] && players[0].aimSrc === 'mouse');
   if (showCursor) { if (!ui('cursor', mouse.x, mouse.y, S.screen === 'play' ? 'aim' : 'menu')) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(mouse.x, mouse.y, 7, 0, TAU); ctx.stroke(); } }
 }
@@ -1702,6 +1761,6 @@ G.start = () => {
 };
 // debug/test hooks
 // Closing the window keeps progress and the automatic copy of the current loop.
-addEventListener('beforeunload', () => { writeSave(); if (run && room && (['play', 'pause', 'log'].includes(S.screen) || S.screen === 'options' && S.optFrom === 'pause' || S.screen === 'locker' && S.lockFrom === 'pause')) saveRun(); });
+addEventListener('beforeunload', () => { writeSave(); if (run && room && (['play', 'pause', 'log', 'map'].includes(S.screen) || S.screen === 'options' && S.optFrom === 'pause' || S.screen === 'locker' && S.lockFrom === 'pause')) saveRun(); });
 G._dbg = { openFiles, useFile, deleteFile, fileInfo, fillSave, collidePlayer, get file() { return file; }, buildMenu, saveRun, resumeRun, peekRun, save, toTerminal, step(dt) { update(dt); }, render() { draw(); }, errs, win,  get run() { return run; }, get room() { return room; }, S, players, enemies, ebul, pbul, cam, newRun, enterRoom, startFloor, die, clearRoom, spawnBoss, keys, pressed, mouse };
 })();

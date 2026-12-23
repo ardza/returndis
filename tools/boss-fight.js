@@ -80,6 +80,8 @@ const [floor, skill, secs, coop] = [+(process.argv[2] || 0), process.argv[3] || 
               if (D < u.r + 26) c += (u.r + 26 - D) / (5 + s * 12);
             }
             for (const e of G.enemies) if (!e.dead) { const D = Math.hypot(e.x - x, e.y - y), R = e.r + 110; if (D < R) c += (R - D) / 50; }
+            // stay out of what the boss shows on the floor (whip arcs, beam paths, marked spots, closing rings)
+            if (boss && G.bossDanger) c += G.bossDanger(boss, x, y) * 2.5;
             if (tele) {   // stay off a boss dash lane
               const ax = boss.x, ay = boss.y, bx = tele.x - ax, by = tele.y - ay, L2 = bx * bx + by * by || 1;
               const k2 = Math.max(0, Math.min(1, ((x - ax) * bx + (y - ay) * by) / L2));

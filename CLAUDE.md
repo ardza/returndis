@@ -22,7 +22,7 @@ These are settled. Don't reopen them; build on them.
 - **Rooms:** big, with a scrolling camera. Never small rooms.
 - **Controls:** R2 fires. **Both** R1 and L2 are alt-fire. **Square is interact and melee:** it interacts when there is
   something to use or a downed partner to revive (hold), and is melee the rest of the time. **Up to four gadgets** (one-use abilities you pick up), one per slot, no stacking, used with the **D-pad**. Triangle uses the first one you have. L3 and R3 do nothing. The right stick only overrides the aim; it never moves the camera.
-  **The touchpad opens the big map** (being built): left stick moves through it, right stick turns it, and you can jump to any cleared room when no fight is on. In co-op both players jump together.
+  **The touchpad opens the big map** (M on the keyboard): left stick moves through it, right stick turns it, and you can jump to any cleared room when no fight is on. In co-op both players jump together.
 - **Aiming:** automatic, with manual override while the right stick is held or the mouse moves. Only the aim is automatic:
   **nothing shoots unless R2 is held**, and the lock-on only happens while attacking. Otherwise the robot faces where it runs.
   **The Arc Longbow is the one exception:** you aim it yourself with the right stick (or mouse) and R2 draws and looses.
@@ -95,6 +95,8 @@ Or open `index.html` in a browser. The tools need Playwright (preinstalled in Cl
 | `load-times.js [slow-down]` | Waiting times: start-up, new game, every room |
 | `boss-fight.js <floor> <ok, weak or new> <seconds> <co-op>`, `boss-shots.js` | How hard and long the bosses are (`new` plays like a beginner); pictures of them |
 | `light-auto.js` | The lighting lowers itself on slow PCs and recovers |
+| `map.js` | The big map: sticks, jumping, both players, not during a fight |
+| `edge-cases.js`, `chaos.js <seconds> <seed> <co-op>` | Old bugs stay fixed; a bot that tries to break the game |
 | `perf.js` | Drawing cost per part |
 | `fair-fight.js <floor 0-2> <ok or weak> <seconds> <co-op 0 or 1>` | How much health normal rooms cost a simple dodging bot, with no healing |
 | `screenshots.js [floors]`, `shop-shot.js` | Pictures of real play |
