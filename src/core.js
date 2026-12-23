@@ -107,7 +107,16 @@ const THEMES = G.THEMES = [
   { name: 'The Verdant Wreck', bg: '#0a1712', tile: '#0e2019', wall: '#16362a', edge: '#3fe39a', accent: '#4dffa6', deco: '#1d4a35' },
   { name: 'The Glass Expanse', bg: '#17110a', tile: '#1f170d', wall: '#3e2c14', edge: '#ffbf4d', accent: '#ffc35a', deco: '#4a3517' },
   { name: 'The Undertow', bg: '#0c0a1a', tile: '#120f26', wall: '#271f4d', edge: '#a98bff', accent: '#b48cff', deco: '#2e2560' },
+  { name: 'The Cold Shift', bg: '#0d1012', tile: '#14181a', wall: '#333c40', edge: '#cfe4ea', accent: '#e8f3f5', deco: '#3c474b' },
 ];
+// Places and the order they come in. run.floor is the PLACE (an index into THEMES, POOLS, BOSSES ...); its position in the loop is
+// run.step, and "floor 3" on screen is step + 1. The Cold Shift (place 3) opens after the first escape and sits before the last floor,
+// because the story ends with the last boss. TIER is how tough a place is, on the scale of the first three.
+const TIER = [0, 1, 2, 1.5], hasPlace3 = () => !!(G.BOSSES && G.BOSSES[3] && G.rooms && G.rooms.places > 3);
+const routeFor = wins => wins > 0 && hasPlace3() ? [0, 1, 3, 2] : [0, 1, 2];
+const routeOf = r => Array.isArray(r.route) && r.route.includes(r.floor) ? r.route : [0, 1, 2, 3].slice(0, Math.max(3, r.floor + 1));
+const floorNo = r => routeOf(r).indexOf(r.floor) + 1, lastFloor = r => floorNo(r) >= routeOf(r).length;
+G.floorNo = () => G.run ? floorNo(G.run) : 1; G.tier = f => TIER[f] || 0;
 const WEAPONS = G.WEAPONS = {
   carbine: { name: 'Pulse Carbine', rate: 8, dmg: 11, speed: 920, spread: 0.05, count: 1, size: 3, life: 1.1, heat: 0.06, color: '#8fffe0' },
   scatter: { name: 'Scatter Cannon', rate: 2.2, dmg: 8, speed: 780, spread: 0.5, count: 7, size: 3, life: 0.55, heat: 0.15, color: '#c8ffe8' },
@@ -466,7 +475,7 @@ const SIZES = [[1280, 880], [1440, 960], [1600, 1040], [1920, 1200], [1600, 1280
 G.price = (n, f) => Math.round(n * ([1, 2.4, 5][f] || 1) / 5) * 5;       // echoes come in faster further down, so prices climb with them
 function genFloor(f, rng) {
   const N = 9, rooms = new Map();
-  const target = 10 + f * 2 + Math.floor(rng() * 3);
+  const target = 10 + Math.round(TIER[f] * 2) + Math.floor(rng() * 3);
   const mk = (x, y) => { const r = { gx: x, gy: y, type: 'combat', cleared: false, visited: false, seen: false, doors: {}, obstacles: [], pickups: [], items: [], w: 1280, h: 880, seed: Math.floor(rng() * 1e9) }; rooms.set(key(x, y), r); return r; };
   const start = mk(4, 4); start.type = 'start'; start.cleared = true;
   const dl = Object.values(DIRS); let guard = 0;
@@ -570,7 +579,7 @@ function rollTraits(id, grade, who) {
 function rollWeapon(floor, opts = {}) {
   const ids = openIds('weapon', WEAPONS).filter(i => i !== opts.not);
   const id = opts.id || choice(ids);
-  const grade = opts.grade || clamp(1 + floor + (Math.random() < 0.35 ? 1 : 0) - (Math.random() < 0.3 ? 1 : 0), 1, 4);
+  const grade = opts.grade || clamp(1 + Math.round(TIER[floor] || 0) + (Math.random() < 0.35 ? 1 : 0) - (Math.random() < 0.3 ? 1 : 0), 1, 4);
   const alts = openIds('alt', G.ALTS); const alt = alts.length ? choice(alts) : null;
   const traits = rollTraits(id, grade, opts.who);
   return { id, grade, alt, traits };
@@ -916,7 +925,7 @@ function takeItem(p, it) {
 // ---------------------------------------------------------------- enemies
 G.spawnEnemy = (type, x, y, o = {}) => {
   const def = G.ENEMIES[type]; if (!def) return null;
-  const elite = o.elite != null ? o.elite : Math.random() < 0.05 + 0.06 * run.floor + 0.04 * run.depth;
+  const elite = o.elite != null ? o.elite : Math.random() < 0.05 + 0.06 * TIER[run.floor] + 0.04 * run.depth;
   const e = { type, def, x, y, vx: 0, vy: 0, r: def.r * (elite ? 1.35 : 1), hp: def.hp * run.diff.hp * (elite ? 2 : 1), elite, spawnT: 0.9, flash: 0, dead: false, hitWall: false,
     t: 0, tm: {}, st: 0, state: '', ang: Math.random() * TAU, seed: Math.random() * 10, color: def.color, bc: def.bc };
   e.maxHp = e.hp; safe(() => def.init && def.init(e)); enemies.push(e); return e;
@@ -979,14 +988,14 @@ function bossDefeated(b) {
   room.items.push({ kind: 'relic', x: sp.x - 60, y: sp.y }); room.items.push({ kind: 'heal', x: sp.x + 60, y: sp.y });
   room.items.forEach(resolveItem);
   room.portal = { x: G.W / 2, y: G.H / 2 - 40, t: 0 };
-  G.banner('THREAT ERASED', run.floor < 2 ? 'A rift opens deeper below' : 'The cycle wavers…');
+  G.banner('THREAT ERASED', !lastFloor(run) ? 'A rift opens deeper below' : 'The cycle wavers…');
   clearRoom(true); G.music(run.floor);
 }
 function makeWaves() {
-  const f = run.floor, big = room.w * room.h > 1600 * 1040;
-  const nW = Math.random() < 0.35 + 0.15 * f + (big ? 0.2 : 0) ? 2 : 1, waves = [];
+  const f = run.floor, tier = TIER[f], big = room.w * room.h > 1600 * 1040;
+  const nW = Math.random() < 0.35 + 0.15 * tier + (big ? 0.2 : 0) ? 2 : 1, waves = [];
   for (let i = 0; i < nW; i++) {
-    const n = Math.min(9, 3 + Math.min(f, 1) + randi(0, 2) + (big ? 1 : 0) + Math.min(2, run.depth) + (run.coop ? 2 : 0));
+    const n = Math.min(9, 3 + Math.min(tier, 1) + randi(0, 2) + (big ? 1 : 0) + Math.min(2, run.depth) + (run.coop ? 2 : 0));
     const pool = G.POOLS[f] || G.POOLS[0] || Object.keys(G.ENEMIES).map(k => [k, 1]);
     const list = [], cap = G.WAVE_MAX || {};
     for (let k = 0; k < n; k++) {
@@ -1033,7 +1042,7 @@ function addLog(r, chance) {
 }
 function clearRoom(isBoss) {
   for (const h of room.hazards || []) { const d = G.rooms && G.rooms.hazards && G.rooms.hazards[h.type]; if (d && d.init) safe(() => d.init(h)); }      // hazards switch off but stay in view
-  room.cleared = true; room.doorsOpen = true; buildWalls(room); run.rooms++; run.vestige += 2 + run.floor;
+  room.cleared = true; room.doorsOpen = true; buildWalls(room); run.rooms++; run.vestige += 2 + Math.round(TIER[run.floor]);
   feat('room_clear', { type: room.type, noHit: !room.hurt, time: run.time - (room.t0 || 0), floor: run.floor });
   G.musicIntensity(0); sfx('clear');
   for (const b of ebul) parts.push({ x: b.x, y: b.y, vx: 0, vy: -30, life: 0.5, max: 0.5, c: b.c, s: b.r * 0.7 });
@@ -1100,7 +1109,7 @@ function resumeRun(k = runKey()) {
   } catch (e) { logOnce(e); if (k === runKey()) clearRun(); run = G.run = null; room = G.room = null; players.length = 0; S.screen = 'terminal'; G.toast('That saved loop could not be loaded'); return false; }
 }
 
-const runLine = d => `Floor ${d.run.floor + 1} · ${d.run.rooms} rooms · ${d.players.length === 2 ? '2 players' : '1 player'}`;
+const runLine = d => `Floor ${floorNo(d.run)} · ${d.run.rooms} rooms · ${d.players.length === 2 ? '2 players' : '1 player'}`;
 function whenLine(ms) { const m = Math.round((Date.now() - ms) / 60000); return !ms ? '' : m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : new Date(ms).toLocaleDateString(); }
 // ---- choosing, starting and deleting games
 function fileInfo(n) {                                  // null: nothing there yet
@@ -1132,7 +1141,7 @@ function newRun() {
   fade = fadeDir = 0; fadeCb = null;                     // a door you were walking through belongs to the old loop
   save.loops++; fixLooks(); writeSave();
   const coop = S.coop;
-  run = G.run = { id: 'r' + Date.now().toString(36), loop: save.loops, seed: (Math.random() * 2 ** 32) >>> 0, floor: 0, depth: save.wins, kills: 0, rooms: 0, time: 0, coop,
+  run = G.run = { id: 'r' + Date.now().toString(36), loop: save.loops, seed: (Math.random() * 2 ** 32) >>> 0, floor: 0, route: routeFor(save.wins), depth: save.wins, kills: 0, rooms: 0, time: 0, coop,
     poolSeen: {}, vestige: 0, diff: null, boss: null, cause: '', suit: S.suit = S.suit || [null, null] };
   players.length = 0; players.push(makePlayer(0)); if (coop) players.push(makePlayer(1));
   for (const p of players) {
@@ -1148,16 +1157,16 @@ function newRun() {
 }
 // How tough and how hard-hitting monsters are. Ordinary rooms climb gently per floor; the boss room keeps the steeper numbers the bosses are tuned to.
 function setDiff(boss) {
-  const f = run.floor, d = run.depth;
+  const f = TIER[run.floor], d = run.depth;
   run.diff = { hp: (1.3 + (boss ? 0.9 : 0.6) * f + 0.2 * d) * (run.coop ? 1.5 : 1), dmg: 1.25 + (boss ? 0.25 : 0.05) * f - (boss && !f ? 0.35 : 0) + 0.1 * d, bspd: 1 + 0.06 * f + 0.03 * d, rate: 1 + 0.08 * f + 0.05 * d };
 }
 function startFloor(f) {
-  run.floor = f; run.bossDown = false; save.bestFloor = Math.max(save.bestFloor, f + 1); writeSave();
+  run.floor = f; if (!routeOf(run).includes(f) || (f === 3 && !(run.route || []).includes(3))) run.route = [0, 1, 3, 2]; run.bossDown = false; save.bestFloor = Math.max(save.bestFloor, floorNo(run)); writeSave();
   run.map = genFloor(f, mulberry32(run.seed + f * 7919)); run.theme = THEMES[f];
   const d = run.depth; setDiff(false);
   for (const p of players) emit(p, 'floor');
   enterRoom(run.map.start, null);
-  G.banner('FLOOR ' + (f + 1), THEMES[f].name); G.music(f);
+  G.banner('FLOOR ' + floorNo(run), THEMES[f].name); G.music(f);
   story('event', 'floor', { floor: f }); feat('floor', { floor: f }); const ob = story('objective', { floor: f, bossDown: false, depth: d, loop: run.loop }); if (ob) { toast = { text: ob, t: 6 }; }
 }
 function die() {
@@ -1196,7 +1205,7 @@ function updatePlay(dt) {
   if (room.portal) {
     room.portal.t += dt;
     if (room.portal.t > 1 && players.some(p => !p.downed && Math.hypot(p.x - room.portal.x, p.y - room.portal.y) < 34)) {
-      sfx('portal'); transition(() => { if (run.floor >= 2) win(); else startFloor(run.floor + 1); });
+      sfx('portal'); transition(() => { if (lastFloor(run)) win(); else startFloor(routeOf(run)[floorNo(run)]); });
     }
   }
   // doors
@@ -1356,7 +1365,7 @@ function buildMenu() {
     const items = UPGRADES.map(u => { const l = mine.up[u.id] || 0, maxed = l >= u.max, cost = maxed ? 0 : u.cost(l); return { kind: 'upgrade', id: u.id, label: u.name, sub: u.desc, level: l, max: u.max, cost, enabled: !maxed && mine.vestige >= cost }; });
     if (S.coop) items.unshift({ kind: 'who', id: 'upWho', label: 'Upgrades for P' + (who + 1), enabled: true });
     if (S.saved === undefined) S.saved = peekRun();
-    if (S.saved) items.unshift({ kind: 'continue', id: 'continue', label: 'CONTINUE LOOP ' + S.saved.run.loop, sub: `Floor ${S.saved.run.floor + 1} · ${S.saved.players.length === 2 ? '2 players' : '1 player'} · ${S.saved.run.kills} kills`, enabled: true });
+    if (S.saved) items.unshift({ kind: 'continue', id: 'continue', label: 'CONTINUE LOOP ' + S.saved.run.loop, sub: `Floor ${floorNo(S.saved.run)} · ${S.saved.players.length === 2 ? '2 players' : '1 player'} · ${S.saved.run.kills} kills`, enabled: true });
     items.push({ kind: 'players', id: 'players', label: S.coop ? '2 PLAYERS' : '1 PLAYER', enabled: true });
     items.push({ kind: 'begin', id: 'begin', sub: S.sure === 'begin' ? 'Press again to start over' : '', label: S.saved && stillSure('begin', items.length) ? `DROP LOOP ${S.saved.run.loop}?` : 'BEGIN LOOP ' + (save.loops + 1), enabled: true });
     items.push({ kind: 'locker', id: 'locker', label: 'Robot locker', enabled: true });
@@ -1485,7 +1494,7 @@ function leftIn(r) {
 function mapView() {
   const r = roomAt(S.map.sel), why = mapBlock(r), pad = players.map(p => onPad(p) ? pads[devicesFor(p.id, players.length).pad] : null).find(Boolean);
   return { minimap: { rooms: [...run.map.rooms.values()].map(q => ({ gx: q.gx, gy: q.gy, type: q.type, visited: q.visited, seen: q.seen, current: q === room, cleared: q.cleared, doors: q.doors, w: q.w, h: q.h, name: q.visited ? q.name : '', note: q.visited && q.items.some(i => i.kind === 'log' && !i.gone), exit: q.type === 'boss' && q.cleared, left: leftIn(q) })) },
-    sel: S.map.sel, canTravel: !why, reason: why, floor: run.floor + 1, view: S.map.view, players: players.map(p => ({ color: p.color, gx: room.gx, gy: room.gy })),
+    sel: S.map.sel, canTravel: !why, reason: why, floor: floorNo(run), view: S.map.view, players: players.map(p => ({ color: p.color, gx: room.gx, gy: room.gy })),
     keys: pad ? [['L-stick', 'move'], ['R-stick', 'turn'], [pad.xbox ? 'LT / RT' : 'L2 / R2', 'zoom'], [pad.xbox ? 'A' : 'Cross', 'travel'], [pad.xbox ? 'View' : 'Touchpad', 'close']] : [['W A S D', 'move'], ['Q / E', 'turn'], ['Wheel', 'zoom'], ['Enter', 'travel'], ['M', 'close']] };
 }
 function travel(r) {
@@ -1777,7 +1786,7 @@ function pauseInfo() {
     gadgets: p.gadgets.map((id, i) => id && ({ id, name: (G.CONSUMABLES[id] || {}).name, desc: (G.CONSUMABLES[id] || {}).desc, key: onPad(p) ? 'D-pad ' + { up: '↑', right: '→', down: '↓', left: '←' }[SLOT_WAY[i]] : gadgetSlotKey(p, i) })).filter(Boolean),
     weapon: { id: p.weapon.id, color: (WEAPONS[p.weapon.id] || {}).color, name: weaponName(p.weapon), grade: p.weapon.grade, traits: p.weapon.traits.map(t => ({ name: (G.TRAITS[t] || {}).name, desc: (G.TRAITS[t] || {}).desc })), alt: { name: (G.ALTS[p.weapon.alt] || {}).name || '—', desc: (G.ALTS[p.weapon.alt] || {}).desc || '' } } })) };
 }
-function endInfo() { const pad = pads.length && (!players.length || players.some(onPad)) ? pads[0] : null; return { key: pad ? (pad.xbox ? 'A' : 'Cross') : 'Enter', floor: run.floor + 1, rooms: run.rooms, kills: run.kills, time: run.time, echoes: players.map(p => Math.floor(p.echoes)).join(' / '), coop: run.coop, vestigeBanked: run.vestigeBanked || 0, loop: run.loop, cause: run.cause || '', line: S.deathLine || '', depth: S.screen === 'win' ? run.depth : save.wins }; }
+function endInfo() { const pad = pads.length && (!players.length || players.some(onPad)) ? pads[0] : null; return { key: pad ? (pad.xbox ? 'A' : 'Cross') : 'Enter', floor: floorNo(run), rooms: run.rooms, kills: run.kills, time: run.time, echoes: players.map(p => Math.floor(p.echoes)).join(' / '), coop: run.coop, vestigeBanked: run.vestigeBanked || 0, loop: run.loop, cause: run.cause || '', line: S.deathLine || '', depth: S.screen === 'win' ? run.depth : save.wins }; }
 function savesScreen(menu, info) {
   ctx.fillStyle = 'rgba(4,8,18,0.86)'; ctx.fillRect(0, 0, MW, VH); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillStyle = '#eaffff'; ctx.font = '700 38px Rajdhani, system-ui, sans-serif'; ctx.fillText(info.mode === 'options' ? 'OPTIONS' : 'YOUR GAMES', MW / 2, 92);

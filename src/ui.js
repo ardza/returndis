@@ -3023,8 +3023,8 @@
     } else {
       const a = 'LOOP ' + Math.max(1, num(d.loops)); txt(ctx, a, tx, y + 34, 22, C.white, 'left', 700, 2);
       txt(ctx, whenText(d.when), tx + tw(ctx, a, 22, 700, 2) + 16, y + 34, 13, C.dim, 'left', 600, 0.5);
-      txt(ctx, `${num(d.unlocks)} achievement${num(d.unlocks) === 1 ? '' : 's'}  ·  ${num(d.wins) ? 'escaped ' + (num(d.wins) === 1 ? 'once' : num(d.wins) + ' times') : 'best: floor ' + clamp(num(d.best), 1, 3)}`, tx, y + 60, 15, C.text, 'left', 600, 0.4);
-      txt(ctx, d.run ? `Saved loop: floor ${num(d.run.floor) + 1}, ${num(d.run.rooms)} room${num(d.run.rooms) === 1 ? '' : 's'} cleared` : 'No saved loop', tx, y + 84, 14, d.run ? C.p1 : C.faint, 'left', 600, 0.4);
+      txt(ctx, `${num(d.unlocks)} achievement${num(d.unlocks) === 1 ? '' : 's'}  ·  ${num(d.wins) ? 'escaped ' + (num(d.wins) === 1 ? 'once' : num(d.wins) + ' times') : 'best: floor ' + clamp(num(d.best), 1, 4)}`, tx, y + 60, 15, C.text, 'left', 600, 0.4);
+      txt(ctx, d.run ? `Saved loop: floor ${num(d.run.floorNo) || num(d.run.floor) + 1}, ${num(d.run.rooms)} room${num(d.run.rooms) === 1 ? '' : 's'} cleared` : 'No saved loop', tx, y + 84, 14, d.run ? C.p1 : C.faint, 'left', 600, 0.4);
       const cols = G.art && G.art.LOOKS ? [...G.art.LOOKS.color, G.art.LOOKS.black] : [], looks = (Array.isArray(d.looks) ? d.looks : []).slice(0, d.coop ? 2 : 1), figW = looks.length === 2 ? 112 : 64;
       ctx.save(); chamfer(ctx, x + w - figW - 24, y + 4, figW + 20, h - 8, 8); ctx.clip();
       looks.forEach((L, i) => { const k = cols[L.color] || {}; drawFigure(ctx, slotFig('g' + it.n + '_' + i, { look: L, color: k.ui || k.hex }, i, t), t, x + w - figW / 2 - 14 + (looks.length === 2 ? (i ? 24 : -24) : 0), y + h / 2 + 10, 1.55, 1); });
