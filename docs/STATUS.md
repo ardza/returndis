@@ -6,7 +6,7 @@ Design decisions are in `CLAUDE.md`; how the files connect is in `src/CONTRACT.m
 ## Where the game stands
 
 Playable from the title screen through three floors and three bosses, to an ending, and back into the next loop.
-A bot finishes full solo loops without errors. **Co-op has not been seen to finish a full loop yet**: the bot runs out of time on floor 3 (0 errors, 0 stalls).
+A bot finishes full loops, solo and co-op, without errors.
 **No person has played it yet**, with a controller or otherwise, and **nobody has run the .exe on real Windows yet**.
 
 | Area | File | State |
@@ -20,8 +20,8 @@ A bot finishes full solo loops without errors. **Co-op has not been seen to fini
 | Room art | `art.js` | Done |
 | Lighting | `light.js` | Done; heavy at 2x size without a graphics card; not measured on a real one |
 | Story | `story.js` | Done: intro, 24 logs, radio lines, 7 endings, archive |
-| Achievements | `feats.js` | Done: 44, unlocking 9 mods, 5 glitched mods, 4 guns, 4 alt-fires, 2 gadgets and characters |
-| Menus, status panels | `ui.js` | Working; see the menu items below |
+| Achievements | `feats.js` | Done: 47, of which 24 unlock items and 14 unlock characters |
+| Menus, status panels | `ui.js` | Done; not tried with a real controller |
 | Sound and music | `audio.js` | Done, made in code; not reviewed by ear |
 | Windows .exe | `desktop/`, `package.json`, `.github/workflows/build-exe.yml` | Builds on GitHub after every push; tested under Electron on Linux only; unsigned |
 
@@ -49,7 +49,7 @@ still holding Monday shut so everyone can get out. The robots were built on the 
    The automatic quality drop is untested.
 4. **Hero animation polish:** slide vault (reads as a crouch), roll tuck, melee smear and arm pose, dash wind-up and recovery, glider fins
    unfolding, a small overshoot on stops, hiding the hip blade while it is swung.
-5. **Co-op:** finish a full loop with the bot, then real two-player play.
+5. **Co-op:** real two-player play with two controllers.
 6. **Playtest and balance:** boss health, hazard damage, achievement limits (20 s room, 45 s boss, 25 min win), prices. All numbers are estimates.
 7. **Windows:** run the .exe on a real PC, with controllers. The owner has had other games crash, so check stability first.
 8. **Smaller things:**
