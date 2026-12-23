@@ -1,4 +1,5 @@
 // Gun / alt test harness: deterministic DPS sims + real-time screenshots.
+//   node tools/guns.js [dps | traits | shots | alts]   (all together takes about two minutes; the parts can run at the same time)
 const { chromium } = require('playwright');
 const SHOTS = require('path').join(__dirname, '../shots/'); require('fs').mkdirSync(SHOTS, { recursive: true });
 const out = SHOTS;
@@ -32,7 +33,7 @@ const only = process.argv[2] || 'all';
           return e;
         }
       },
-      aimNearest() { const p = d.players[0]; const e = G.nearestEnemy(p.x, p.y, 3000); if (e) p.aim = Math.atan2(e.y - p.y, e.x - p.x); },
+      aimNearest() { const p = d.players[0]; const e = G.nearestEnemy(p.x, p.y, 3000); if (e) { p.aim = Math.atan2(e.y - p.y, e.x - p.x); p.dev = 'kbm'; d.mouse.x = e.x - d.cam.x; d.mouse.y = e.y - d.cam.y; } },   // the bow is aimed with the mouse
       // pattern(t, p) -> mouse down?
       sim(id, secs, pattern, opts = {}) {
         const e = T.setup(id, Object.assign({ dummy: true }, opts)); const p = d.players[0];
@@ -89,6 +90,8 @@ const only = process.argv[2] || 'all';
       await page.screenshot({ path: out + `gun_${id}.png` });
       await page.evaluate(() => { clearInterval(window._aimI); G._dbg.mouse.down = false; });
     }
+  }
+  if (only === 'all' || only === 'alts') {
     const alts = await page.evaluate(() => Object.keys(G.ALTS));
     for (const a of alts) {
       await page.evaluate((a) => { T.setup('carbine', { alt: a }); const p = G._dbg.players[0]; window._aimI = setInterval(() => { p.inv = 99; p.hp = 1e4; T.aimNearest(); }, 10); }, a);
