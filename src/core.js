@@ -880,13 +880,13 @@ function itemInfo(it, p) {
   if (it.kind === 'graft') { const d = G.GRAFTS[it.id] || {}; return { title: (d.name || TERMS.graft) + ' (' + TERMS.graft.toLowerCase() + ')', lines: [/^[+]/.test(d.up || '') ? d.up : '+ ' + (d.up || ''), /^[-−]/.test(d.down || '') ? d.down : '− ' + (d.down || '')] }; }
   if (it.kind === 'consumable') { const d = G.CONSUMABLES[it.id] || {}; return { title: d.name || 'Gadget', lines: [d.desc || '', gadgetHint(p)] }; }
   if (it.kind === 'heal') return { title: TERMS.heal, lines: ['Gives back 40 health'] };
-  if (it.kind === 'log') return { title: 'Recorded log', lines: ['Read it'] };
+  if (it.kind === 'log') return { title: 'Note', lines: ['Read it'] };
   if (it.kind === 'recon') return { title: TERMS.recon, lines: [players.length > 1 ? 'If you both fall, you get rebuilt once' : 'If you fall, you get rebuilt once'] };
   if (it.kind === 'weapon') {
     const who = p ? p.id : 0, wp = wpnFor(it, p), a = G.ALTS[wp.alt];
-    const lines = [(a ? 'Alt: ' + a.name : '') + (wp.traits.length ? '  ·  ' + wp.traits.map(t => (G.TRAITS[t] || {}).name).join(', ') : '')];
+    const lines = [(WEAPONS[wp.id] || {}).desc || '', (a ? 'Alt: ' + a.name : '') + (wp.traits.length ? '  ·  ' + wp.traits.map(t => (G.TRAITS[t] || {}).name).join(', ') : '')];
     const lv = profLevel(wp.id, who), list = traitList(wp.id);
-    if (lv < list.length && lv < PROF_STEPS.length) lines.push(`Next trait in ${PROF_STEPS[lv] - (prof(who).prof[wp.id] || 0)} kills with this weapon type`);
+    if (lv < list.length && lv < PROF_STEPS.length) lines.push(`Next trait in ${PROF_STEPS[lv] - (prof(who).prof[wp.id] || 0)} kills with this gun`);
     return { title: weaponName(wp), lines };
   }
   return { title: '?', lines: [] };
@@ -1149,7 +1149,7 @@ function newRun() {
 // How tough and how hard-hitting monsters are. Ordinary rooms climb gently per floor; the boss room keeps the steeper numbers the bosses are tuned to.
 function setDiff(boss) {
   const f = run.floor, d = run.depth;
-  run.diff = { hp: (1.3 + (boss ? 0.9 : 0.6) * f + 0.2 * d) * (run.coop ? 1.5 : 1), dmg: 1.25 + (boss ? 0.25 : 0.05) * f + 0.1 * d, bspd: 1 + 0.06 * f + 0.03 * d, rate: 1 + 0.08 * f + 0.05 * d };
+  run.diff = { hp: (1.3 + (boss ? 0.9 : 0.6) * f + 0.2 * d) * (run.coop ? 1.5 : 1), dmg: 1.25 + (boss ? 0.25 : 0.05) * f - (boss && !f ? 0.2 : 0) + 0.1 * d, bspd: 1 + 0.06 * f + 0.03 * d, rate: 1 + 0.08 * f + 0.05 * d };
 }
 function startFloor(f) {
   run.floor = f; run.bossDown = false; save.bestFloor = Math.max(save.bestFloor, f + 1); writeSave();
@@ -1333,6 +1333,8 @@ function collect(p, k) {
 }
 
 // ---------------------------------------------------------------- menus
+// 'Press again to do it' belongs to one menu line: moving off it takes the question back
+function stillSure(id, i) { if (S.sure === id && S.menuSel !== i) S.sure = ''; return S.sure === id; }
 function buildMenu() {
   if (S.screen === 'title') {
     const items = [{ label: 'Play', id: 'go', enabled: true }, { label: 'Couch play: ' + (S.coop ? 'on' : 'off'), id: 'players', on: !!S.coop, enabled: true }, { label: 'Robot locker', id: 'locker', enabled: true }, { label: 'Options', id: 'options', enabled: true }];
@@ -1356,7 +1358,7 @@ function buildMenu() {
     if (S.saved === undefined) S.saved = peekRun();
     if (S.saved) items.unshift({ kind: 'continue', id: 'continue', label: 'CONTINUE LOOP ' + S.saved.run.loop, sub: `Floor ${S.saved.run.floor + 1} · ${S.saved.players.length === 2 ? '2 players' : '1 player'} · ${S.saved.run.kills} kills`, enabled: true });
     items.push({ kind: 'players', id: 'players', label: S.coop ? '2 PLAYERS' : '1 PLAYER', enabled: true });
-    items.push({ kind: 'begin', id: 'begin', label: 'BEGIN LOOP ' + (save.loops + 1), enabled: true });
+    items.push({ kind: 'begin', id: 'begin', sub: S.sure === 'begin' ? 'Press again to start over' : '', label: S.saved && stillSure('begin', items.length) ? `DROP LOOP ${S.saved.run.loop}?` : 'BEGIN LOOP ' + (save.loops + 1), enabled: true });
     items.push({ kind: 'locker', id: 'locker', label: 'Robot locker', enabled: true });
     if (G.feats && G.feats.screen) items.push({ kind: 'feats', id: 'feats', label: 'Achievements', enabled: true });
     items.push({ kind: 'options', id: 'options', label: 'Options', enabled: true });
@@ -1365,7 +1367,7 @@ function buildMenu() {
     items.push({ kind: 'back', id: 'back', label: 'Title', enabled: true });
     return { items };
   }
-  if (S.screen === 'pause') return { items: [{ label: 'Resume', id: 'resume', enabled: true }, { label: 'Save game', id: 'save', enabled: true }, { label: 'Robot locker', id: 'locker', enabled: true }, { label: 'Options', id: 'options', enabled: true }, { label: 'Quit to menu', id: 'savequit', enabled: true }, { label: 'Abandon loop', id: 'abandon', enabled: true }] };
+  if (S.screen === 'pause') { const sure = stillSure('abandon', 5); return { items: [{ label: 'Resume', id: 'resume', enabled: true }, { label: 'Save game', id: 'save', enabled: true }, { label: 'Robot locker', id: 'locker', enabled: true }, { label: 'Options', id: 'options', enabled: true }, { label: 'Quit to menu', id: 'savequit', enabled: true }, { label: sure ? 'Sure?' : 'Abandon loop', id: 'abandon', confirm: sure, enabled: true }] }; }
   if (S.screen === 'saves') {
     const any = S.slots.some(Boolean); if (S.confirm && S.menuSel !== S.confirm - 1) S.confirm = 0;
     return { items: [...FILES.map((n, i) => { const d = S.slots[i], sure = S.confirm === n;
@@ -1403,7 +1405,7 @@ const stepItem = (it, d, press) => it.kind === 'setting' ? stepSetting(it, d, pr
 function toTerminal() { S.screen = 'terminal'; S.saved = peekRun(); S.menu = null; const m = buildMenu().items, i = m.findIndex(x => x.id === (S.saved ? 'continue' : 'begin')); S.menuSel = Math.max(0, i); }
 const lookColors = () => [0, 1].map(i => { const p = { id: i }; applyLook(p); return p.color; });
 function nextLocked() {
-  const it = S.menu && S.menu.items && S.menu.items[S.menuSel]; if (!it || it.kind !== 'option' || it.key === 'color') return null;
+  let it = S.menu && S.menu.items && S.menu.items[S.menuSel]; if (!it || it.kind !== 'option' || it.key === 'color') it = { key: S.lockKey || 'character' }; S.lockKey = it.key;      // the line stays, so nothing below it jumps
   const o = lookOpts(it.key), j = o.findIndex((_, i) => lookLocked(it.key, i) && !lookSecret(it.key, i)); if (j < 0) return null;
   return { name: o[j].name, hint: (G.feats && G.feats.hint && safe(() => G.feats.hint('character', String(j)))) || '' };
 }
@@ -1420,6 +1422,7 @@ function stepLook(it, d) {
 function openScene(scene, next) { S.screen = 'scene'; S.scene = scene; S.sceneNext = next; safe(() => scene.start && scene.start()); }
 function menuAction(it) {
   if (!it) return;
+  if (it.enabled === false) { sfx('deny'); return; }
   sfx('menu_ok');
   switch (it.id) {
     case 'go': checkSuit(); S.fileDel = false; openFiles(); if (!S.slots.some(Boolean)) { useFile(file); enterGame(); } break;          // the very first time there is nothing to choose
@@ -1447,10 +1450,13 @@ function menuAction(it) {
     case 'optBack': S.screen = S.optFrom || 'title'; S.menu = null; if (S.screen === 'terminal') toTerminal(); S.menuSel = Math.max(0, buildMenu().items.findIndex(x => x.id === 'options')); break;
     case 'upWho': S.upP = S.upP ? 0 : 1; break;
     case 'players': S.coop = !S.coop; save.players = S.coop ? 2 : 1; S.upP = 0; fixLooks(); writeSave(); S.menu = null; S.menuSel = Math.max(0, buildMenu().items.findIndex(x => x.id === 'players')); break;
-    case 'begin': checkSuit(); newRun(); break;
+    case 'begin':
+      if (S.saved && S.sure !== 'begin') { S.sure = 'begin'; break; }                       // a loop is waiting under Continue: ask, then pay out what it had earned
+      S.sure = ''; if (S.saved) { const now = run; run = S.saved.run; bank(Math.floor(run.vestige) || 0); run = now; }
+      checkSuit(); newRun(); break;
     case 'back': S.screen = 'title'; S.menuSel = 0; break;
     case 'resume': S.screen = 'play'; break;
-    case 'abandon': run.cause = 'Abandoned'; die(); break;
+    case 'abandon': if (S.sure !== 'abandon') { S.sure = 'abandon'; break; } S.sure = ''; run.cause = 'Abandoned'; die(); break;
     default: {
       const u = UPGRADES.find(x => x.id === it.id);
       const me = prof(S.coop ? S.upP || 0 : 0);
@@ -1463,7 +1469,7 @@ function menuAction(it) {
 // From a quiet room you can jump to any cleared room; in co-op both players go together.
 const mapButton = () => pressed.KeyM || pads.some(p => p.edge(17) || (p.xbox && p.edge(8)));
 const roomAt = q => q ? run.map.rooms.get(key(q.gx, q.gy)) : null;
-function openMap() { S.map = { view: { yaw: S.mapYaw || 0, tilt: S.mapTilt || 1.05, zoom: S.mapZoom || 1, x: room.gx, y: room.gy }, sel: { gx: room.gx, gy: room.gy } }; S.screen = 'map'; wheel = 0; sfx('menu_move'); }
+function openMap() { G.mapSeen = true; S.map = { view: { yaw: S.mapYaw || 0, tilt: S.mapTilt || 1.05, zoom: S.mapZoom || 1, x: room.gx, y: room.gy }, sel: { gx: room.gx, gy: room.gy } }; S.screen = 'map'; wheel = 0; sfx('menu_move'); }
 function closeMap() { const v = S.map.view; S.mapYaw = v.yaw; S.mapTilt = v.tilt; S.mapZoom = v.zoom; S.map = null; S.screen = 'play'; }
 function mapBlock(r) {                                  // why you can't go there, in a few words; '' when you can
   if (!r || r === room) return 'Pick another room';
@@ -1510,6 +1516,15 @@ function updateMap(dt) {
   if (old && M.sel && (old.gx !== M.sel.gx || old.gy !== M.sel.gy)) sfx('menu_move');
   if (m.ok) { const q = roomAt(M.sel), why = mapBlock(q); if (why) sfx('deny'); else travel(q); }
 }
+// Left and right go to the nearest entry that is drawn on that side.
+function beside(items, i, d) {
+  const a = items[i] && items[i].rect; if (!a) return -1; let best = -1, bs = 1e9;
+  items.forEach((it, j) => {
+    const b = it.rect; if (!b || j === i || (d > 0 ? b.x < a.x + a.w - 4 : b.x + b.w > a.x + 4)) return;
+    const gap = d > 0 ? b.x - a.x - a.w : a.x - b.x - b.w, s = Math.max(0, gap) + 2 * Math.abs(b.y + b.h / 2 - a.y - a.h / 2); if (s < bs) { bs = s; best = j; }
+  });
+  return best;
+}
 function updateMenu() {
   const prevItems = S.menu ? S.menu.items : null;
   S.menu = buildMenu();
@@ -1525,7 +1540,9 @@ function updateMenu() {
     if (m.flip || j >= 0) { S[k] = j >= 0 ? j : S[k] ? 0 : 1; sfx('menu_ok'); S.menu = null; return; }
   }
   const cur = items[S.menuSel]; if (cur && (cur.kind === 'option' || cur.kind === 'setting') && (m.left || m.right)) { stepItem(cur, m.right ? 1 : -1); sfx('menu_move'); }
-  else if (cur && (cur.kind === 'upgrade' || cur.kind === 'who') && S.coop && (m.left || m.right)) { S.upP = m.right ? 1 : 0; sfx('menu_move'); return; }
+  else if (cur && cur.kind === 'who' && S.coop && (m.left || m.right)) { S.upP = m.right ? 1 : 0; sfx('menu_move'); return; }
+  else if (cur && cur.kind === 'players' && (m.left || m.right)) { menuAction(cur); return; }
+  else if (m.left || m.right) { const j = beside(items, S.menuSel, m.right ? 1 : -1); if (j >= 0) { S.menuSel = j; sfx('menu_move'); } }
   const tab = m.click && items.find(i => i.tabRects && i.tabRects.some(inR)); if (tab) { S.upP = tab.tabRects.findIndex(inR); sfx('menu_ok'); return; }
   const bar = m.click && items.find(i => i.bar != null && inR(i.barRect)); if (bar) { setBar(bar.key, (mx - bar.barRect.x) / bar.barRect.w); sfx('menu_ok'); S.menuSel = items.indexOf(bar); return; }
   const strip = m.click && items.find(i => i.swatchRects && i.swatchRects.some(inR));                // a click on a colour picks it, unless the partner wears it
@@ -1534,7 +1551,7 @@ function updateMenu() {
   if (mouse.moved) items.forEach((it, i) => { if (hit(it)) S.menuSel = i; });
   if (m.click) { const i = items.findIndex(hit); if (i >= 0) { S.menuSel = i; menuAction(items[i]); } }
   else if (m.ok) menuAction(items[S.menuSel]);
-  else if (m.back) { if (S.screen === 'pause') S.screen = 'play'; else if (S.screen === 'terminal') { S.screen = 'title'; S.menuSel = 0; S.menu = null; } else if (S.screen === 'locker') menuAction({ id: 'lockBack' }); else if (S.screen === 'saves') menuAction({ id: 'savesBack' }); else if (S.screen === 'options') menuAction({ id: 'optBack' }); }
+  else if (m.back) { if (S.screen === 'pause') S.screen = 'play'; else if (S.screen === 'terminal') { S.screen = 'title'; S.menuSel = 0; S.menu = null; } else if (S.screen === 'locker') menuAction({ id: 'lockBack' }); else if (S.screen === 'saves') menuAction({ id: S.fileDel ? 'fileDel' : 'savesBack' }); else if (S.screen === 'options') menuAction({ id: 'optBack' }); }
   if (S.menu) S.menu.sel = S.menuSel;
 }
 function update(dt) {
@@ -1560,7 +1577,7 @@ function update(dt) {
   } else if (S.screen === 'scene' || S.screen === 'codex' || S.screen === 'feats') {
     const m = menuInput(), c = S.screen === 'codex' ? G.story.codex : S.screen === 'feats' ? G.feats.screen : S.scene;
     safe(() => c.update(dt, { up: m.up, down: m.down, left: m.left, right: m.right, ok: m.ok || (S.screen === 'scene' && m.click), back: m.back, click: m.click, mx: mouse.x - G.VX, my: mouse.y }));
-    if (c.done) { if (S.screen !== 'scene') toTerminal(); else S.sceneNext(); }
+    if (c.done) { if (S.screen !== 'scene') { const was = S.screen; toTerminal(); S.menuSel = Math.max(0, buildMenu().items.findIndex(x => x.id === was)); } else S.sceneNext(); }
   } else updateMenu();
   endFrameInput();
 }
@@ -1741,26 +1758,26 @@ function hudView() {
       heat: p.heat, overheat: p.oh ? { prog: p.oh.t / p.oh.dur, winA: p.oh.a, winB: p.oh.b } : null, overclockT: Math.max(0, p.overclockT),
       altName: p.weapon.alt && G.ALTS[p.weapon.alt] ? G.ALTS[p.weapon.alt].name : '—', altFrac: p.weapon.alt && G.ALTS[p.weapon.alt] ? clamp(1 - p.altCd / ((G.ALTS[p.weapon.alt].cd || 8) * p.stats.altCd), 0, 1) : 0,
       dashFrac: clamp(1 - p.dashCd / p.stats.dashCd, 0, 1), meleeFrac: clamp(1 - p.meleeCd / 0.65, 0, 1),
-      gadgets: p.gadgets.map((id, i) => ({ id, name: id ? (G.CONSUMABLES[id] || {}).name : '', color: id && (G.CONSUMABLES[id] || {}).color || '#9fffb0', key: onPad(p) ? '' : gadgetSlotKey(p, i) })), gadgetKey: gadgetKey(p) })),
+      gadgets: p.gadgets.map((id, i) => ({ id, name: id ? (G.CONSUMABLES[id] || {}).name : '', color: id && (G.CONSUMABLES[id] || {}).color || '#9fffb0', key: onPad(p) ? '' : gadgetSlotKey(p, i) })), gadgetKey: gadgetKey(p), reviveKey: players.length > 1 ? interactKey(players[1 - players.indexOf(p)]) : '' })),
     echoes: Math.floor(players[0].echoes), vestige: Math.floor(run.vestige), floorIdx: run.floor, floorName: run.theme.name, loop: run.loop, recon: players[0].recon || 0,
     boss: run.boss && run.boss.spawnT <= 0 ? { name: run.boss.def.name, title: run.boss.def.title || '', frac: Math.max(0, run.boss.hp / run.boss.maxHp), phase: run.boss.phase || 0 } : null,
     faults: [].concat(...players.map(p => p.faults.map(f => { const d = G.FAULTS[f.id] || {}; return { name: d.name, desc: d.desc, prog: Math.floor(f.prog), n: d.clear ? d.clear.n : 1, type: d.clear ? d.clear.type : 'kills' }; }))),
     minimap: { rooms: [...run.map.rooms.values()].map(r => ({ gx: r.gx, gy: r.gy, type: r.type, visited: r.visited, seen: r.seen, current: r === room, cleared: r.cleared, doors: r.doors })) },
-    prompt: null, toast: toast ? { text: toast.text, a: Math.min(1, toast.t) } : null, coop: players.length > 1,
+    prompt: null, toast: toast && S.screen !== 'pause' ? { text: toast.text, a: Math.min(1, toast.t) } : null, coop: players.length > 1,
   };
   v.prompts = players.filter(q => q.near && !q.downed).map(p => { const it = p.near, info = itemInfo(it, p); return { kind: it.kind, id: it.kind === 'weapon' ? it.wpn.id : it.id || null, title: info.title, lines: info.lines.filter(Boolean), price: it.price || 0, canAfford: !it.price || p.echoes >= it.price, malign: !!it.malign, who: players.length > 1 ? 'P' + (p.id + 1) : '', color: p.color, key: interactKey(p) }; });
   v.prompt = v.prompts[0] || null;
   return v;
 }
 function pauseInfo() {
-  return { objective: story('objective', { floor: run.floor, bossDown: !!run.bossDown, depth: run.depth, loop: run.loop }) || '', room: room.name || '', players: players.map(p => ({ label: p.label || 'P1', color: p.color,
+  return { toast: padGone.some(Boolean) && players.length > 1 ? `Player ${padGone[0] ? 1 : 2}'s controller is off` : padGone[1] ? 'Your controller is off' : toast ? toast.text : '', objective: story('objective', { floor: run.floor, bossDown: !!run.bossDown, depth: run.depth, loop: run.loop }) || '', room: room.name || '', players: players.map(p => ({ label: p.label || 'P1', color: p.color,
     relics: p.relics.map(id => ({ id, name: (G.RELICS[id] || {}).name, desc: (G.RELICS[id] || {}).desc })),
     grafts: p.grafts.map(id => ({ id, name: (G.GRAFTS[id] || {}).name, up: (G.GRAFTS[id] || {}).up, down: (G.GRAFTS[id] || {}).down })),
     faults: p.faults.map(f => ({ name: (G.FAULTS[f.id] || {}).name, desc: (G.FAULTS[f.id] || {}).desc })),
-    gadgets: p.gadgets.map((id, i) => id && ({ id, name: (G.CONSUMABLES[id] || {}).name, desc: (G.CONSUMABLES[id] || {}).desc, key: gadgetSlotKey(p, i) })).filter(Boolean),
+    gadgets: p.gadgets.map((id, i) => id && ({ id, name: (G.CONSUMABLES[id] || {}).name, desc: (G.CONSUMABLES[id] || {}).desc, key: onPad(p) ? 'D-pad ' + { up: '↑', right: '→', down: '↓', left: '←' }[SLOT_WAY[i]] : gadgetSlotKey(p, i) })).filter(Boolean),
     weapon: { id: p.weapon.id, color: (WEAPONS[p.weapon.id] || {}).color, name: weaponName(p.weapon), grade: p.weapon.grade, traits: p.weapon.traits.map(t => ({ name: (G.TRAITS[t] || {}).name, desc: (G.TRAITS[t] || {}).desc })), alt: { name: (G.ALTS[p.weapon.alt] || {}).name || '—', desc: (G.ALTS[p.weapon.alt] || {}).desc || '' } } })) };
 }
-function endInfo() { return { floor: run.floor + 1, rooms: run.rooms, kills: run.kills, time: run.time, echoes: players.map(p => Math.floor(p.echoes)).join(' / '), coop: run.coop, vestigeBanked: run.vestigeBanked || 0, loop: run.loop, cause: run.cause || '', line: S.deathLine || '', depth: S.screen === 'win' ? run.depth : save.wins }; }
+function endInfo() { const pad = pads.length && (!players.length || players.some(onPad)) ? pads[0] : null; return { key: pad ? (pad.xbox ? 'A' : 'Cross') : 'Enter', floor: run.floor + 1, rooms: run.rooms, kills: run.kills, time: run.time, echoes: players.map(p => Math.floor(p.echoes)).join(' / '), coop: run.coop, vestigeBanked: run.vestigeBanked || 0, loop: run.loop, cause: run.cause || '', line: S.deathLine || '', depth: S.screen === 'win' ? run.depth : save.wins }; }
 function savesScreen(menu, info) {
   ctx.fillStyle = 'rgba(4,8,18,0.86)'; ctx.fillRect(0, 0, MW, VH); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillStyle = '#eaffff'; ctx.font = '700 38px Rajdhani, system-ui, sans-serif'; ctx.fillText(info.mode === 'options' ? 'OPTIONS' : 'YOUR GAMES', MW / 2, 92);
@@ -1804,7 +1821,7 @@ function draw() {
     else if (S.screen === 'win') ui('win', S.t, endInfo());
   });
   if (G.feats && G.feats.draw && !['feats', 'scene', 'codex', 'map'].includes(S.screen)) { ctx.save(); safe(() => G.feats.draw(ctx, S.t)); ctx.restore(); }
-  const showCursor = S.screen !== 'play' || (players[0] && players[0].aimSrc === 'mouse');
+  const showCursor = S.screen !== 'play' || (players[0] && players[0].aimSrc === 'mouse' && !onPad(players[0]));
   if (showCursor) { if (!ui('cursor', mouse.x, mouse.y, S.screen === 'play' ? 'aim' : 'menu')) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(mouse.x, mouse.y, 7, 0, TAU); ctx.stroke(); } }
 }
 

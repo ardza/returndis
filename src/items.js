@@ -116,7 +116,7 @@
   };
 
   R.second_dawn = {
-    name: 'Reboot Protocol', role: 'defence', desc: 'Once per loop, rise from death at 40% HP.',
+    name: 'Reboot Protocol', role: 'defence', desc: 'Once per loop, rise from death at 40% health.',
     gain(p) { st(p).dawnUsed = false; },
     on: {
       hurt(p) { tryDawn(p); },
@@ -138,7 +138,7 @@
   }
 
   R.panic_bloom = {
-    name: 'Panic Pulse', role: 'defence', desc: 'Hit below 40% HP: blast clears bullets. 15s cd.',
+    name: 'Panic Pulse', role: 'defence', desc: 'Hit below 40% health: blast clears bullets. 15s cd.',
     on: {
       hurt(p) {
         if (p.hp > p.maxHp * 0.4 || p.hp <= 0 || !ready(p, 'panic', 15)) return;
@@ -171,7 +171,7 @@
   };
 
   R.vigil_flare = {
-    name: 'Guardian Beacon', role: 'support', desc: '+20 max HP. A falling ally wipes nearby bullets.',
+    name: 'Guardian Beacon', role: 'support', desc: '+20 max health. A falling ally wipes nearby bullets.',
     apply(s) { s.maxHp += 20; }, gain(p) { G.heal(p, 20); },
     on: {
       tick(p) {
@@ -215,14 +215,14 @@
     apply(s) { s.dashCd = Math.max(0.3, s.dashCd - 0.2); s.speed *= 1.08; },
   };
   R.graven_plate = {
-    name: 'Plate Weave', role: 'defence', desc: '+35 max HP.',
+    name: 'Plate Weave', role: 'defence', desc: '+35 max health.',
     apply(s) { s.maxHp += 35; }, gain(p) { G.heal(p, 35); },
   };
   R.echo_lure = {
     name: 'Echo Lure', role: 'support', desc: 'Echoes drift to you from afar. +25% echoes.',
     apply(s) { s.magnet += 90; s.echo *= 1.25; },
   };
-  R.root_siphon = { name: 'Field Patch', role: 'defence', desc: 'Clearing a room restores 6 HP.', apply(s) { s.healClear += 6; } };
+  R.root_siphon = { name: 'Field Patch', role: 'defence', desc: 'Clearing a room restores 6 health.', apply(s) { s.healClear += 6; } };
   R.cold_core = { name: 'Cryo Core', role: 'attack', desc: 'Weapons overheat 30% slower.', apply(s) { s.heat *= 0.7; } };
   R.steady_pulse = {
     name: 'Flow Buffer', role: 'attack', desc: 'Hits only cost 1 Flow level.',
@@ -325,7 +325,7 @@
     apply(s) { s.dmg *= 1.3; s.taken *= 1.25; },
   };
   GR.mirevein = {
-    name: 'Leaky Nanites', role: 'defence', up: 'Clearing a room restores 10 HP.', down: '-20 max HP.',
+    name: 'Leaky Nanites', role: 'defence', up: 'Clearing a room restores 10 health.', down: '-20 max health.',
     apply(s) { s.healClear += 10; s.maxHp = Math.max(20, s.maxHp - 20); },
   };
   GR.quillspine = {
@@ -342,7 +342,7 @@
     apply(s) { s.echo *= 1.5; s.healMul *= 0.7; },
   };
   GR.leechroot = {
-    name: 'Siphon Bug', role: 'defence', up: 'Kills restore 1 HP.', down: 'Dash recharges 25% slower.',
+    name: 'Siphon Bug', role: 'defence', up: 'Kills restore 1 health.', down: 'Dash recharges 25% slower.',
     apply(s) { s.dashCd *= 1.25; },
     on: { kill(p) { G.heal(p, 1); } },
   };
@@ -367,13 +367,13 @@
     apply(s) { s.pierce += 1; s.altCd *= 1.4; },
   };
   GR.hushmoth = {
-    name: 'Corrupt Tempo', role: 'attack', up: 'Flow builds 60% faster.', down: '-15 max HP.',
+    name: 'Corrupt Tempo', role: 'attack', up: 'Flow builds 60% faster.', down: '-15 max health.',
     apply(s) { s.flowGain *= 1.6; s.maxHp = Math.max(20, s.maxHp - 15); },
   };
 
   // --- newer glitched mods ---
   GR.berserk_kernel = {
-    name: 'Berserk Kernel', role: 'attack', up: '+45% damage while below 70% HP.', down: 'Max HP -15%.',
+    name: 'Berserk Kernel', role: 'attack', up: '+45% damage while below 70% health.', down: '-15% max health.',
     apply(s) { s.maxHp *= 0.85; },
     on: { fire(p, b) { if (p.hp < p.maxHp * 0.7) b.dmg *= 1.45; } },
   };
@@ -390,7 +390,7 @@
     },
   };
   GR.rogue_daemon = {
-    name: 'Rogue Daemon', role: 'attack', up: 'Alt-fire cooldown -50%.', down: 'Each alt-fire costs 1 HP.',
+    name: 'Rogue Daemon', role: 'attack', up: 'Alt-fire cooldown -50%.', down: 'Each alt-fire costs 1 health.',
     apply(s) { s.altCd *= 0.5; },
     on: {
       tick(p) {
@@ -461,7 +461,7 @@
   const C = G.CONSUMABLES;
 
   C.mending_vial = {
-    name: 'Repair Cell', desc: 'Restore 35 HP.', color: '#5dffa1',
+    name: 'Repair Cell', desc: 'Restore 35 health.', color: '#5dffa1',
     use(p) { G.heal(p, 35); G.particles(p.x, p.y, 20, '#5dffa1', 160, 0.6, 3); sfx('heal'); },
   };
   C.phase_shard = {
@@ -478,14 +478,15 @@
   };
   C.fury_draught = {
     name: 'Overload Chip', desc: '+50% damage for 10 seconds.', color: '#ff5d5d',
-    use(p) { p.tempDmg = { mult: 1.5, t: 10 }; G.text(p.x, p.y - 24, 'FURY', '#ff5d5d'); sfx('pickup'); },
+    use(p) { p.tempDmg = { mult: 1.5, t: 10 }; sfx('pickup'); },
   };
   C.lodestone = {
     name: 'Tractor Pulse', desc: 'Pulls in every echo for 10s. Each pays you double.', color: '#ffd76b',
     use(p) {
-      p.tempMagnet = { px: 2000, t: 10 }; G.text(p.x, p.y - 24, 'PULL', '#ffd76b'); sfx('pickup');
+      const t = 10 + (p.tempMagnet ? Math.max(0, p.tempMagnet.t) : 0), me = p.pull = {};      // a second one takes over and lasts longer: two at once would double each other's money
+      p.tempMagnet = { px: 2000, t }; sfx('pickup');
       let last = p.echoes || 0;                                            // only this player's wallet; what they spend is not counted
-      G.over(10, () => { const got = (p.echoes || 0) - last; if (got > 0) p.echoes += got; last = p.echoes || 0; });
+      G.over(t, () => { if (p.pull !== me) return; const got = (p.echoes || 0) - last; if (got > 0) p.echoes += got; last = p.echoes || 0; });
     },
   };
   C.swarm_jar = {
@@ -911,7 +912,7 @@
     },
   };
   TR.leech = {
-    name: 'Leech Rounds', desc: 'Hits mend 1 HP (at most twice a second).', weapons: null,
+    name: 'Leech Rounds', desc: 'Hits mend 1 health (at most twice a second).', weapons: null,
     on: { hit(p) { if (ready(p, 'leech', 0.5)) G.heal(p, 1); } },
   };
   TR.death_arc = {

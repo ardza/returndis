@@ -460,9 +460,9 @@
     }
     // gun and its alt-fire (a small pie fills while the alt-fire recharges)
     const wp = p.weapon || {}, wy = by + 15;
-    const wn = String(wp.name || '') + (num(wp.grade) > 1 ? ' Mk ' + (ROM[num(wp.grade)] || wp.grade) : '');
-    txt(ctx, fit(ctx, wn, w * 0.52, 13, 700), x, wy, 13, WARM.text, 'left', 700);
-    const af = clamp(num(p.altFrac)), ax = x + Math.min(w * 0.52, tw(ctx, fit(ctx, wn, w * 0.52, 13, 700), 13, 700)) + 12;
+    const mk = num(wp.grade) > 1 ? ' Mk ' + (ROM[num(wp.grade)] || wp.grade) : '', room = w * 0.62, wn = fit(ctx, String(wp.name || ''), room - tw(ctx, mk, 13, 700), 13, 700) + mk;      // the grade is never cut off
+    txt(ctx, wn, x, wy, 13, WARM.text, 'left', 700);
+    const af = clamp(num(p.altFrac)), ax = x + tw(ctx, wn, 13, 700) + 12;
     ctx.beginPath(); ctx.arc(ax, wy - 4.5, 5, 0, TAU); ctx.fillStyle = WARM.back; ctx.fill();
     ctx.beginPath(); ctx.moveTo(ax, wy - 4.5); ctx.arc(ax, wy - 4.5, 5, -Math.PI / 2, -Math.PI / 2 + TAU * af); ctx.closePath(); ctx.fillStyle = af >= 1 ? col : A(col, 0.5); ctx.fill();
     txt(ctx, fit(ctx, String(p.altName || ''), x + w - ax - 10, 12, 600), ax + 9, wy, 12, af >= 1 ? WARM.dim : WARM.faint, 'left', 600);
@@ -490,11 +490,11 @@
       by += 38;
     }
     // down: the bar becomes the repair meter
-    if (p.downed) {
+    if (p.downed && coop) {
       const rf = clamp(num(p.reviveFrac));
       txt(ctx, "YOU'RE DOWN", x, by + 12, 14, C.danger, 'left', 800, 2);
       bar(ctx, x, by + 18, w, 4, rf, WARM.text);
-      txt(ctx, fit(ctx, rf > 0 ? 'Getting fixed  ' + Math.round(rf * 100) + '%' : 'Partner: hold ' + (p.reviveKey || 'Square / F') + ' to fix you', w, 12, 600), x, by + 36, 12, WARM.text, 'left', 600);
+      txt(ctx, fit(ctx, rf > 0 ? 'Getting fixed  ' + Math.round(rf * 100) + '%' : 'Partner: hold ' + (p.reviveKey || 'Square') + ' to fix you', w, 12, 600), x, by + 36, 12, WARM.text, 'left', 600);
       by += 42;
     }
     ctx.restore();
@@ -634,8 +634,8 @@
     ctx.restore();
   }
   function lineStyle(l, glitched) {
-    const m = /^\s*([+\-−])\s*(.*)$/.exec(l);
-    if (m && glitched) return m[1] === '+' ? ['▲ ' + m[2], UP_C] : ['▼ ' + m[2], C.danger];
+    const m = /^\s*([+\-−])\s*(.*)$/.exec(l), sign = /^\s*[+\-−]\d/.test(l) ? l.trim()[0] : '';      // '+1 projectile' keeps its plus
+    if (m && glitched) return m[1] === '+' ? ['▲ ' + sign + m[2], UP_C] : ['▼ ' + sign + m[2], C.danger];
     return [l, C.text];
   }
   function drawPrompt(ctx, pr, t, cxOpt, bottomOpt) {
@@ -2266,7 +2266,7 @@
     for (const [it, i] of find('begin')) {
       const hb = cont.length ? 50 : 60;
       it.rect = { x: ix, y: oy, w: iw, h: hb };
-      bigButton(ctx, it, ix, oy, iw, hb, sel === i, t, C.p1, cont.length ? 'Start a fresh loop' : '', !cont.length);
+      bigButton(ctx, it, ix, oy, iw, hb, sel === i, t, C.p1, cont.length ? (it.sub || 'Start a fresh loop') : '', !cont.length);
       oy += hb + 8;
     }
     // secondary row: locker / archive / back (and any unknown kinds)
@@ -2806,7 +2806,8 @@
     let top = 96;
     if (MENU) {
       txt(ctx, 'PAUSED', W / 2, 52, 26, C.white, 'center', 700, 9);
-      if (info.objective) txt(ctx, fit(ctx, String(info.objective), W - 160, 14, 600), W / 2, 80, 14, C.dim, 'center', 600);
+      const say = info.toast || info.objective;                    // 'Game saved', or why the game stopped, takes the place of the goal for a moment
+      if (say) txt(ctx, fit(ctx, String(say), W - 160, 14, 600), W / 2, 80, 14, info.toast ? C.white : C.dim, 'center', info.toast ? 700 : 600);
       top = 112;
     } else {
     txt(ctx, 'PAUSED', W / 2, 54, 34, C.white, 'center', 700, 10);
@@ -3234,7 +3235,7 @@
     const a3 = clamp((e - 2.0) / 0.5);
     if (a3 > 0) statsPanel(ctx, info, 360, C.danger, a3);
     const a4 = clamp((e - 2.6) / 0.4);
-    if (a4 > 0) continuePrompt(ctx, a4 * (0.75 + 0.25 * Math.sin(t * 4)), 'Press Enter / Cross (A) / click to go back to Mom\'s workshop');
+    if (a4 > 0) continuePrompt(ctx, a4 * (0.75 + 0.25 * Math.sin(t * 4)), `Press ${(info && info.key) || 'Enter'} to go back to Mom's workshop`);
     scanlines(ctx, 0.08);
     vignette(ctx, 0.6);
     ctx.restore();
@@ -3345,7 +3346,7 @@
     const a3 = clamp((e - 2.0) / 0.5);
     if (a3 > 0) statsPanel(ctx, info, 360, C.gold, a3);
     const a4 = clamp((e - 2.6) / 0.4);
-    if (a4 > 0) continuePrompt(ctx, a4 * (0.75 + 0.25 * Math.sin(t * 4)), 'Press Enter / Cross (A) / click to go back to Mom\'s workshop');
+    if (a4 > 0) continuePrompt(ctx, a4 * (0.75 + 0.25 * Math.sin(t * 4)), `Press ${(info && info.key) || 'Enter'} to go back to Mom's workshop`);
     scanlines(ctx, 0.06);
     vignette(ctx, 0.5);
     ctx.restore();

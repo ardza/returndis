@@ -41,8 +41,8 @@
     { id: 'self_test', cat: 'combat', icon: 'bot', name: 'Power-On Self Test', desc: 'Defeat 10 enemies.', stat: 'kills', goal: 10, give: ['consumable:swarm_jar'] },
     { id: 'scrap_value', cat: 'combat', icon: 'gear', name: 'Scrap Value', desc: 'Defeat 300 enemies.', stat: 'kills', goal: 300, give: ['relic:orbit_drone'] },
     { id: 'walking_disaster', cat: 'combat', icon: 'burst', name: 'Walking Disaster', desc: 'Defeat 1,000 enemies.', stat: 'kills', goal: 1000, give: ['relic:ember_wake'] },
-    { id: 'cutting_edge', cat: 'combat', icon: 'blade', name: 'Cutting Edge', desc: 'Defeat 15 enemies with your blade.', stat: 'melee', goal: 15, give: ['relic:kinetic_edge'] },
-    { id: 'bullet_barber', cat: 'combat', icon: 'slice', name: 'Bullet Barber', desc: 'Cut down 150 bullets with your blade.', stat: 'cut', goal: 150, give: ['alt:bulwark'] },
+    { id: 'cutting_edge', cat: 'combat', icon: 'blade', name: 'Cutting Edge', desc: 'Defeat 15 enemies with melee swings.', stat: 'melee', goal: 15, give: ['relic:kinetic_edge'] },
+    { id: 'bullet_barber', cat: 'combat', icon: 'slice', name: 'Bullet Barber', desc: 'Cut down 150 bullets with melee swings.', stat: 'cut', goal: 150, give: ['alt:bulwark'] },
     { id: 'big_game', cat: 'combat', icon: 'crosshair', name: 'Big Game', desc: 'Defeat 40 elite enemies.', stat: 'elites', goal: 40, give: ['graft:berserk_kernel'] },
     { id: 'not_a_scratch', cat: 'combat', icon: 'shield', name: 'Not a Scratch', desc: 'Clear 15 combat rooms without being hit.', stat: 'clean', goal: 15, give: ['alt:fold_step'] },
     { id: 'hard_to_hit', cat: 'combat', icon: 'shields', name: 'Hard to Hit', desc: 'Clear 8 combat rooms in a row without being hit.', stat: 'cleanRow', goal: 8, give: ['graft:ghost_frame'] },
@@ -477,7 +477,7 @@
     const tx = x + 46, room = x + w - 10 - tx;
     txt(ctx, fit(ctx, f.name, room, 15, 700, 0.3), tx, y + 20, 15, WHITE, 'left', 700, 0.3);
     if (words.name) txt(ctx, fit(ctx, 'Unlocked: ' + words.name, room, 12, 600), tx, y + 36, 12, A(col, 0.9), 'left', 600);
-    else txt(ctx, 'Trophy earned', tx, y + 36, 12, DIM, 'left', 600);
+    else txt(ctx, 'Achievement earned', tx, y + 36, 12, DIM, 'left', 600);
     ctx.restore();
   });
 
@@ -588,7 +588,7 @@
       { const ps = (G.players || []).filter(Boolean), pad = G.padCount && G.padCount() > 0 && (ps.some((p) => p.dev === 'pad') || !ps.some((p) => p.dev === 'kbm'));
         let xb = false; try { xb = pad && [...(navigator.getGamepads ? navigator.getGamepads() : [])].some((g) => g && g.connected && /xbox|xinput|045e/i.test(g.id)); } catch (e) { /* no pads */ }
         txt(ctx, !pad ? 'Esc' : xb ? 'B' : 'Circle', BACK.x + BACK.w - 10, BACK.y + 19, 12, hot ? INK : DIM, 'right', 600); }
-      txt(ctx, V.tab >= 0 ? '← → category     ↓ browse' : 'Arrows / stick to browse     Wheel to scroll', 908, 623, 13, TEXT, 'right', 600, 0.4);
+      txt(ctx, V.tab >= 0 ? '← → category     ↓ browse' : G.padCount && G.padCount() ? 'Stick to browse' : 'Arrows to browse     Wheel to scroll', 908, 623, 13, TEXT, 'right', 600, 0.4);
       ctx.restore();
     }),
   };
@@ -635,7 +635,7 @@
       });
       txt(ctx, fit(ctx, words.name, 122, 13, 700), cx, y + 67, 13, done ? WHITE : TEXT, 'center', 700);
       txt(ctx, fit(ctx, words.type, 100, 11.5, 600), cx, y + 81, 11.5, done ? A(col, 0.95) : DIM, 'center', 600);
-    } else { icon(ctx, 'trophy', cx, y + 36, 28, done ? GOLD : A(DIM, 0.6)); txt(ctx, 'Trophy', cx, y + 70, 13, done ? GOLD : DIM, 'center', 600); }
+    } else { icon(ctx, 'trophy', cx, y + 36, 28, done ? GOLD : A(DIM, 0.6)); txt(ctx, 'Achievement', cx, y + 70, 13, done ? GOLD : DIM, 'center', 600); }
     ctx.restore();
   }
 

@@ -58,5 +58,6 @@ still holding Monday shut so everyone can get out. The robots were built on the 
   than a person, so compare floors with it rather than trusting the exact numbers. No monster needs to be "exposed" to be hurt: glowing is only a warning.
 - Difficulty lives in `setDiff` (`core.js`): ordinary rooms climb gently per floor, the boss room keeps steeper numbers. A typical room costs the `ok` bot about 15, 52 and 86 health on floors 1 to 3.
 - Monsters find their way round blocks with `G.rooms.way`; a new monster that moves by itself should use `G.steer`.
+- A bot test of 355 loops with controllers only (December 2026) found the first boss to be the big wall for weak players; she was made gentler. Couch play is much easier than solo, probably because of reviving.
 - Crowds take turns: past 4 monsters (5 in co-op) each attacks less often (`updEnemy`).
 - A test that removes boxes must also clear `room.walls` and `room.low`, or players bump into invisible walls.

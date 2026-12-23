@@ -149,7 +149,7 @@
       L((c) => c.loop >= 8 && c.coop, ['TALLY', 'Somebody came home with a dent shaped like an elbow. Stop hitting your brother.'], ['TWO', 'Which one of us?'], ['TALLY', 'Yes.']),
       L((c) => c.loop >= 8 && !c.coop, ['TWO', 'I could do this with my eyes off. Mom, tell him I could do this with my eyes off.'], ['TALLY', 'Then you may do the dishes, dear.']),
       L((c) => c.depth === 1, ['ODILE', "It's Tuesday. A real one. It rained, and the whole town stood in it. Go get us a Wednesday."]),
-      L((c) => c.depth === 2, ['ODILE', '{have} parts out of nine. The town is packing. I told Harlan one bag.']),
+      L((c) => c.depth === 2, ['ODILE', '{Have} parts out of nine. The town is packing. I told Harlan one bag.']),
       L((c) => c.depth === 2, ['TWO', "So we fix the ship, and it gets a hundred years old, and we find it, and we fix it? Can that be right?"]),
       L((c) => c.depth === 3, ['ODILE', "Ship's parked right above you, engine running. Get her and get back."]),
       L((c) => c.depth >= 3 && c.depth < 6, ['TALLY', 'Odile told me what happens to me. I asked if everybody got out. She said yes.']),
@@ -458,7 +458,7 @@
   }
   function fill(text, info, c) {
     const p = info && info.p, id = p && typeof p === 'object' ? p.id : p;
-    const v = { loop: c.loop, depth: c.depth, day: DAYS[c.depth % 7], have: haveParts(), who: id === 1 ? 'Line Two' : 'Line One' };
+    const v = { loop: c.loop, depth: c.depth, day: DAYS[c.depth % 7], have: haveParts(), Have: (n => n[0].toUpperCase() + n.slice(1))(['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'][haveParts()] || String(haveParts())), who: id === 1 ? 'Line Two' : 'Line One' };
     return text.replace(/\{(\w+)\}/g, (m, k) => (v[k] == null ? m : v[k]));
   }
   const bossOn = () => !!(G.run && G.run.boss && !G.run.boss.dead);
@@ -867,13 +867,13 @@
   // Doing the thing is what teaches it (even before the line shows), and a learned lesson never comes back.
   // ================================================================
   const teach = (() => {
-    const XB = { move: 'Left stick', aim: 'Right stick', fire: 'RT', alt: 'RB or LT', dash: 'A', act: 'X', gadget: 'Y' };
-    const PS = { move: 'Left stick', aim: 'Right stick', fire: 'R2', alt: 'R1 or L2', dash: 'Cross', act: 'Square', gadget: 'Triangle' };
+    const XB = { move: 'Left stick', aim: 'Right stick', fire: 'RT', alt: 'RB or LT', dash: 'A', act: 'X', gadget: 'Y', map: 'View' };
+    const PS = { move: 'Left stick', aim: 'Right stick', fire: 'R2', alt: 'R1 or L2', dash: 'Cross', act: 'Square', gadget: 'Triangle', map: 'Touchpad' };
     const KEYS = {
       xb: XB, ps: PS,
-      any: { move: 'Left stick', aim: 'Right stick', fire: 'R2', alt: 'R1 or L2', dash: 'Cross / A', act: 'Square / X', gadget: 'Triangle / Y' },
-      kbm: { move: 'W A S D', aim: 'Mouse', fire: 'Left mouse', alt: 'Right mouse', dash: 'Space', act: 'F', swing: 'V', gadget: 'Q' },
-      kb2: { move: 'Arrow keys', fire: '/', alt: ',', dash: '.', act: 'Enter', swing: 'K', gadget: 'L' },
+      any: { move: 'Left stick', aim: 'Right stick', fire: 'R2', alt: 'R1 or L2', dash: 'Cross / A', act: 'Square / X', gadget: 'Triangle / Y', map: 'Touchpad / View' },
+      kbm: { move: 'W A S D', aim: 'Mouse', fire: 'Left mouse', alt: 'Right mouse', dash: 'Space', act: 'F', swing: 'V', gadget: 'Q', map: 'M' },
+      kb2: { move: 'Arrow keys', fire: '/', alt: ',', dash: '.', act: 'Enter', swing: 'K', gadget: 'L', map: 'M' },
     };
     // the same sharing of devices as core.js
     function device(p) {
@@ -900,7 +900,7 @@
       { id: 'revive', now: 1, mom: 'Your brother is down. Stand next to him and hold on, and I can restart him.', key: 'act', act: 'Hold to restart him',
         when: (p) => G.players.some((q) => q !== p && q.downed) },
       { id: 'heat', now: 1, mom: 'Your gun is too hot, dear. Let go, then press once when the line is in the bright part.', key: 'fire', act: 'Press once, on the bright part',
-        when: (p) => !!p.oh || p.heat > 0.72 },
+        when: (p) => !!p.oh },
       { id: 'glitch', now: 1, mom: 'That mod is glitched. It helps you, but there is a catch.', act: (p) => ((G.GRAFTS || {})[p.grafts[p.grafts.length - 1]] || {}).down || '', bad: 1,
         when: (p, s) => s.newGraft && p.grafts.length > 0 },
       { id: 'shop', mom: 'Everything here costs echoes. Stand next to what you want, dear.', key: 'act', act: 'Buy it',
@@ -917,6 +917,10 @@
         when: (p, s) => s.has.fire && p.altCd <= 0 && p.weapon && p.weapon.alt && !!foe(p, 420) },
       { id: 'gadget', say: ["You've got a gadget! What does it do? Use it, use it!", "Use your gadget. That's what it's for."], key: 'gadget', act: 'Use it. It works once',
         when: (p, s) => s.has.fire && pockets(p) > 0 && !!foe(p, 480) },
+      { id: 'flow', told: 1, mom: 'See the arrows by your health? They fill up while you fight and drop when you get hit. Keep them full and you hit harder.', act: "Don't get hit",
+        when: (p, s) => s.has.fire && s.has.dash && p.flow >= 1 },
+      { id: 'map', calm: 1, say: ['Where even are we? Open the map! You can jump back to rooms we finished!', 'Check the map. You can jump to any room we cleared.'], key: 'map', act: 'Open the map',
+        when: () => !!(G.run && G.run.map) && [...G.run.map.rooms.values()].filter((r) => r.visited && r.cleared).length >= 4 },
       { id: 'pick', calm: 1, say: ["Ooh, what's that? Go look! What is it?", "That's ours. Go get it."], key: 'act', act: 'Pick it up',
         when: (p) => !!near(G.room && G.room.items, p, 340, (i) => !i.price && !(i.by && i.by.includes(p.id))) },
       { id: 'vault', calm: 1, say: ['That box is pretty short. I bet you can get over it. Dash at it!', 'Low box. Dash into it and go over.'], key: 'dash', act: 'Dash into a low box',
@@ -946,6 +950,7 @@
       if (!k.melee && now.swing > 0.2 && now.swing > v.swing + 0.2 && (cur === 'melee' || shot(p, 120) || ++s.swings > 5)) learn(p, s, 'melee');
       if (!k.heat && now.over > 0 && !(v.over > 0)) learn(p, s, 'heat');
       if (!k.vault && p.vault) learn(p, s, 'vault');
+      if (!k.map && G.mapSeen) learn(p, s, 'map');
       if (!k.gadget && now.pock < v.pock) learn(p, s, 'gadget');
       if (!k.pick && (now.own > v.own || now.gun !== v.gun)) learn(p, s, 'pick');
       if (!k.shop && now.own + (now.gun !== v.gun ? 1 : 0) >= v.own && now.echo < v.echo && G.room && G.room.type === 'shop') learn(p, s, 'shop');
@@ -970,7 +975,7 @@
           if (c.out) { if ((c.out += dt) > (c.done ? 0.85 : 0.3)) { s.cur = null; if (c.id === 'glitch') s.newGraft = false; } continue; }
           const l = BY[c.id];
           const over = c.t > LAST || p.downed || (swap && !l.now) || (!l.now && radio.cur) || (l.calm && fight) || (c.id === 'revive' && !l.when(p, s)) || (c.id === 'heat' && c.t > 4.5 && !l.when(p, s));
-          if (c.id === 'glitch' && c.t > 6.5) { learn(p, s, 'glitch'); c.done = false; }
+          if ((c.id === 'glitch' || l.told) && c.t > 6.5) { learn(p, s, c.id); c.done = false; }
           else if (over) { c.out = 0.001; s.gap = 6; s.rest[c.id] = 45; if (s.shows[c.id] >= MAXSHOW) learn(p, s, c.id); }
           if (c.out || l.now) continue;
         }
@@ -1895,19 +1900,20 @@
     { art: 'hold', cap: 'Odile Penn turned to Tally, an old machine from the wreck, and said: hold that. So Tally took hold of the day and did not let go. Now every day is Monday.' },
     { art: 'goal', cap: "Tally has two sons, and that's you. You're brothers, you're robots, and you're good at holes. Beat three guardians, bring back nine parts, and fly everybody out. If you get smashed, Mom will have you rebuilt by breakfast.", hold: 1.5 },
   ];
+  const W9 = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
   function endingPanels(d) {
     const n = haveParts();
     if (d <= 1) return [
       { art: 'letgo', cap: 'The Recurrent comes apart, ring by ring. Inside is the Hour Key, still ticking. "One day," it says. "You may have one day."' },
       { art: 'clock613', cap: 'Up in Tarry, the black water reaches the top, stops, and goes back down. The clock in the square says 6:13.' },
       { art: 'tuesday', cap: "Then it's Tuesday. The baker has to think of something new to make. The mayor says it looks like rain, and the whole square cheers." },
-      { art: 'waking', cap: `Down in the wreck, some of the lights come on. That's ${n} parts out of nine. The water will be back at 6:12, and so will you.` },
+      { art: 'waking', cap: `Down in the wreck, some of the lights come on. That's ${W9[n] || n} parts out of nine. The water will be back at 6:12, and so will you.` },
     ];
     if (d === 2) return [
       { art: 'sign', cap: "It takes the whole town to patch the hull. When it's done, everybody signs the inside in white paint. The mayor signs twice." },
       { art: 'sign', o: { old: 1 }, cap: "Then Harlan scrapes the moss off an old plate next door. It's a hundred years old, and it has the same names on it. The mayor signed twice." },
       { art: 'launch', o: { ghost: 1 }, cap: "So the wreck is your own ship. You all fly out in it, and then somebody sends it back a hundred years, so that you'll find it." },
-      { art: 'list', cap: `"So who built it?" asks the mayor. No one can tell him. That's ${n} parts out of nine. "One more trip," says Odile.` },
+      { art: 'list', cap: `"So who built it?" asks the mayor. No one can tell him. That's ${W9[n] || n} parts out of nine. "One more trip," says Odile.` },
     ];
     if (d === 3) return [
       { art: 'boarding', cap: 'Nine parts out of nine. All of Tarry goes aboard with one bag each. Harlan has four.' },

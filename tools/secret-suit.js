@@ -11,7 +11,7 @@ const SHOTS = path.join(__dirname, '../shots/'); require('fs').mkdirSync(SHOTS, 
     const pad = k => ({ connected: true, index: k, id: 'DualSense', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, j) => ({ pressed: held[k].includes(j), value: held[k].includes(j) ? 1 : 0 })) });
     navigator.getGamepads = () => [pad(0), pad(1)];
     const tick = () => { S.introT = 0; d.readPads ? d.readPads() : 0; d.step(1 / 60); };
-    const press = id => { S.menu = null; d.step(1 / 60); const i = S.menu.items.findIndex(x => x.id === id || x.key === id); if (i < 0) { fails.push('no menu entry ' + id); return; } S.menuSel = S.menu.sel = i; d.pressed.Enter = true; d.step(1 / 60); };
+    const press = id => { S.menu = null; d.step(1 / 60); const i = S.menu.items.findIndex(x => x.id === id || x.key === id); if (i < 0) { fails.push('no menu entry ' + id); return; } S.menuSel = S.menu.sel = i; d.pressed.Enter = true; d.step(1 / 60); if (id === 'begin' && S.sure === 'begin') { d.pressed.Enter = true; d.step(1 / 60); } };   // a waiting loop is asked about first
     const suit = q => q.look.head === N && q.look.body === N, BLACK = G.art.LOOKS.color.length, col = i => d.players[i].look.color, wipe = () => { S.suit = [null, null]; };
     const begin = (h0, h1) => { wipe(); d.toTerminal(); held = [h0, h1]; tick(); tick(); press('begin'); held = [[], []]; tick(); };
     const lock = who => { S.screen = 'pause'; press('locker'); S.lockP = who; S.menu = null; d.step(1 / 60); }, done = () => press('lockBack'), P = d.players, clash = () => P[0].color === P[1].color;

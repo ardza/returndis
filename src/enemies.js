@@ -3954,7 +3954,7 @@
   };
 
   G.BOSSES[0] = {
-    name: 'THE THORNMOTHER', title: 'Root of the Verdant Wreck', hp: 4800, r: 44,
+    name: 'THE THORNMOTHER', title: 'Root of the Verdant Wreck', hp: 4100, r: 44,
     color: C.magenta, bc: C.pink,
     init(b) { bossInit(b); },
     update(b, dt, rate) { bossUpdate(b, dt, rate, THORN); },
