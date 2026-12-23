@@ -24,10 +24,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: exe-soak-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   soak-windows:
     if: >-
