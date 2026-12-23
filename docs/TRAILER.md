@@ -1,6 +1,7 @@
-# Trailer: on hold until the game is finished
+# Trailer: started
 
-The owner decided the trailer is only made once the game is done.
+It was on hold until the game was done. The owner then said it only needs enough of the game to make it, because it shows no gameplay.
+The characters, monsters, name and script are ready, so work has started. First a test shot to approve the look, then the full trailer.
 
 **What they want**
 - It looks like a film, not a game: a **3D movie look**, with **no gameplay footage at all**. Fights are shot like movie fights too.

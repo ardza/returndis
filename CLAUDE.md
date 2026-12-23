@@ -33,7 +33,7 @@ These are settled. Don't reopen them; build on them.
 - **Co-op is separate:** each player has their own echoes, vestige, upgrades, gun mastery, Faults, rebuilds and their own copy of every item on the ground.
   A pickup pays both players in full, so nobody races for it. **Only character unlocks (and the achievement list) are shared.**
 - **Options menu** instead of an aim setting: aiming is always automatic with manual override, so it needs no switch.
-- **Trailer:** only once the game is finished. See `docs/TRAILER.md`.
+- **Trailer:** a movie, with a 3D film look, no gameplay and no music. It does not have to wait for the finished game. See `docs/TRAILER.md`.
 - **Items theme:** *Mods* are pure upside. *Glitched Mods* have a strong upside and a catch. *Faults* are temporary problems.
   They are bought in the *Mod Shop*. All player-facing words come from `G.TERMS`.
 - **Co-op fairness:** a catch or a Fault only ever affects the player who carries it. Nothing bad may touch shared things
