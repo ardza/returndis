@@ -65,6 +65,8 @@ function init() {
   R.gridData = R.grid.g.createImageData(GX, GY);
   // round falloff
   R.dot = maskCanvas(64, 64, (x, y) => { const d = Math.hypot(x - 31.5, y - 31.5) / 31.5; return d >= 1 ? 0 : Math.pow(1 - d * d, 2.1) * (0.72 + 0.28 * (1 - d)); });
+  // flat-topped falloff used to hold the light neutral over a body
+  R.body = maskCanvas(48, 48, (x, y) => 1 - smooth(0.5, 1, Math.hypot(x - 23.5, y - 23.5) / 23.5));
   // torch cone, apex at (0, 64) pointing +x
   R.cone = maskCanvas(128, 128, (x, y) => {
     const dy = y - 63.5, d = Math.hypot(x, dy) / 127, a = Math.abs(Math.atan2(dy, x + 1.5));
@@ -191,15 +193,16 @@ function inBeam(o, x, y, aim) {
 // Light a player throws, with blocks and enemies carved out of it. Result is added to L.
 function playerLight(p, v, view, q, t) {
   const A = R.A.g, B = R.B.g, L = R.L.g, x = p.x, y = p.y - num(p.z, 0) * 0.5, aim = num(p.aim, 0), col = p.color || '#7ff7ff';
+  const ly = y - 22;                            // the lamp sits at chest height; shadows still start from the feet
   const dim = p.downed ? 0.45 + 0.2 * Math.sin(t * 5) : 1, reach = 480;
   A.globalCompositeOperation = 'source-over'; A.setTransform(1, 0, 0, 1, 0, 0); A.clearRect(0, 0, BW, BH);
   A.setTransform(1 / Q, 0, 0, 1 / Q, -view.x / Q, -view.y / Q); A.globalCompositeOperation = 'screen';   // screen: overlaps saturate softly and keep their hue
-  A.globalAlpha = 0.72 * dim; A.drawImage(dot(mixWhite(col, 0.16)), x - 235, y - 235, 470, 470);
+  A.globalAlpha = 0.72 * dim; A.drawImage(dot(mixWhite(col, 0.16)), x - 235, ly - 235, 470, 470);
   if (!p.downed) {
-    A.save(); A.translate(x, y); A.rotate(aim); A.globalAlpha = 1;
+    A.save(); A.translate(x, ly); A.rotate(aim); A.globalAlpha = 1;
     A.drawImage(tint(R.cone, 'c', mixWhite(col, 0.2)), 2, -reach / 2, reach, reach); A.restore();
     const s = num(p.sinceFire, 9);
-    if (s < 0.06) { const m = 1 - s / 0.06, r = 120 + 50 * m; A.globalAlpha = 0.3 + 0.35 * m; A.drawImage(dot(mixWhite(p.bulletColor || col, 0.15)), x + Math.cos(aim) * 26 - r, y + Math.sin(aim) * 26 - r, r * 2, r * 2); }
+    if (s < 0.06) { const m = 1 - s / 0.06, r = 120 + 50 * m; A.globalAlpha = 0.3 + 0.35 * m; A.drawImage(dot(mixWhite(p.bulletColor || col, 0.15)), x + Math.cos(aim) * 26 - r, ly + Math.sin(aim) * 26 - r, r * 2, r * 2); }
   }
   A.globalAlpha = 1;
   B.setTransform(1, 0, 0, 1, 0, 0); B.globalAlpha = 1; B.globalCompositeOperation = 'copy'; B.drawImage(R.A.c, 0, 0);
@@ -339,6 +342,12 @@ function buildMap(view, v, room, ti, mood, accent, t, q) {
   M.globalCompositeOperation = 'source-over'; M.globalAlpha = 1; M.drawImage(R.S.c, (slow.x - view.x) / Q, (slow.y - view.y) / Q);
   M.globalAlpha = 0.5; M.drawImage(tint(R.vig, 'v', mood.shade), 0, 0);
   M.globalCompositeOperation = 'lighter'; M.globalAlpha = mood.gain; M.drawImage(R.L.c, 0, 0);
+  // Bodies keep the colours they were painted with: the map returns to neutral on top of them.
+  M.globalCompositeOperation = 'source-over'; M.setTransform(1 / Q, 0, 0, 1 / Q, -view.x / Q, -view.y / Q);
+  const calm = tint(R.body, 'b', '#848484');
+  for (const e of arr(v.enemies)) if (e && !e.dead && !(e.spawnT > 0)) { const r = num(e.r, 12) * 1.7 + 6; if (vis(e.x, e.y, r)) { M.globalAlpha = 0.8; M.drawImage(calm, e.x - r, e.y - r - 3, r * 2, r * 2); } }
+  for (const p of arr(v.players)) if (p && vis(p.x, p.y, 60)) { M.globalAlpha = 0.95; M.drawImage(calm, p.x - 25, p.y - num(p.z, 0) - 54, 50, 86); }
+  M.setTransform(1, 0, 0, 1, 0, 0);
   // smooth 2x step first: on CPU canvases a filtered full-screen stretch costs four times a plain one
   const U = R.U; U.g.globalCompositeOperation = 'copy'; U.g.drawImage(R.M.c, 0, 0, U.c.width, U.c.height);
 }
@@ -356,9 +365,8 @@ function drawLight(ctx, v) {
     const nv = { x: Math.floor((px - PAD) / Q) * Q, y: Math.floor((py - PAD) / Q) * Q, w: BW * Q, h: BH * Q, cx: px, cy: py, t, q, key: baked, age: 0 };
     R.view = null; buildMap(nv, v, room, ti, mood, accent, t, q); R.view = nv;
   }
-  const view = R.view, U = R.U;
+  const view = R.view, U = R.U, vis = (x, y, r) => x + r > view.x && x - r < view.x + view.w && y + r > view.y && y - r < view.y + view.h;
   let K = 1; try { const m = ctx.getTransform(); K = Math.hypot(m.a, m.b) || 1; } catch (e) {}
-  ctx.save();
   ctx.globalAlpha = 1; ctx.shadowBlur = 0; ctx.globalCompositeOperation = 'overlay'; ctx.imageSmoothingEnabled = q > 1 && K > 1.3;
   ctx.drawImage(U.c, view.x, view.y, view.w, view.h);
   ctx.imageSmoothingEnabled = true;
@@ -368,7 +376,6 @@ function drawLight(ctx, v) {
     if (!vis(s.x, s.y, 40)) continue; const k = propLevel(s, t), d = dot(s.c), w = dot('#ffffff');
     for (const [bx, by, r, ph] of s.bits) { const a = k * (0.65 + 0.35 * Math.sin(t * 1.7 + ph)), x = s.x + bx, y = s.y + by; ctx.globalAlpha = a * 0.8; ctx.drawImage(d, x - r * 3, y - r * 3, r * 6, r * 6); ctx.globalAlpha = a * 0.7; ctx.drawImage(w, x - r, y - r, r * 2, r * 2); }
   }
-  ctx.restore();
 }
 function propLevel(s, t) {
   if (s.faulty) { const f = Math.sin(t * 2.1 + s.ph) + Math.sin(t * 5.3 + s.ph * 2); return f > 1.55 ? 0.35 : 0.95; }   // a dying ship lamp
@@ -398,10 +405,9 @@ function drawPost(ctx, v) {
   const ti = mod(num(v.themeIndex, 0) | 0, MOODS.length), mood = MOODS[ti], cam = v.cam || { x: 0, y: 0 }, t = num(v.t, 0), cxm = num(cam.x, 0), cym = num(cam.y, 0);
   let hurt = 0; for (const p of arr(v.players)) if (p && !p.downed && p.hp > 0 && p.maxHp > 0) hurt = Math.max(hurt, 1 - p.hp / p.maxHp / 0.3);
   if (q <= 0 && hurt <= 0) return;
-  ctx.save(); ctx.shadowBlur = 0; ctx.globalCompositeOperation = 'source-over';
+  ctx.shadowBlur = 0; ctx.globalCompositeOperation = 'source-over';
   if (hurt > 0) { ctx.imageSmoothingEnabled = false; ctx.globalAlpha = (0.42 + 0.16 * Math.sin(t * 5.2)) * (0.55 + 0.45 * clamp(hurt, 0, 1)); ctx.drawImage(tint(R.edge, 'e', '#ff1f45'), 0, 0, VW, VH); }
   ctx.imageSmoothingEnabled = true; if (q > 0) particles(ctx, mood, ti, t, cxm, cym, q);
-  ctx.restore();
 }
 function rays(g, mood, ti, t, ox, oy) {         // broad slanted beams, fixed to the room and slowly breathing
   const img = tint(rayMask(), 'r', mood.ray), step = 86; g.save(); g.globalCompositeOperation = 'lighter';
@@ -427,6 +433,7 @@ function particles(ctx, mood, ti, t, camx, camy, q) {
 // ---------------------------------------------------------------- public API and auto quality
 const now = () => performance.now();
 let cost = 0, slowT = 0, slugT = 0, lastFrame = 0, seenQ = 2, frameMs = 16, warned = false;
+// The only save/restore on the game's context, so a failure in here can never leak state into the HUD.
 function guard(fn, ctx, v) {
   const a = now(); let depth = false;
   try { ctx.save(); depth = true; fn(ctx, v); } catch (err) { if (!warned) { warned = true; console.warn('light:', err && err.message); } }

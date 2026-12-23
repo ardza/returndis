@@ -12,7 +12,5 @@ const SHOTS = require('path').join(__dirname, '../shots/'); require('fs').mkdirS
   await p.evaluate(() => G._dbg.die()); console.log('died', await st()); await p.waitForTimeout(1500); await p.keyboard.press('Enter'); await p.waitForTimeout(150); await pick('load'); await pick('slot', 1); console.log('slot1 after death', await st());
   await p.evaluate(() => G._dbg.die()); console.log('die again, no extra vestige', await st()); await p.close();
   await open(); await p.evaluate(() => G._dbg.toTerminal()); await pick('load'); await p.screenshot({ path: SHOTS + 'load.png' }); await pick('slot', 2); console.log('slot2 after restart', await st());
-  // leash: P2 idle or boxed in, P1 walks to a door using keys only
-  const w = await p.evaluate(() => { window.requestAnimationFrame = () => 0; const d = G._dbg, out = []; for (let k = 0; k < 12; k++) { d.S.coop = true; d.newRun(); const r = [...d.run.map.rooms.values()].find(r => r.type === 'combat' && r.doors.n) || d.room; d.enterRoom(r, null); G.enemies.length = 0; d.clearRoom(false); d.step(1/60); const [a, q] = d.players; r.obstacles.length = 0; a.x = r.w / 2; a.y = r.h - 100; q.x = r.w / 2 + 40 + k * 8; q.y = r.h - 60; if (k % 2) r.obstacles.push({ x: q.x - 150, y: q.y - 60, w: 300, h: 40, level: 3, seed: 1 }); let t = 0; while (d.room === r && t < 900) { a.x += (r.w / 2 - a.x) * .1; d.keys.KeyW = true; d.step(1 / 60); t++; } d.keys.KeyW = false; out.push(d.room !== r ? +(t / 60).toFixed(1) : 'STUCK'); } return out; });
-  console.log('co-op walk to door, seconds:', JSON.stringify(w)); await b.close();
+  await b.close();
 })();

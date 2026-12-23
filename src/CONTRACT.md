@@ -1,13 +1,25 @@
 # LOOPBORN — module contract
 
-Plain browser JavaScript, no build step, no modules. `index.html` loads, in order:
+Plain browser JavaScript, no build step, no modules. `index.html` loads the files in this order:
 
-1. `src/core.js`      – creates `window.G`, helpers, state, rendering, input (owner: core)
-2. `src/audio.js`     – `G.sfx(name)`, music (owner: audio)
-   `src/weapons.js`   – fills `G.WEAPONS`; `src/art.js` – `G.art`; `src/ui.js` – `G.ui`
-3. `src/enemies.js`   – `G.ENEMIES`, `G.POOLS`, `G.BOSSES` (owner: enemies)
-4. `src/items.js`     – `G.RELICS`, `G.GRAFTS`, `G.FAULTS`, `G.CONSUMABLES`, `G.ALTS`, `G.TRAITS` (owner: items)
-5. `src/main.js`      – boots the game (owner: core)
+| File | Fills | Notes |
+|---|---|---|
+| `core.js` | `window.G`: state, input, rules, saving, camera, main loop | Calls everything below inside `safe()`; each visual module is optional |
+| `audio.js` | `G.sfx(name)`, `G.musicIntensity(n)`, music | Synthesised |
+| `enemies.js` | `G.ENEMIES`, `G.POOLS`, `G.BOSSES` | |
+| `weapons.js`, `items.js` | `G.WEAPONS`; `G.RELICS`, `G.GRAFTS`, `G.FAULTS`, `G.CONSUMABLES`, `G.ALTS`, `G.TRAITS` | |
+| `rooms.js` | `G.rooms.pick(room, floor, rng)`, `G.rooms.hazards[type]` | |
+| `story.js` | `G.story` | |
+| `light.js` | `G.light.draw(ctx, v)`, `.post(ctx, v)`, `.quality` (0 to 2), `.auto` | |
+| `art.js` | `G.art`: rooms, blocks, doors, pickups, portal, pedestals | Its old `drawPlayer` is replaced by `hero.js` |
+| `hero.js` | `G.art.drawPlayer`, `drawTrail`, `LOOKS`, `CHARACTERS` | Loads after `art.js` on purpose |
+| `feats.js` | `G.feats`: achievements and locks | |
+| `mods.js` | `G.art.modIcon`, `drawModPedestal`, `drawVendor`, `modRole`, `modRoleColor` | |
+| `ui.js` | `G.ui`: menus, status panels, cards | |
+| `main.js` | Starts the game | |
+
+**Old names in the code:** *relic* = Mod, *graft* = Glitched Mod, *consumable* = gadget, *malign* = Corrupted, *vestige* = permanent currency.
+Players only ever see the words in `G.TERMS`.
 
 Content files only *register* data/functions at load time (`G.ENEMIES = G.ENEMIES || {}` style is fine,
 core pre-creates the objects). They call `G.*` helpers only at runtime (inside update/draw/hook functions).
@@ -96,3 +108,41 @@ G.TRAITS.id = { name, desc, weapons: ['carbine', ...] | null (any), apply(w), on
 ```
 `w` passed to trait `apply` is the weapon's mutable firing stats `{rate, dmg, speed, spread, count, size, life,
 pierce, explode, heat, home, bounce}`. Hook `on` functions are called by core for the owning player only.
+
+**Co-op rule:** a graft's `down` and every fault may only affect the player who carries it. Never use `bspd` or `dropHeal` for them:
+those are shared (core ignores both now). Check with `tools/coop-fairness.js`.
+
+## Players, view and blocks
+- 3/4 view: `x, y` is where feet touch the ground. Heroes are about 48 px tall. Things are drawn sorted by `y`.
+- Enemies set `e.artH` (height in px) so that health bars and the lock-on bracket fit the drawing.
+- Extra player fields for drawing: `aim, vx, vy, dashT, vault, z, landT, hurtT, inv, shield, sinceFire, meleeCd, oh, overclockT, downed, revive, look, color`.
+- Blocks: `{ x, y, w, h, level, kind, seed }`. Level 1 is vaulted by dashing into it (`p.vault = { k, style: 'roll' | 'hurdle' | 'slide', side, ... }`),
+  level 2 and up is solid. Each level shows 22 px of front face. `room.walls` and `room.low` are derived from `room.obstacles`.
+
+## Customization
+- `G.art.CHARACTERS[i] = { id, name, tag, color }`; `G.art.LOOKS = { head: [{ name }], body: [{ name }], color: [{ name, hex, ui }] }`.
+  Head `i` and body `i` belong to character `i`. Characters 0 to 3 are open at the start. Add new ones at the end only: saves store positions.
+- `save.looks[player] = { head, body, color }`, copied to `p.look`. `p.color` is the color's `ui` value.
+- Two players never share a color (`colorTaken`, `fixLooks` in core).
+
+## Locks and achievements (`feats.js`)
+- `G.feats.locked(kind, id)`, `hint(kind, id)`, `event(name, info)`, `update(dt)`, `draw(ctx, t)`, `screen`, `summary()`.
+- Kinds: `relic graft weapon alt consumable character`. Anything that no achievement gives is open.
+- Events from core: `kill boss_down room_clear floor loop_start win death vault overclock flow bullet_cut revive buy mods glitched weapon fault fault_cleared log_found`.
+
+## Story (`story.js`)
+- `event(name, info)`, `update(dt)`, `draw(ctx, t)`, `nextLog`, `collect(id)`, `logCard(ctx, log, k)`, `intro()`, `ending(wins)`, `codex`, `deathLine`, `objective(info)`, `progress`.
+- Scenes are `{ start(), update(dt, input), draw(ctx, t), done }`. Progress is in `G.save.story`.
+
+## Rooms and hazards (`rooms.js`)
+- `pick` returns `{ name, w, h, blocks, hazards, caches, ... }`. Hazards are `{ type, x, y, ... }`, with `init(h)`, `update(h, dt, { room, run })`, `draw(ctx, h, t)`.
+- Check layouts with `node tools/check-rooms.js`.
+
+## Menus (`ui.js`)
+- `hud, banner, title, terminal, locker, pause, saves, death, win, cursor, promptCard`. Core builds `menu.items`; the UI sets `rect` (and `rectL` for left arrows) on each
+  item so that the mouse works. Every screen has a plain fallback or is skipped if it is missing.
+
+## Saving (in `core.js`)
+- `store.get/set/has/del` uses files in the desktop app (`window.loopbornDesktop`) and localStorage in a browser. Every write keeps a `.bak`.
+- Keys: `loopborn.save.v1` (progress), `loopborn.run.v1` (automatic crash backup), `loopborn.slot.1` to `.3` (manual saves).
+- Functions: `saveRun(key)`, `peekRun(key)`, `resumeRun(key)`, `openSaves('save' | 'load')`. Saves hold ids, never functions; see `SKIP` for fields left out.

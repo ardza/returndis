@@ -1757,7 +1757,7 @@
     ctx.save(); chamfer(ctx, x + 26, y + 26, w - 52, 208, 10); ctx.fillStyle = 'rgba(2,4,8,0.75)'; ctx.fill(); ctx.strokeStyle = A(acc, 0.25); ctx.stroke(); ctx.clip();
     ctx.strokeStyle = 'rgba(255,255,255,0.04)'; for (let q = 0; q < w; q += 22) { ctx.beginPath(); ctx.moveTo(x + 26 + q, y); ctx.lineTo(x + 26 + q, y + 240); ctx.stroke(); } for (let q = 0; q < 220; q += 22) { ctx.beginPath(); ctx.moveTo(x, y + 26 + q); ctx.lineTo(x + w, y + 26 + q); ctx.stroke(); }
     light(ctx, x + w / 2, y + 130, 160, def.color && def.color[0] === '#' ? def.color : acc, 0.22);
-    creature(ctx, def, x + w / 2, y + 132, f.boss != null ? 58 : 46, t, f.id);
+    creature(ctx, def, x + w / 2, y + (f.boss === 2 || f.boss === 1 ? 134 : 176), f.boss === 0 ? 36 : f.boss != null ? 50 : 32, t, f.id);   // standing creatures are drawn upwards from their feet
     ctx.restore();
     txt(ctx, fit(ctx, String(def.name || f.id), w - 56, 28, 700, 1), x + 28, y + 274, 28, C.white, 'left', 700, 1);
     txt(ctx, fit(ctx, f.boss != null ? def.title || 'Guardian' : 'Creature', w - 60, 14, 600, 1), x + 28, y + 296, 14, acc, 'left', 600, 1);

@@ -23,21 +23,44 @@
   const worldYaw = (a) => atan2(sin(a) / KY, cos(a));   // screen angle -> floor angle (so guns project exactly on p.aim)
 
   // ================================================================ customization
-  // Order is stable (saves and achievements refer to indexes): simplest first, append new ones at the end.
+  // A player picks a head, a body and one main colour. Head i and body i belong to character i, but any mix works.
+  // Order is stable (saves and achievements refer to positions): append new ones at the end only.
+  const ACCENT = '#7ff7ff';                              // eyes, cores and trim: the same signature glow on every robot
+  const C = (id, name, tag, color, head, body) => ({ id, name, tag, color, head, body });
+  const CAST = [
+    C('courier', 'Courier', 'Never lost a parcel. Lost some roads.', 0, 'Courier Cap', 'Satchel Rig'),
+    C('duelist', 'Duelist', 'Bows first. Swings second.', 1, 'Lynx Ears', 'Fencing Plate'),
+    C('tinker', 'Tinker', 'Fixes it by taking it apart.', 2, 'Monocle', 'Battery Frame'),
+    C('sprinter', 'Sprinter', 'Already there. What kept you?', 3, 'Earpiece', 'Filament Frame'),
+    C('drifter', 'Drifter', 'Follows the wind, blames the wind.', 11, 'Nomad Hood', 'Poncho'),
+    C('seer', 'Seer', 'Saw this coming. Came anyway.', 5, 'Halo', 'Glider Frame'),
+    C('scout', 'Scout', 'First one in, every single time.', 6, 'Scout Shell', 'Scarf Runner'),
+    C('lynx', 'Lynx', 'Hears a pin drop two floors down.', 7, 'Tufted Ears', 'Cable Runner'),
+    C('mirage', 'Mirage', 'Shows you the face you expect.', 13, 'Mirrorface', 'Ribbon Silhouette'),
+    C('patch', 'Patch', 'Ninety percent spare parts.', 12, 'Junkbox', 'Patchwork'),
+    C('vesper', 'Vesper', 'Arrives late. Leaves first.', 9, 'Wide Brim', 'Longcoat'),
+    C('keeper', 'Keeper', 'Leaves a light on for everyone.', 15, 'Lantern', 'Keeper Robe'),
+    C('herald', 'Herald', 'Announces every entrance.', 10, 'Tall Crest', 'Parade Cape'),
+    C('thicket', 'Thicket', 'Stood still once. Things grew.', 14, 'Antlers', 'Wrapped Limbs'),
+    C('echo', 'Echo', 'Heard you before you spoke.', 4, 'Dish', 'Twin Cable Harness'),
+    C('spotter', 'Spotter', 'Has already counted the bullets.', 8, 'Twin Lens', 'Padded Vest'),
+    C('drip', 'Drip', 'Does its best thinking underwater.', 13, 'Fishbowl', 'Diving Shell'),
+    C('tassel', 'Tassel', 'Calm hands, very quick feet.', 6, 'Topknot', 'Sash and Wraps'),
+  ];
+  const CHARACTERS = CAST.map(({ id, name, tag, color }) => ({ id, name, tag, color }));
+  // hex = main paint, ui = bright version for outlines, panels and name tags
+  const paint = (name, hex, ui) => ({ name, hex, ui });
   const LOOKS = {
-    helmet: ['Scout', 'Lynx', 'Monocle', 'Courier Cap', 'Halo', 'Nomad Hood'],
-    suit: ['Runner', 'Filament', 'Fencer', 'Satchel', 'Poncho'],
-    pack: ['Scarf', 'Signal Cable', 'None', 'Glider Fins', 'Battery Pack'],
-    blade: ['Arc Saber', 'Crescent', 'Twin Needles', 'Shardcleaver'],
-    suitColor: [
-      { name: 'Porcelain', hex: '#dfe5e8' }, { name: 'Cobalt', hex: '#3f6fd8' }, { name: 'Lagoon', hex: '#23969a' }, { name: 'Graphite', hex: '#6c7897' },
-      { name: 'Moss', hex: '#668a52' }, { name: 'Dune', hex: '#b8a47c' }, { name: 'Glacier', hex: '#9cc3dc' }, { name: 'Midnight', hex: '#384680' },
-    ],
-    accent: [
-      { name: 'Signal Cyan', hex: '#7ff7ff' }, { name: 'Lime', hex: '#9dff7a' }, { name: 'Azure', hex: '#6aa8ff' }, { name: 'White Heat', hex: '#f4fbff' },
-      { name: 'Mint', hex: '#5dffc3' }, { name: 'Volt', hex: '#ccff4a' }, { name: 'Ice', hex: '#b4ccff' }, { name: 'Deep Teal', hex: '#27dcd0' },
+    head: CAST.map((c) => ({ name: c.head })), body: CAST.map((c) => ({ name: c.body })),
+    color: [
+      paint('Marigold', '#d39a2b', '#ffd24a'), paint('Cobalt', '#3767d6', '#5c8dff'), paint('Moss', '#5c9440', '#86e04e'), paint('Crimson', '#c23a3f', '#ff5a5a'),
+      paint('Lagoon', '#17959a', '#22ded0'), paint('Midnight', '#3a4690', '#8f86ff'), paint('Porcelain', '#cfd6dc', '#ffffff'), paint('Graphite', '#5b677b', '#9fabbd'),
+      paint('Tangerine', '#d86a2a', '#ff9238'), paint('Plum', '#7f3f9a', '#c96bff'), paint('Rose', '#cf5f8e', '#ff8cc6'), paint('Mint', '#6fc3a1', '#a4ffd9'),
+      paint('Copper', '#8f5a3c', '#d08e62'), paint('Sky', '#6fb0dc', '#92d6ff'), paint('Lemon', '#c4c03a', '#f4ff5e'), paint('Sand', '#c2ad84', '#f0dcb4'),
     ],
   };
+  // What each body is built from: chassis, back module, blade.
+  const BODIES = [[3, 2, 0], [2, 0, 1], [0, 4, 3], [1, 1, 0], [4, 2, 0], [1, 3, 2], [0, 0, 0], [5, 1, 0], [6, 5, 5], [7, 6, 3], [8, 2, 4], [9, 4, 0], [10, 7, 1], [11, 2, 4], [12, 8, 5], [13, 2, 2], [14, 1, 0], [15, 5, 5]];
 
   // ================================================================ palettes
   // Materials, each with 6 tones from dark to light.
@@ -47,20 +70,20 @@
   const mix = (a, b, k) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
   const COLD = [16, 20, 46], WARM = [255, 252, 240], WHITE = [255, 255, 255], INK = '#06080f';
   // cel ramp: shadows drift to deep blue, highlights to warm white
-  const shades = (c) => [mix(c, COLD, 0.72), mix(c, COLD, 0.5), mix(c, COLD, 0.3), mix(c, COLD, 0.1), mix(c, WARM, 0.12), mix(c, WARM, 0.46)];
+  const shades = (c) => [mix(c, COLD, 0.72), mix(c, COLD, 0.52), mix(c, COLD, 0.34), mix(c, COLD, 0.16), c, mix(c, WARM, 0.24)];
   const palCache = new Map();
   function palette(suitHex, accHex, mode) {              // mode 0 normal, 1 flash, 2 powered down
     const key = suitHex + accHex + mode; let P = palCache.get(key); if (P) return P;
-    const s = rgb(suitHex), a = rgb(accHex), dead = mode === 2, glow = dead ? mix(a, [40, 48, 66], 0.72) : a, mats = [];
+    const s = rgb(suitHex), a = rgb(ACCENT), u = rgb(accHex), dead = mode === 2, glow = dead ? mix(a, [40, 48, 66], 0.72) : a, mats = [];
     mats[SHELL] = shades(s);
-    mats[SHELL2] = shades(mix(s, [44, 54, 84], 0.5));
+    mats[SHELL2] = shades(mix(s, [30, 34, 60], 0.52));
     mats[FRAME] = shades([58, 67, 92]);
     mats[METAL] = shades([146, 160, 186]);
     mats[GUN] = shades([84, 95, 120]);
     mats[GLOW] = [0, 1, 2, 3, 4, 5].map((i) => mix(mix(glow, COLD, 0.1), WHITE, dead ? 0 : i * 0.13));
     mats[FACE] = [[8, 11, 24], [10, 14, 30], [13, 18, 36], [18, 25, 46], [28, 38, 62], [52, 66, 96]];
-    mats[CLOTH] = shades(mix(a, COLD, 0.2));
-    P = { c: [], acc: accHex, dead, glow: css(glow), hot: css(mix(glow, WHITE, dead ? 0 : 0.6)), soft: `rgba(${a[0]},${a[1]},${a[2]},0.3)`, rim: `rgba(${a[0]},${a[1]},${a[2]},${dead ? 0.1 : 0.34})` };
+    mats[CLOTH] = shades(mix(s, [240, 236, 226], 0.55));
+    P = { c: [], acc: accHex, dead, glow: css(glow), hot: css(mix(glow, WHITE, dead ? 0 : 0.6)), soft: `rgba(${a[0]},${a[1]},${a[2]},0.3)`, rim: `rgba(${u[0]},${u[1]},${u[2]},${dead ? 0.3 : 0.85})` };
     for (let m = 0; m < NMAT; m++) for (let t = 0; t < TONES; t++) P.c.push(css(mode === 1 ? mix(mats[m][t], WHITE, 0.62) : dead ? mix(mats[m][t], COLD, 0.25) : mats[m][t]));
     if (palCache.size > 120) palCache.clear();
     palCache.set(key, P); return P;
@@ -140,21 +163,20 @@
   const items = []; let ni = 0; const order = [];
   const push = () => (items[ni] || (items[ni] = {}), items[ni++]);
   function put(me, f, bias = 0) {
-    const it = push(), m = f.m, c = me.c; it.me = me; it.f = f; it.fn = null;
-    const y = f.o[1] + m[3] * c[0] + m[4] * c[1] + m[5] * c[2], z = f.o[2] + m[6] * c[0] + m[7] * c[1] + m[8] * c[2];
-    it.d = y + KY * z + bias;
+    const it = push(); it.me = me; it.f = f; it.fn = null; it.bias = bias;
   }
   const putAll = (list, f, bias = 0) => { for (const q of list) if (q.b === undefined) put(q, f, bias); else put(q.m, f, bias + q.b); };
   function putFn(fn, d) { const it = push(); it.me = null; it.fn = fn; it.d = d; }
   const depth = (q) => q[1] + KY * q[2];
 
   const loop = (c, it) => { for (let k = it.l0; k < it.l1; k++) { const v = LP[k]; if (k === it.l0) c.moveTo(SX[v], SY[v]); else c.lineTo(SX[v], SY[v]); } c.closePath(); };
-  function flush(ctx, ox, oy, pal) {
+  function flush(ctx, ox, oy, pal, ghost) {
     let nv = 0, nl = 0, nk = 0;
     for (let i = 0; i < ni; i++) {
       const it = items[i]; if (it.fn) continue;
       const me = it.me, m = it.f.m, o = it.f.o, V = me.V, N = me.N, F = me.F, E = me.E;
-      it.v0 = nv; it.k0 = nk; it.l0 = nl;
+      it.v0 = nv; it.k0 = nk; it.l0 = nl; const mc = me.c;
+      it.d = o[1] + m[3] * mc[0] + m[4] * mc[1] + m[5] * mc[2] + KY * (o[2] + m[6] * mc[0] + m[7] * mc[1] + m[8] * mc[2]) + it.bias;
       const x0 = ox + o[0], y0 = oy + o[1] * KY - o[2];
       const a0 = m[0], a1 = m[1], a2 = m[2], b0 = m[3] * KY - m[6], b1 = m[4] * KY - m[7], b2 = m[5] * KY - m[8];
       for (let k = 0; k < me.n; k++) { const x = V[k * 3], y = V[k * 3 + 1], z = V[k * 3 + 2]; SX[nv] = x0 + a0 * x + a1 * y + a2 * z; SY[nv++] = y0 + b0 * x + b1 * y + b2 * z; }
@@ -170,7 +192,9 @@
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
     // whole-figure outline: a thin accent rim, then ink
     ctx.beginPath(); for (let i = 0; i < ni; i++) if (!items[i].fn) loop(ctx, items[i]);
-    ctx.strokeStyle = pal.rim; ctx.lineWidth = 3.4; ctx.stroke(); ctx.strokeStyle = INK; ctx.lineWidth = 2.2; ctx.stroke();
+    const big = ctx.getTransform().a > 4 ? 0.55 : 1;       // finer lines when enlarged (locker preview)
+    ctx.strokeStyle = pal.rim; ctx.lineWidth = 3.4 * big; ctx.stroke(); ctx.strokeStyle = INK; ctx.lineWidth = 2.2 * big; ctx.stroke();
+    if (ghost) { ghost.path = new Path2D(); for (let i = 0; i < ni; i++) if (!items[i].fn) loop(ghost.path, items[i]); }
     order.length = 0; for (let i = 0; i < ni; i++) order.push(items[i]); order.sort((a, b) => a.d - b.d);
     for (const it of order) {
       if (it.fn) { it.fn(ctx, ox, oy, pal); continue; }
@@ -207,10 +231,10 @@
       { m: loft('x', 14, [[3.4, 3.7, 3.7, 4.7], [4.9, 3.5, 3.5, 4.7], [5.3, 3, 3, 4.7]], (r) => (r < 1 ? SHELL2 : r === 1 ? METAL : FACE)), b: 1.4 },
       { m: plate([[1, 0, 8.6], [-1.5, 0, 11.6], [-6, 0, 11], [-4.6, 0, 6.6]], [0, 0.55, 0], SHELL2, GLOW), b: 0.6 }] }),
     // Courier Cap: brimmed cap over a wide single-bar smile of light
-    () => ({ eyes: { rf: 4.75, rs: 4.45, z: 3.9, h: 0.95, a: 0.46, w: 0.36, slant: -0.15, of: 0.1 }, parts: [
+    () => ({ eyes: { rf: 4.75, rs: 4.45, z: 3.5, h: 1.05, a: 0.46, w: 0.3, slant: -0.15, of: 0.1 }, parts: [
       loft('z', 14, [[0, 2.5, 2.4], [0.9, 3.8, 3.5, 0.1], [2, 4.7, 4.4, 0.1], [5.6, 4.8, 4.6, 0], [6.4, 4.6, 4.5, 0]], FACEBAND(1, 3, 1.2)),
-      { m: loft('z', 14, [[5.6, 5.1, 4.9, -0.1], [7.2, 5.2, 5, -0.2], [9.2, 4.4, 4.3, -0.5], [10.2, 2.6, 2.6, -0.8]], (r) => (r === 0 ? GLOW : CLOTH)), b: 0.8 },
-      { m: plate([[3.2, -4.3, 6.2], [7.6, -2.9, 5.5], [8.6, 0, 5.3], [7.6, 2.9, 5.5], [3.2, 4.3, 6.2]], [0, 0, 0.35], CLOTH, CLOTH), b: 2 }, ...discs(4.6, 3.8, 1.2)] }),
+      { m: loft('z', 14, [[6.1, 5.1, 4.9, -0.1], [7.5, 5.2, 5, -0.2], [9.3, 4.4, 4.3, -0.5], [10.3, 2.6, 2.6, -0.8]], (r) => (r === 0 ? GLOW : CLOTH)), b: 0.8 },
+      { m: plate([[3.2, -3.9, 7], [6.5, -2.7, 7], [7.3, 0, 7], [6.5, 2.7, 7], [3.2, 3.9, 7]], [0, 0, 0.35], CLOTH, CLOTH), b: 2 }, ...discs(4.6, 3.8, 1.2)] }),
     // Halo: small teardrop head with a ring of light floating behind it
     () => ({ halo: true, eyes: { rf: 4.6, rs: 4.2, z: 4.4, h: 1.7, a: 0.4, w: 0.13, slant: 0, of: 0.1 }, parts: [
       loft('z', 16, [[0, 2, 1.9], [1, 3.4, 3.1, 0.1], [2.6, 4.4, 4, 0.1], [4.8, 4.6, 4.3, 0], [7, 4.1, 3.9, -0.2], [9, 2.9, 2.8, -0.7], [10.8, 1.1, 1.1, -1.6]], FACEBAND(1, 4, 1))] }),
@@ -218,7 +242,7 @@
     () => ({ eyes: { rf: 5, rs: 4.2, z: 4.1, h: 1.05, a: 0.4, w: 0.2, slant: 0.35, of: 0.6 }, parts: [
       loft('z', 14, [[0.4, 2.8, 2.6, 0.4], [1.4, 4.2, 3.6, 0.5], [4.2, 5, 4.2, 0.5], [7, 4.4, 4, 0.2]], (r, a) => (front(a, 1.3) ? FACE : SHELL)),
       { m: loft('z', 14, [[-1.4, 4.6, 5.8, -1.2], [1.2, 4.6, 5.5, -1.3], [5, 4.9, 5.4, -1.2], [8.4, 4.7, 4.5, -0.9], [10.6, 3, 2.7, -2], [11.8, 0.9, 0.8, -4]], CLOTH), b: -0.6 },
-      { m: plate([[4.4, -3.2, 7], [5.6, 0, 6.9], [4.4, 3.2, 7], [2.2, 3.4, 10], [2, 0, 10.8], [2.2, -3.4, 10]], [0.4, 0, 0.3], CLOTH), b: 1.6 }] }),
+      { m: plate([[4, -3.4, 6.9], [5.2, 0, 7.7], [4, 3.4, 6.9], [2.6, 3.4, 8.6], [2.6, 0, 9.8], [2.6, -3.4, 8.6]], [0.4, 0, 0.3], CLOTH), b: 1.6 }] }),
   ];
 
   // ---- limbs. x runs down the bone, z = front/outside. Slim shells over a dark frame, ball joints between.
@@ -255,11 +279,23 @@
   ];
   const NECK = loft('z', 8, [[9.8, 1.4, 1.4, -0.1], [13.6, 1.3, 1.3, 0]], FRAME), JOINT = ball(1.75, METAL), JOINT2 = ball(1.45, METAL), HIPJ = ball(1.8, FRAME);
 
+  const bar = (x0, x1, r, m, z = 0, y = 0, n = 8) => loft('x', n, [[x0, r, r, z, y], [x1, r, r, z, y]], m);
   // ---- guns. origin at the grip, x along the barrel. `fore` = support hand, `muz` = muzzle distance
   const GUNS = {
     carbine: () => ({ fore: 6.4, muz: 15, parts: [{ m: box(2.2, 0, 0.6, 4.4, 1.05, 1.4, GUN, 0.95, 0.7), b: 0 }, { m: box(-3.8, 0, 0.2, 2, 0.75, 1.1, SHELL2, 1.1, 0.8), b: -0.1 }, { m: loft('x', 8, [[6, 1.2, 1.2, 0.5], [11.4, 0.95, 0.95, 0.5], [11.8, 1.3, 1.3, 0.5], [14.4, 1.1, 1.1, 0.5]], (r) => (r === 2 ? METAL : GUN)), b: 0.1 },
       { m: box(3.2, 0, 2.2, 3, 0.45, 0.4, GLOW), b: 0.6 }, { m: box(4, 0, -2.1, 1, 0.65, 1.6, METAL, 1, 1, -0.5), b: -0.3 }] }),
   };
+  const T3 = (x, y, z, hx, hy, hz, m, b = 0.2) => ({ m: box(x, y, z, hx, hy, hz, m, 0.9, 0.9), b });
+  Object.assign(GUNS, {
+    breacher: () => ({ fore: 6.6, muz: 14, parts: [T3(1.6, 0, 0.6, 3.8, 1.4, 1.7, GUN, 0), T3(-3.8, 0, -0.2, 2.2, 0.9, 1.3, SHELL2, -0.1), { m: bar(5, 13.6, 1.7, GUN, 0.9), b: 0.1 }, { m: bar(5, 9.4, 1.9, SHELL, -0.6), b: 0.3 }, { m: bar(12.6, 14, 2, GLOW, 0.9), b: 0.3 }] }),
+    torrent: () => ({ fore: 5.6, muz: 15, parts: [T3(1, 0, 0.4, 3.6, 1.6, 1.8, GUN, 0), { m: bar(4.4, 14.4, 1.7, METAL, 0.3, 0, 6), b: 0.1 }, { m: bar(7, 7.8, 2.2, GLOW, 0.3), b: 0.3 }, { m: bar(12, 12.8, 2.2, GUN, 0.3), b: 0.3 }, { m: loft('z', 10, [[-4.6, 2, 2, 1.8], [-1.4, 2.2, 2.2, 1.8]], SHELL2), b: -0.2 }] }),
+    longbow: () => ({ fore: 5.4, muz: 13, parts: [{ m: bar(-3, 13, 0.9, GUN, 0.4), b: 0 }, { m: bar(6, 12.8, 0.6, GLOW, 1.4), b: 0.4 }, ...[1, -1].map((q) => ({ m: plate([[9, q * 0.6, 0.4], [10.6, q * 0.6, 0.4], [7.6, q * 5, 0.4], [3.2, q * 8.6, 0.4], [6, q * 4.6, 0.4]], [0, 0, 0.6], SHELL, GLOW), b: 0.2 }))] }),
+    twinfang: () => ({ fore: 1.6, muz: 9, parts: [1.7, -1.7].flatMap((y) => [T3(2.6, y, 0.8, 4, 0.85, 0.95, GUN, 0), T3(0, y, -1, 0.8, 0.7, 1.5, SHELL2, -0.1), T3(3.4, y, 1.9, 2.4, 0.35, 0.3, GLOW, 0.5)]) }),
+    stormcoil: () => ({ fore: 5.8, muz: 14, parts: [T3(1, 0, 0.5, 3.8, 1.3, 1.6, GUN, 0), { m: bar(4.6, 12, 0.8, METAL, 0.6), b: 0 }, ...[5.6, 8, 10.4].map((x) => ({ m: bar(x, x + 1.1, 2, GLOW, 0.6), b: 0.2 })), T3(13.2, 1.1, 0.6, 1.6, 0.35, 0.5, SHELL), T3(13.2, -1.1, 0.6, 1.6, 0.35, 0.5, SHELL)] }),
+    pulsar: () => ({ fore: 7, muz: 17, parts: [T3(2.4, 0, 0.6, 5, 0.95, 1.3, SHELL2, 0), T3(-4.4, 0, 0.2, 2, 0.7, 1.2, GUN, -0.1), { m: bar(7, 17, 0.8, METAL, 0.7), b: 0.1 }, ...[1, 4, 7].map((x) => T3(x, 0, 2.3, 0.8, 0.5, 0.6, GLOW, 0.5))] }),
+    hailstorm: () => ({ fore: 4.8, muz: 12, parts: [T3(-0.6, 0, 0.4, 2, 1.1, 1.6, GUN, 0), { m: bar(1.2, 5.2, 2.5, SHELL2, 0.6), b: 0.2 }, { m: bar(2.8, 3.6, 2.65, GLOW, 0.6), b: 0.3 }, { m: bar(5.2, 12, 1.5, GUN, 1.2), b: 0.1 }] }),
+    lumen: () => ({ fore: 7, muz: 18, parts: [{ m: bar(-4, 8, 1.3, SHELL2, 0.4), b: 0 }, { m: bar(3, 5, 1.6, GLOW, 0.4), b: 0.2 }, T3(12.4, 1.2, 0.5, 5, 0.45, 0.7, SHELL), T3(12.4, -1.2, 0.5, 5, 0.45, 0.7, SHELL), { m: bar(8, 14, 0.6, GLOW, 0.5), b: 0.1 }] }),
+  });
   // ---- blade hilts (worn on the hip when idle)
   const HILTS = [
     () => [loft('x', 8, [[-2.4, 0.8, 0.8], [2.2, 0.8, 0.8], [2.8, 1.4, 1.4], [3.6, 1.2, 1.2]], (r) => (r === 2 ? GLOW : METAL))],
@@ -275,7 +311,7 @@
     () => [{ m: box(-3.7, 0, 7.4, 0.9, 2.3, 1.7, SHELL2, 0.8, 0.8), b: 0.6 }, ...[1, -1].flatMap((s) => [{ m: plate([[-3.6, s * 1.4, 9.4], [-4, s * 1.6, 5.4], [-9.4, s * 6.4, 1.6], [-10.6, s * 8, 5.4]], [0.2, 0.3, 0.1], SHELL, GLOW), b: 0.2 }])],
     () => [...[1, -1].map((s) => ({ m: loft('z', 10, [[2.6, 1, 1, -4.6, s * 1.9], [3.4, 1.7, 1.7, -4.6, s * 1.9], [6.4, 1.7, 1.7, -4.6, s * 1.9], [7.2, 1.7, 1.7, -4.6, s * 1.9], [9.8, 1.7, 1.7, -4.6, s * 1.9], [10.6, 0.9, 0.9, -4.6, s * 1.9]], (r) => (r === 2 ? GLOW : SHELL2)), b: 0.3 })), { m: box(-3.6, 0, 6.6, 0.8, 2.8, 0.8, METAL), b: 0.2 }],
   ];
-  const cache = {}; const part = (kind, list, i) => { const k = kind + i; return cache[k] || (cache[k] = list[i]()); };
+  const cache = {}; const part = (kind, list, i) => { const k = kind + i; return cache[k] || (cache[k] = (list[i] || list[0])()); };
   const footM = FOOT(), handM = HAND();
 
   // ================================================================ pose vector
@@ -289,7 +325,7 @@
 
   const newFoot = () => ({ x: 0, y: 0, yaw: 0, s: 1, fx: 0, fy: 0, fyaw: 0, z: 0 });
   const newState = (p, t) => ({ t, x: num(p.x), y: num(p.y), phase: 0, mv: 0, sx: 0, sy: 0, back: false, pyaw: null, cyaw: 0, hyaw: 0, breathe: (num(p.id) * 1.7) % TAU,
-    feet: [newFoot(), newFoot()], init: false, eye: 1, blinkT: 1.5 + num(p.id) * 0.9, tail: null, swx: 0, swy: 0, svx: 0, svy: 0 });
+    feet: [newFoot(), newFoot()], init: false, eye: 1, blinkT: 1.5 + num(p.id) * 0.9, dash: 0, down: 0, swing: null, swx: 0, swy: 0, svx: 0, svy: 0 });
 
   // Foot path over one gait cycle. Returns [offset along travel, height, pitch] for stride length S.
   function gait(ph, duty, S, run) {
@@ -349,6 +385,84 @@
     P[GX] = P[X_] * 0.7 + lx * 7 + F0 * gfw + R0 * gr; P[GY] = P[Y_] * 0.7 + ly * 7 + F1 * gfw + R1 * gr; P[GZ] = 22.4 + br * 0.25 + bob * 0.75 * r1 * mv; P[GYAW] = yA; P[GPIT] = kick * 0.05;
     P[CTX] -= F0 * kick * 0.1; P[CTY] -= F1 * kick * 0.1; P[HTX] -= F0 * kick * 0.05; P[HTY] -= F1 * kick * 0.05; P[CYAW] += kick * 0.07;
     P[LH] = P[LH + 1] = P[RH] = P[RH + 1] = 0; P[LH + 2] = P[RH + 2] = 18; P[LH + 3] = P[RH + 3] = 1; P[KNEE] = 0.16;
+  }
+
+  // Actions are layered over the locomotion pose; every one eases in and out by its own weight.
+  const toward = (P, i, v, w) => { P[i] += (v - P[i]) * w; };
+  const turn = (P, i, v, w) => { P[i] += wrap(v - P[i]) * w; };
+  function foot(P, o, x, y, z, pitch, yaw, w) { toward(P, o, x, w); toward(P, o + 1, y, w); toward(P, o + 2, z, w); toward(P, o + 3, pitch, w); turn(P, o + 4, yaw, w); }
+  function hand(P, o, x, y, z, w) { P[o] = x; P[o + 1] = y; P[o + 2] = z; P[o + 3] = min(P[o + 3], 1 - w); }
+  function tilt(P, x, y, w, head = 0.5) { P[PTX] += x * w * 0.5; P[PTY] += y * w * 0.5; P[CTX] += x * w; P[CTY] += y * w; P[HTX] += x * w * head; P[HTY] += y * w * head; }
+  const root = { a: 0, x: 1, y: 0, z: 17, dz: 0 };
+  function actions(P, p, st, dt, yA) {
+    const F0 = cos(yA), F1 = sin(yA), R0 = -F1, R1 = F0; root.a = 0; root.dz = 0; st.swing = null;
+    // dash: long low lunge
+    const dashing = p.dashT > 0; st.dash += ((dashing ? 1 : 0) - st.dash) * damp(dashing ? 38 : 13, dt);
+    if (dashing) st.dyaw = worldYaw(atan2(num(p.dashDy), num(p.dashDx, 1)));
+    if (st.dash > 0.01 && !p.vault) {
+      const w = st.dash, m = st.dyaw || 0, D0 = cos(m), D1 = sin(m), rel = wrap(m - yA), py = yA + clamp(rel, -1.3, 1.3); P[Z_] -= 4.6 * w; P[X_] += D0 * 2 * w; P[Y_] += D1 * 2 * w; turn(P, PYAW, py, w); tilt(P, D0 * 0.62, D1 * 0.62, w, 0.3);
+      foot(P, LF, D0 * 10, D1 * 10, 5, -0.2, py, w); foot(P, RF, -D0 * 15, -D1 * 15, 3.5, 1.1, py, w); P[GX] += D0 * 7 * w; P[GY] += D1 * 7 * w; P[GZ] -= 5.5 * w;
+    }
+    // vaults over low cover
+    const v = p.vault;
+    if (v) {
+      const k = clamp(num(v.k), 0, 1), w = min(smooth(k / 0.2), 1 - smooth((k - 0.82) / 0.18)), m = worldYaw(atan2(num(v.dy), num(v.dx, 1))), M0 = cos(m), M1 = sin(m), s = num(v.side, 1), S0 = -M1 * s, S1 = M0 * s;
+      if (v.style === 'roll') {
+        turn(P, PYAW, m, w); turn(P, CYAW, m, w); turn(P, HYAW, m, w); turn(P, GYAW, m, w); toward(P, Z_, 17, w); tilt(P, M0 * 1.05, M1 * 1.05, w, 0.7);
+        foot(P, LF, M0 * 7 + M1 * 2.4, M1 * 7 - M0 * 2.4, 9, 0.5, m, w); foot(P, RF, M0 * 7 - M1 * 2.4, M1 * 7 + M0 * 2.4, 9, 0.5, m, w); toward(P, GX, M0 * 9, w); toward(P, GY, M1 * 9, w); toward(P, GZ, 17, w);
+        root.a = TAU * smooth(k); root.x = M0; root.y = M1; root.z = 17; root.dz = -7 * w;
+      } else if (v.style === 'hurdle') {
+        const a = s > 0 ? RF : LF, b = s > 0 ? LF : RF; turn(P, PYAW, m, w * 0.8); tilt(P, M0 * 0.34, M1 * 0.34, w, 0.2);
+        foot(P, a, M0 * 16, M1 * 16, lerp(15, 6, k), -0.35, m, w); foot(P, b, -M0 * 10 - S0 * 5, -M1 * 10 - S1 * 5, lerp(8, 13, k), 1.1, m, w);
+        P[GX] += M0 * 3 * w; P[GY] += M1 * 3 * w; hand(P, LH, -M0 * 6 + M1 * 11, -M1 * 6 - M0 * 11, 33, w);
+      } else {
+        const th = lerp(-0.7, 1.15, k), d0 = S0 * cos(th) + M0 * sin(th), d1 = S1 * cos(th) + M1 * sin(th); toward(P, Z_, 12, w); P[X_] -= S0 * 2 * w; P[Y_] -= S1 * 2 * w; turn(P, PYAW, m + s * 0.5, w); tilt(P, -S0 * 0.6 - M0 * 0.1, -S1 * 0.6 - M1 * 0.1, w, -0.4);
+        foot(P, LF, d0 * 16, d1 * 16, 7, 0.2, m, w); foot(P, RF, d0 * 14 + M0 * 4, d1 * 14 + M1 * 4, 9, 0.2, m, w);
+        toward(P, GX, F0 * 5 - S0 * 5, w); toward(P, GY, F1 * 5 - S1 * 5, w); toward(P, GZ, 18, w); hand(P, s > 0 ? LH : RH, -S0 * 10 + M0 * lerp(6, -7, k), -S1 * 10 + M1 * lerp(6, -7, k), 1, w);
+      }
+    }
+    // landing squash
+    const ld = clamp(num(p.landT) / 0.15, 0, 1); if (ld > 0) { const q = sin(PI * ld); P[Z_] -= 5.5 * q; P[GZ] -= 4 * q; tilt(P, F0 * 0.25, F1 * 0.25, q); }
+    // energy blade: whip the right hand across the aim, body follows
+    const cd = num(p.meleeCd), q = 0.65 - cd;
+    if (cd > 0 && q >= 0 && q < 0.44 && !p.downed) {
+      const w = smooth(q / 0.03 + 0.4) * (1 - smooth((q - 0.24) / 0.2)), off = lerp(-1.5, 1.25, smooth((q - 0.01) / 0.15)) + 0.2 * smooth((q - 0.15) / 0.1), a = worldYaw(num(p.aim) + off);
+      P[CYAW] += off * 0.62 * w; P[PYAW] += off * 0.26 * w; P[X_] += F0 * 3 * w; P[Y_] += F1 * 3 * w; P[Z_] -= 2 * w; tilt(P, F0 * 0.22, F1 * 0.22, w, 0.2);
+      hand(P, RH, F0 * 4 + cos(a) * 13, F1 * 4 + sin(a) * 13, 25, w); P[GX] -= (F0 * 3 + R0 * 5) * w; P[GY] -= (F1 * 3 + R1 * 5) * w; P[GPIT] -= 0.55 * w;
+      st.swing = { off, aim: num(p.aim), q, on: 1 - smooth((q - 0.2) / 0.12) };
+    }
+    // hurt flinch
+    const hu = clamp((num(p.hurtT) - 0.58) / 0.27, 0, 1); if (hu > 0) { const j = hu * hu; tilt(P, -F0 * 0.42, -F1 * 0.42, j, 0.8); P[Z_] -= 2 * j; }
+    // power-down slump: drops to its knees and folds over; plays backwards on revive
+    st.down = clamp(st.down + (p.downed ? dt / 0.6 : -dt / 0.5), 0, 1);
+    if (st.down > 0) {
+      const w = smooth(st.down * 1.5), w2 = smooth(st.down * 1.8 - 0.8); toward(P, X_, 0, w); toward(P, Y_, 0, w); toward(P, Z_, 8.5, w); tilt(P, F0 * 0.6, F1 * 0.6, w2, 0.9);
+      foot(P, LF, -F0 * 7 - R0 * 3.4, -F1 * 7 - R1 * 3.4, 0, 1.25, yA, w); foot(P, RF, -F0 * 7 + R0 * 3.4, -F1 * 7 + R1 * 3.4, 0, 1.25, yA, w);
+      hand(P, LH, F0 * 5 - R0 * 7.5, F1 * 5 - R1 * 7.5, 1.5, w2); hand(P, RH, F0 * 5 + R0 * 7.5, F1 * 5 + R1 * 7.5, 1.5, w2); toward(P, GX, F0 * 15 - R0 * 6, w); toward(P, GY, F1 * 15 - R1 * 6, w); toward(P, GZ, 2, w);
+    }
+  }
+  // Rotate every frame made so far about a horizontal axis (somersault).
+  function applyRoot() {
+    if (!root.a && !root.dz) return; const c = cos(root.a), s = sin(root.a), ux = -root.y, uy = root.x;
+    for (let i = 0; i < nf; i++) {
+      const m = frames[i].m, o = frames[i].o; for (let j = 0; j < 3; j++) { const v = rodr([m[j], m[j + 3], m[j + 6]], ux, uy, c, s); m[j] = v[0]; m[j + 3] = v[1]; m[j + 6] = v[2]; }
+      const v = rodr([o[0], o[1], o[2] - root.z], ux, uy, c, s); o[0] = v[0]; o[1] = v[1]; o[2] = v[2] + root.z + root.dz;
+    }
+  }
+  // The blade itself: a crescent smear plus a solid edge from the hand to full reach (72 px on screen).
+  const BLADES = [{ w: 2.6, r: 72, bend: 0 }, { w: 3.4, r: 70, bend: 9 }, { w: 1.5, r: 74, bend: 0, twin: 0.13 }, { w: 5, r: 70, bend: 0, blunt: true }];
+  function putBlade(st, ha, blade, px, py) {
+    const w = st.swing, B = BLADES[blade] || BLADES[0], a = w.aim + w.off, k = w.on, behind = sin(a) < -0.15; if (k <= 0.02) return;
+    putFn((ctx, ox, oy, pal) => {
+      const hx = ox + ha[0], hy = oy + ha[1] * KY - ha[2], span = min(1.5, w.off + 1.5) * (1 - smooth((w.q - 0.13) / 0.12));
+      if (span > 0.03) for (let i = 0; i < 6; i++) { const a0 = a - span * (i + 1) / 6, a1 = a - span * i / 6, r = B.r; ctx.globalAlpha = 0.5 * k * (1 - i / 6); ctx.fillStyle = i ? pal.glow : pal.hot; ctx.beginPath(); ctx.arc(px, py, r, a0, a1 + 0.01); ctx.arc(px, py, r - 26 + i * 3, a1 + 0.01, a0, true); ctx.closePath(); ctx.fill(); }
+      ctx.globalAlpha = 1;
+      for (const o of B.twin ? [B.twin, -B.twin] : [0]) {
+        const r = lerp(20, B.r, k), tx = px + cos(a + o) * r, ty = py + sin(a + o) * r, d = atan2(ty - hy, tx - hx), nx = -sin(d), ny = cos(d), mx = (hx + tx) / 2 + nx * -B.bend, my = (hy + ty) / 2 + ny * -B.bend;
+        const shape = (g) => { ctx.beginPath(); ctx.moveTo(hx + nx * g * 0.7, hy + ny * g * 0.7); ctx.quadraticCurveTo(mx + nx * g * 1.2, my + ny * g * 1.2, tx + (B.blunt ? nx * g : 0), ty + (B.blunt ? ny * g : 0)); if (B.blunt) ctx.lineTo(tx - nx * g * 0.4 - cos(d) * 9, ty - ny * g * 0.4 - sin(d) * 9); ctx.quadraticCurveTo(mx - nx * g, my - ny * g, hx - nx * g * 0.7, hy - ny * g * 0.7); ctx.closePath(); };
+        shape(B.w); ctx.strokeStyle = pal.soft; ctx.lineWidth = 5; ctx.stroke(); ctx.fillStyle = pal.glow; ctx.fill(); shape(B.w * 0.45); ctx.fillStyle = '#ffffff'; ctx.fill();
+      }
+    }, behind ? -60 : 60);
   }
 
   // two-bone IK: returns [joint, end, bend direction]
@@ -473,6 +587,7 @@
     for (let i = 0; i < 2; i++) {
       const o = i ? RH : LH, sd = i ? 1 : -1, sh = at(chest, 0, sd * SHY, SHZ), grip = i ? at(gf, 0, 0, -1.4) : at(gf, gun.fore, 0, -1);
       const tgt = mixV([P[o], P[o + 1], P[o + 2]], grip, P[o + 3]), [el, ha] = ik(sh, tgt, A1, A2, dirOf(chest, -0.35, sd * 0.7, -0.75));
+      if (i) st.hand = ha;
       const out = dirOf(chest, 0, sd, 0.4); putAll(suit.upper, limbFrame(sh, el, out), 0); const ff = limbFrame(el, ha, out); putAll(suit.fore, ff, 0.4);
       const same = (q) => setBasis(frame(), dirOf(ff, 1, 0, 0), dirOf(ff, 0, 1, 0), dirOf(ff, 0, 0, 1), q); put(JOINT2, same(el), 0.4); put(handM, same(ha), 0.9);
       // shoulder: ball joint with a small shell cap that follows the arm halfway
@@ -480,6 +595,8 @@
       put(suit.cap[i], setBasis(frame(), cross(Yp, up), Yp, up, at(chest, 0, sd * (SHY + 0.2), SHZ + 0.2)), 1);
     }
     putAll(part('b', HILTS, L.blade), setBasis(frame(), dirOf(pel, -0.5, 0, -0.86), dirOf(pel, 0, 1, 0), dirOf(pel, 0.86, 0, -0.5), at(pel, -1.4, -4.3, -1)), 0.6);
+    applyRoot();
+    if (st.swing) putBlade(st, st.hand, L.blade, px, py);
     // face
     putEyes(head, hd.eyes, st.open, st.squint);
     if (hd.halo) {
@@ -500,37 +617,54 @@
   }
 
   // ================================================================ public API
-  const states = new WeakMap();
-  const pick = (look, k) => clamp(Math.trunc(num(look && look[k])), 0, LOOKS[k].length - 1);
+  const states = new WeakMap(), ghosts = new WeakMap();
+  const HEAD_OF = [3, 1, 2, 0, 5, 4, 0, 1, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];      // character -> entry in HEADS
+  // Bad or missing indexes fall back to 0; a look with nothing chosen yet becomes a whole starter character.
+  function resolve(p) {
+    const k = p.look || {}, none = k.head === undefined && k.body === undefined && k.color === undefined, d = none && p.id === 1 ? 1 : 0;
+    const idx = (v, n, f) => (typeof v === 'number' && v >= 0 && v < n ? floor(v) : f), body = BODIES[idx(k.body, 18, d)];
+    return { helmet: HEAD_OF[idx(k.head, 18, d)], suit: body[0], pack: body[1], blade: body[2], color: LOOKS.color[idx(k.color, 16, d)], gun: (p.weapon && p.weapon.id) || 'carbine' };
+  }
 
   function drawPlayer(ctx, p, t) {
     t = num(t); const px = num(p.x), py = num(p.y);
     let st = states.get(p); if (!st) states.set(p, st = newState(p, t));
     const dt = clamp(t - st.t, 0, 0.05); st.t = t;
     if (hypot(px - st.x, py - st.y) > 120) { st.x = px; st.y = py; st.init = false; }
-    const look = p.look, L = { helmet: pick(look, 'helmet'), suit: pick(look, 'suit'), pack: pick(look, 'pack'), blade: pick(look, 'blade'), gun: (p.weapon && p.weapon.id) || 'carbine' };
-    const acc = typeof p.color === 'string' && /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : LOOKS.accent[pick(look, 'accent')].hex;
-    const pal = palette(LOOKS.suitColor[pick(look, 'suitColor')].hex, acc, p.downed ? 2 : num(p.hurtT) > 0.77 ? 1 : 0), yA = worldYaw(num(p.aim));
+    const L = resolve(p), acc = L.color.ui;
+    const pal = palette(L.color.hex, acc, p.downed ? (st.down < 0.5 && floor(t * 22) % 2 ? 0 : 2) : st.down > 0 && floor(t * 26) % 3 === 0 ? 2 : num(p.hurtT) > 0.77 || (num(p.hurtT) > 0 && floor(num(p.hurtT) * 11) % 2) ? 1 : 0), yA = worldYaw(num(p.aim));
     // face: blink now and then, narrow while shooting, widen when hurt, go dim when down
     st.blinkT -= dt; if (st.blinkT < -0.16) st.blinkT = 1.6 + ((t * 7.3) % 1) * 3.2;
     const shooting = num(p.sinceFire, 9) < 0.45, want = p.downed ? 0.1 : num(p.hurtT) > 0.3 ? 1.4 : 1, bl = st.blinkT < 0 ? abs(st.blinkT + 0.08) / 0.08 : 1;
     st.eye += (want - st.eye) * damp(18, dt); st.squint = lerp(num(st.squint), shooting && !p.downed ? 0.62 : 0, damp(14, dt)); st.open = st.eye * clamp(bl, 0, 1);
     basePose(base, p, st, dt, yA);
+    actions(base, p, st, dt, yA);
     st.x = px; st.y = py;
     build(base, st, L, p, dt, t);
     ctx.save();
-    flush(ctx, px, py + GROUND, pal);
+    const tr = p.dashT > 0 && p.trail && p.trail.length ? p.trail[p.trail.length - 1] : null; let gh = null; if (tr) ghosts.set(tr, gh = {});
+    flush(ctx, px, py + GROUND, pal, gh);
+    if (num(p.hurtT) > 0.5) {                               // sparks
+      ctx.strokeStyle = pal.hot; ctx.lineWidth = 1.1; ctx.beginPath(); const u = (0.85 - p.hurtT) / 0.35; for (let i = 0; i < 6; i++) { const a = i * 2.4 + num(p.id), r = 7 + u * 17; ctx.moveTo(px + cos(a) * r, py - 13 + sin(a) * r + u * u * 9); ctx.lineTo(px + cos(a) * (r + 5 * (1 - u)), py - 13 + sin(a) * (r + 5 * (1 - u)) + u * u * 9); } ctx.stroke();
+    }
+    if (p.oh && !p.downed) for (let i = 0; i < 4; i++) {      // overheated: vents steam from the shoulders
+      const u = (t * 1.7 + i * 0.25) % 1; ctx.globalAlpha = 0.34 * (1 - u); ctx.fillStyle = '#dfeaf5'; ctx.beginPath(); ctx.arc(px + (i % 2 ? 7 : -7) + sin(t * 3 + i) * 2 * u, py - 22 - u * 18, 1.4 + u * 3.4, 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
+    }
+    if (num(p.shield) > 0) {
+      const g = ctx.createRadialGradient(px - 7, py - 20, 6, px, py - 11, 30); g.addColorStop(0, 'rgba(190,240,255,0.02)'); g.addColorStop(0.75, 'rgba(150,225,255,0.09)'); g.addColorStop(1, 'rgba(159,232,255,0.34)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(px, py - 11, 27, 30, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = 'rgba(190,242,255,0.8)'; ctx.lineWidth = 1.2; ctx.stroke(); ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.ellipse(px, py - 11, 22, 25, 0, -2.6, -1.9); ctx.stroke();
+    }
     if (p.weapon) { ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(px, py, 2.7, 0, TAU); ctx.fill(); ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(px, py, 1.6, 0, TAU); ctx.fill(); }
     if (p.label) { ctx.font = '700 11px Rajdhani, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(6,8,15,0.85)'; ctx.strokeText(p.label, px, py - 43); ctx.fillStyle = acc; ctx.fillText(p.label, px, py - 43); }
     ctx.restore();
   }
 
-  // Dash afterimages: thinning accent streak silhouettes.
+  // Dash afterimages: the real silhouette of each dash frame, kept per trail entry by drawPlayer.
   function drawTrail(ctx, trail, color) {
     if (!trail || !trail.length) return;
     ctx.save(); ctx.fillStyle = color || '#7ff7ff';
-    for (let i = 0; i < trail.length; i += 2) { const q = trail[i]; ctx.globalAlpha = clamp(num(q.life), 0, 1) * 0.28; ctx.beginPath(); ctx.ellipse(q.x, q.y - 29, 4.6, 5, 0, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.moveTo(q.x - 6, q.y - 22); ctx.lineTo(q.x + 6, q.y - 22); ctx.lineTo(q.x + 3.4, q.y + 10); ctx.lineTo(q.x - 3.4, q.y + 10); ctx.closePath(); ctx.fill(); }
+    for (let i = 0; i < trail.length; i += 2) { const g = ghosts.get(trail[i]); if (!g || !g.path) continue; ctx.globalAlpha = clamp(num(trail[i].life), 0, 1) * 0.3; ctx.fill(g.path); }
     ctx.restore();
   }
-  G.art.LOOKS = LOOKS; G.art.drawPlayer = drawPlayer; G.art.drawTrail = drawTrail;
+  G.art.LOOKS = LOOKS; G.art.CHARACTERS = CHARACTERS; G.art.ACCENT = ACCENT; G.art.drawPlayer = drawPlayer; G.art.drawTrail = drawTrail;
 })();

@@ -20,14 +20,17 @@ These are settled. Don't reopen them; build on them.
 - **Melee:** yes. It also cuts bullets.
 - **Boxes:** one-high boxes are vaulted with a random animation (roll, hurdle or slide). Two-high and taller are solid cover. No bullet heights.
 - **Heroes:** sleek, human-sized **robots**, *not mechs*. Real animated characters with very smooth animation, never dots or blobs.
-  They must be **customizable** for each player.
+  The owner approved the style of the first six (Courier, Drifter, Seer, Duelist, Tinker, Sprinter) and wants more like them.
+- **Customization:** each player picks a **head**, a **body** and **one main color**. The accent color never changes.
+  Four characters are open at the start, and 15 to 20 in total are unlocked by playing (18 planned). Unlocking a character gives its head and body.
+  There are only 5 or 6 colors, all open. **The two players can never have the same color**; the same character build is fine.
 - **Items theme:** *Mods* are pure upside. *Glitched Mods* have a strong upside and a catch. *Faults* are temporary problems.
   They are bought in the *Mod Shop*. All player-facing words come from `G.TERMS`.
 - **Co-op fairness:** a catch or a Fault only ever affects the player who carries it. Nothing bad may touch shared things
   (enemy bullets, health drops, the echo wallet). `tools/coop-fairness.js` checks this.
 - **Story:** light and fun, with a clear goal the players are trying to reach. Not deep or heavy.
 - **Saving:** manual saves in slots. Loading or dying never deletes a save. (There is also a hidden crash backup.)
-- **Achievements** unlock new items and customization pieces.
+- **Achievements** unlock new items and new characters.
 - **Delivery:** a Windows .exe. It must not crash.
 
 ## Working style the owner wants

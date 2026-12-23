@@ -324,7 +324,7 @@
       if (!m) continue;
       const glitched = !!m.glitched;
       let ok = false;
-      if (canIcon()) { try { G.art.modIcon(ctx, mx, y, s, m.id, { glitched, t, kind: glitched ? 'graft' : 'relic' }); ok = true; } catch (e) { ok = false; } }
+      if (canIcon()) { try { G.art.modIcon(ctx, mx + s / 2, y + s / 2, s, m.id, { glitched, t, kind: glitched ? 'graft' : 'relic' }); ok = true; } catch (e) { ok = false; } }
       if (!ok) {
         chamfer(ctx, mx + 1, y + 1, s - 2, s - 2, 3);
         ctx.fillStyle = glitched ? A(GLITCH_V, 0.5) : A(col, 0.35);
@@ -499,7 +499,7 @@
     if (cons) {
       const cc = cons.color || C.gold;
       const ref = cons.id ? { kind: 'consumable', id: cons.id } : findByName(cons.name);
-      if (!(ref && icon(ctx, cx + 2, cy + 2, 16, ref, t))) {
+      if (!(ref && icon(ctx, cx + 10, cy + 10, 16, ref, t))) {
         glowAt(ctx, cc, cx + 10, cy + 10, 4, 0.5);
         ctx.beginPath(); ctx.moveTo(cx + 10, cy + 4); ctx.lineTo(cx + 15, cy + 10); ctx.lineTo(cx + 10, cy + 16); ctx.lineTo(cx + 5, cy + 10); ctx.closePath();
         ctx.fillStyle = cc; ctx.fill();
@@ -1118,7 +1118,7 @@
       ctx.fillRect(x, y, 1.5, 1.5);
     }
     // header tag
-    txt(ctx, 'SUIT DIAGNOSTIC  //  TEMPORAL ANCHOR ENGAGED', W / 2, 74, 12, A(C.p1, 0.75), 'center', 600, 4);
+    txt(ctx, 'CHASSIS DIAGNOSTIC  //  TEMPORAL ANCHOR ENGAGED', W / 2, 74, 12, A(C.p1, 0.75), 'center', 600, 4);
     wordmark(ctx, W / 2, 182, t, 100);
     // tagline with rule
     const lg = ctx.createLinearGradient(W / 2 - 220, 0, W / 2 + 220, 0);
@@ -1263,7 +1263,7 @@
     const rh = Math.min(54, Math.max(36, Math.floor(452 / Math.max(1, ups.length)) - 6));
     const lh = Math.min(500, 46 + ups.length * (rh + 6) + 6);
     panel(ctx, lx, ly, lw, lh, C.p1);
-    txt(ctx, 'SUIT AUGMENTS', lx + 16, ly + 24, 12, C.p1, 'left', 700, 3);
+    txt(ctx, 'CHASSIS UPGRADES', lx + 16, ly + 24, 12, C.p1, 'left', 700, 3);
     txt(ctx, 'LEVEL', lx + lw - 178, ly + 24, 11, C.faint, 'left', 700, 2);
     txt(ctx, 'COST', lx + lw - 16, ly + 24, 11, C.faint, 'right', 700, 2);
     ups.forEach(([it, i], k) => upgradeRow(ctx, it, lx + 12, ly + 38 + k * (rh + 6), lw - 24, rh, sel === i, t));
@@ -1312,10 +1312,17 @@
     // secondary row: locker / archive / back (and any unknown kinds)
     const small = others.filter(([it]) => !['continue', 'players', 'begin'].includes(it.kind));
     if (small.length) {
-      const g = 8, bw = (iw - g * (small.length - 1)) / small.length;
-      const DEF = { locker: 'Suit locker', codex: 'Archive', back: 'Title' };
-      small.forEach(([it, i], k) => smallButton(ctx, it, ix + k * (bw + g), oy, bw, 40, sel === i, t, DEF[it.kind] || ''));
-      oy += 48;
+      // up to 3 per row; 4 split 2+2, 5 split 3+2
+      const g = 8, rows = [];
+      const per = small.length <= 2 ? small.length : 2;
+      for (let k = 0; k < small.length; k += per) rows.push(small.slice(k, k + per));
+      const bh = rows.length > 2 ? 32 : rows.length > 1 ? 36 : 40;
+      const DEF = { locker: 'Robot locker', codex: 'Archive', back: 'Title', load: 'Load game', feats: 'Achievements' };
+      for (const row of rows) {
+        const bw = (iw - g * (row.length - 1)) / row.length;
+        row.forEach(([it, i], k) => smallButton(ctx, it, ix + k * (bw + g), oy, bw, bh, sel === i, t, DEF[it.kind] || ''));
+        oy += bh + 6;
+      }
     }
     vignette(ctx, 0.5);
     scanlines(ctx, 0.04);
@@ -1323,7 +1330,7 @@
   }
   function smallButton(ctx, it, x, y, w, h, sel, t, def) {
     it.rect = { x, y, w, h };
-    const acc = it.kind === 'back' ? C.dim : it.kind === 'codex' ? C.gold : C.p1;
+    const acc = it.kind === 'back' ? C.dim : it.kind === 'codex' || it.kind === 'feats' ? C.gold : it.kind === 'load' ? C.vest : C.p1;
     const en = it.enabled !== false;
     ctx.save();
     chamfer(ctx, x, y, w, h, 7);
@@ -1338,9 +1345,11 @@
     const ix = x + 14, iy = y + h / 2;
     ctx.strokeStyle = en ? acc : C.faint; ctx.fillStyle = en ? acc : C.faint; ctx.lineWidth = 1.4;
     if (it.kind === 'locker') { ctx.beginPath(); ctx.arc(ix, iy - 3, 4, 0, Math.PI * 2); ctx.stroke(); ctx.beginPath(); ctx.moveTo(ix - 6, iy + 7); ctx.quadraticCurveTo(ix, iy - 1, ix + 6, iy + 7); ctx.stroke(); }
+    else if (it.kind === 'load') { ctx.strokeRect(ix - 6, iy - 6, 12, 12); ctx.fillRect(ix - 3, iy - 6, 6, 4); ctx.fillRect(ix - 4, iy + 1, 8, 1.4); ctx.fillRect(ix - 4, iy + 3.5, 8, 1.4); }
+    else if (it.kind === 'feats') { ctx.beginPath(); ctx.moveTo(ix - 5, iy - 6); ctx.lineTo(ix + 5, iy - 6); ctx.lineTo(ix + 4, iy - 1); ctx.quadraticCurveTo(ix, iy + 3, ix - 4, iy - 1); ctx.closePath(); ctx.stroke(); ctx.fillRect(ix - 0.7, iy + 1, 1.4, 4); ctx.fillRect(ix - 4, iy + 5, 8, 1.6); }
     else if (it.kind === 'codex') { ctx.strokeRect(ix - 5, iy - 6, 10, 12); ctx.fillRect(ix - 3, iy - 3, 6, 1.2); ctx.fillRect(ix - 3, iy, 6, 1.2); ctx.fillRect(ix - 3, iy + 3, 4, 1.2); }
     else { ctx.beginPath(); ctx.moveTo(ix + 3, iy - 5); ctx.lineTo(ix - 3, iy); ctx.lineTo(ix + 3, iy + 5); ctx.stroke(); }
-    const lab = String(it.label || def).toUpperCase();
+    const lab = String(it.kind === 'locker' ? 'Robot locker' : it.label || def).toUpperCase();
     txt(ctx, fit(ctx, lab, w - 34, 11, 700, 0.8), x + 27, y + h / 2 + 4, 11, !en ? C.faint : sel ? C.white : C.text, 'left', 700, 0.8);
     ctx.restore();
   }
@@ -1466,7 +1475,7 @@
     ctx.restore();
   }
 
-  // ---------------------------------------------------------------- suit locker
+  // ---------------------------------------------------------------- robot locker
   const previews = [null, null];
   function previewFor(i, look, color, t) {
     const p = previews[i] || (previews[i] = { x: 0, y: 0, vx: 0, vy: 0, aim: 0, look: null, color: '#7ff7ff', sinceFire: 9, meleeCd: 0, dashT: 0, inv: 0, hurtT: 0, shield: 0, z: 0, landT: 0, downed: false, id: i, r: 10 });
@@ -1545,8 +1554,8 @@
     skyBase(ctx, '#02050a', '#06121c');
     hexGrid(ctx, t, 0.03);
     orbs(ctx, t * 0.5, 0.5);
-    txt(ctx, 'SUIT LOCKER', 40, 58, 34, C.white, 'left', 700, 6);
-    txt(ctx, 'CALIBRATE SHELL  //  PATTERN PERSISTS BETWEEN LOOPS', 42, 80, 12, C.dim, 'left', 600, 2.5);
+    txt(ctx, 'ROBOT LOCKER', 40, 58, 34, C.white, 'left', 700, 6);
+    txt(ctx, 'CALIBRATE CHASSIS  //  PATTERN PERSISTS BETWEEN LOOPS', 42, 80, 12, C.dim, 'left', 600, 2.5);
 
     const items = (menu && menu.items) || [];
     const sel = menu ? menu.sel : -1;
@@ -1560,7 +1569,7 @@
     chamfer(ctx, lx + 16, ly + 12, 30, 18, 4);
     ctx.fillStyle = acc; ctx.fill();
     txt(ctx, 'P' + (ed + 1), lx + 31, ly + 26, 13, C.ink, 'center', 700, 1);
-    txt(ctx, 'SHELL CONFIGURATION', lx + 56, ly + 26, 12, acc, 'left', 700, 2.5);
+    txt(ctx, 'CHASSIS CONFIGURATION', lx + 56, ly + 26, 12, acc, 'left', 700, 2.5);
     let oy = ly + 40;
     let ob = ly + lh + 10;
     items.forEach((it, i) => {
@@ -1655,7 +1664,10 @@
     ctx.lineWidth = 1;
     ctx.stroke();
     if (sel) { ctx.fillStyle = acc; ctx.fillRect(x, y + 6, 3, h - 12); }
-    txt(ctx, fit(ctx, String(it.label || '').toUpperCase(), 104, 12, 700, 2), x + 14, y + h / 2 + 4.5, 12, en ? (sel ? C.white : C.dim) : C.faint, 'left', 700, 2);
+    const nOpen = it.open == null ? null : Math.round(num(it.open)), nAll = Math.round(num(it.count));
+    const showOpen = nOpen != null && nAll > 1 && h >= 38;
+    txt(ctx, fit(ctx, String(it.label || '').toUpperCase(), 104, 12, 700, 2), x + 14, y + h / 2 + (showOpen ? -1 : 4.5), 12, en ? (sel ? C.white : C.dim) : C.faint, 'left', 700, 2);
+    if (showOpen) txt(ctx, nOpen + '/' + nAll + ' unlocked', x + 14, y + h / 2 + 12, 11, nOpen < nAll ? C.faint : A(acc, 0.7), 'left', 600, 0.5);
     const s = Math.min(26, h - 10);
     const aL = x + 124, aR = x + w - s - 8, ay = y + (h - s) / 2;
     it.rectL = { x: aL, y: ay, w: s, h: s };
@@ -1698,7 +1710,7 @@
     hexGrid(ctx, 0, 0.025);
     scanlines(ctx, 0.08);
     txt(ctx, 'PAUSED', W / 2, 54, 34, C.white, 'center', 700, 10);
-    txt(ctx, 'SUIT SYSTEMS SUSPENDED  ·  LOADOUT DIAGNOSTIC', W / 2, 76, 12, C.dim, 'center', 600, 3);
+    txt(ctx, 'SYSTEMS SUSPENDED  ·  LOADOUT DIAGNOSTIC', W / 2, 76, 12, C.dim, 'center', 600, 3);
     let top = 96;
     if (info.objective) {
       const os = String(info.objective);
@@ -1727,7 +1739,7 @@
       const x = bx0 + i * (bw + bg), y = H - 70;
       const s = menu.sel === i;
       it.rect = { x, y, w: bw, h: bh };
-      const danger = /abandon|quit/i.test(it.label || '') && !/save/i.test(it.label || '');
+      const danger = it.id === 'abandon' || /abandon/i.test(it.label || '');
       const acc = danger ? C.danger : /save/i.test(it.label || '') ? C.gold : C.p1;
       chamfer(ctx, x, y, bw, bh, 9);
       ctx.fillStyle = 'rgba(6,10,16,0.96)';
@@ -1751,8 +1763,8 @@
     ctx.fillStyle = col; ctx.fill();
     txt(ctx, p.label || 'P' + (idx + 1), x + 29, y + 26, 13, C.ink, 'center', 700, 1);
     txt(ctx, 'LOADOUT', x + 54, y + 26, 13, C.white, 'left', 700, 3);
-    const pl = (n, w1) => n + ' ' + w1 + (n === 1 ? '' : 'S');
-    const counts = `${pl((p.relics || []).length, 'ARTIFACT')}  ·  ${pl((p.grafts || []).length, 'GRAFT')}  ·  ${pl((p.faults || []).length, 'FAULT')}`;
+    const pl = (n, one, many) => n + ' ' + (n === 1 ? one : many).toUpperCase();
+    const counts = `${pl((p.relics || []).length, TERM('relic', 'Mod'), TERM('relics', 'Mods'))}  ·  ${pl((p.grafts || []).length, TERM('graft', 'Glitched Mod'), TERM('grafts', 'Glitched Mods'))}  ·  ${pl((p.faults || []).length, TERM('fault', 'Fault'), TERM('faults', 'Faults'))}`;
     txt(ctx, counts, x + w - 14, y + 26, 11, C.dim, 'right', 600, 1);
     const cw = (w - 42) / 2;
     const cA = x + 14, cB = x + 28 + cw;
@@ -1764,20 +1776,20 @@
     const A1 = [];
     A1.push({ head: 'ARMAMENT', col: C.gold });
     const grade = clamp(Math.round(num(wp.grade, 1)), 1, 4);
-    A1.push({ name: (wp.name || 'Unarmed') + '  ·  Mk ' + ROM[grade], desc: '', nc: C.white, big: true });
+    A1.push({ name: (wp.name || 'Unarmed') + (/\bMk\b/.test(wp.name || '') ? '' : '  ·  Mk ' + ROM[grade]), desc: '', nc: C.white, big: true });
     if (wp.alt) A1.push({ name: 'ALT  ' + wp.alt.name, desc: wp.alt.desc, nc: col });
     for (const tr of wp.traits || []) A1.push({ name: tr.name || tr, desc: tr.desc || '', nc: '#ffe7ad', dot: C.gold });
     if ((p.faults || []).length) {
-      A1.push({ head: 'FAULTS', col: C.danger });
+      A1.push({ head: TERM('faults', 'Faults').toUpperCase(), col: C.danger });
       for (const f of p.faults) A1.push({ name: f.name, desc: f.desc, nc: '#ffd0dc', dot: C.danger });
     }
     const B1 = [];
-    B1.push({ head: 'ARTIFACTS', col });
-    if (!(p.relics || []).length) B1.push({ name: 'None collected', desc: '', nc: C.faint });
-    for (const r of p.relics || []) B1.push({ name: r.name, desc: r.desc, nc: C.white, dot: col });
+    B1.push({ head: TERM('relics', 'Mods').toUpperCase(), col });
+    if (!(p.relics || []).length) B1.push({ name: 'None installed', desc: '', nc: C.faint });
+    for (const r of p.relics || []) B1.push({ name: r.name, desc: r.desc, nc: C.white, dot: col, ref: r.id ? { kind: 'relic', id: r.id } : findByName(r.name) });
     if ((p.grafts || []).length) {
-      B1.push({ head: 'GRAFTS', col: C.graft });
-      for (const g of p.grafts) B1.push({ name: g.name, up: g.up, down: g.down, nc: '#e6d2ff', dot: C.graft });
+      B1.push({ head: TERM('grafts', 'Glitched Mods').toUpperCase(), col: GLITCH_V });
+      for (const g of p.grafts) B1.push({ name: g.name, up: g.up, down: g.down, nc: '#e6d2ff', dot: C.graft, ref: g.id ? { kind: 'graft', id: g.id } : findByName(g.name) });
     }
     listColumn(ctx, A1, cA, top, cw, bot);
     listColumn(ctx, B1, cB, top, cw, bot);
@@ -1790,9 +1802,10 @@
       let dl = [];
       if (e.head) need = 24;
       else {
-        if (e.up || e.down) dl = [['▲ ' + (e.up || ''), C.p2], ['▼ ' + (e.down || ''), C.danger]];
-        else dl = wrap(ctx, e.desc || '', w - 12, 11, 500).slice(0, 2).map((s) => [s, C.dim]);
-        need = 18 + dl.length * 14 + 4;
+        const ind = e.ref && canIcon() ? 30 : 12;
+        if (e.up || e.down) dl = [['▲ ' + (e.up || ''), UP_C], ['▼ ' + (e.down || ''), C.danger]];
+        else dl = wrap(ctx, e.desc || '', w - ind, 11, 500).slice(0, 2).map((s) => [s, C.dim]);
+        need = Math.max(18 + dl.length * 14 + 4, e.ref && canIcon() ? 30 : 0);
       }
       if (cy + need > bot - (i < list.length - 1 ? 16 : 0)) {
         const rest = list.slice(i).filter((q) => !q.head).length;
@@ -1805,17 +1818,154 @@
         ctx.fillRect(x + tw(ctx, e.head, 11, 700, 2.5) + 6, cy + 12, w - tw(ctx, e.head, 11, 700, 2.5) - 6, 1);
       } else {
         let nx = x;
-        if (e.dot) {
+        if (e.ref && icon(ctx, x + 12, cy + 14, 24, e.ref, 0)) nx += 30;
+        else if (e.dot) {
           ctx.fillStyle = e.dot;
           ctx.beginPath(); ctx.moveTo(x + 3, cy + 6); ctx.lineTo(x + 6, cy + 10); ctx.lineTo(x + 3, cy + 14); ctx.lineTo(x, cy + 10); ctx.fill();
           nx += 12;
         }
         const sz = e.big ? 16 : 13;
         txt(ctx, fit(ctx, e.name, w - (nx - x), sz, 700), nx, cy + 14, sz, e.nc, 'left', 700);
-        dl.forEach(([s, c], k) => txt(ctx, fit(ctx, s, w - 12, 11, 500), nx, cy + 29 + k * 14, 11, c, 'left', 500));
+        dl.forEach(([s, c], k) => txt(ctx, fit(ctx, s, w - (nx - x), 11, 500), nx, cy + 29 + k * 14, 11, c, 'left', 500));
       }
       cy += need;
     }
+  }
+
+  // ---------------------------------------------------------------- save / load slots
+  const slotFigs = {};
+  function slotFig(key, q, idx, t) {
+    const p = slotFigs[key] || (slotFigs[key] = { x: 0, y: 0, vx: 0, vy: 0, aim: 0, sinceFire: 9, meleeCd: 0, dashT: 0, inv: 0, hurtT: 0, shield: 0, z: 0, landT: 0, downed: false, id: idx, r: 10 });
+    p.look = q.look || null; p.color = q.color || (idx ? C.p2 : C.p1); p.aim = 0.4 + Math.sin(t * 0.6 + idx) * 0.5; p.id = idx;
+    return p;
+  }
+  function fmtClock(s) { s = Math.max(0, Math.floor(num(s))); const m = Math.floor(s / 60); return m >= 60 ? Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm' : m + ':' + String(s % 60).padStart(2, '0'); }
+  function whenText(ms) {
+    if (!ms) return '';
+    const m = Math.round((Date.now() - ms) / 60000);
+    return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : new Date(ms).toLocaleDateString();
+  }
+  function slotCard(ctx, it, d, x, y, w, h, sel, t, mode) {
+    it.rect = { x, y, w, h };
+    const en = it.enabled !== false;
+    const conf = !!it.confirm;
+    const acc = conf ? C.gold : mode === 'save' ? C.gold : C.p1;
+    ctx.save();
+    if (!en) ctx.globalAlpha *= 0.5;
+    panel(ctx, x, y, w, h, conf ? C.gold : sel ? acc : A(C.p1, 0.6), { fill: 'rgba(6,10,16,0.92)' });
+    if (sel || conf) {
+      chamfer(ctx, x, y, w, h, 10);
+      ctx.fillStyle = A(acc, conf ? 0.14 + 0.08 * Math.sin(t * 8) : 0.1);
+      ctx.fill();
+      ctx.strokeStyle = conf ? A(C.gold, 0.75 + 0.25 * Math.sin(t * 8)) : A(acc, 0.85);
+      ctx.lineWidth = conf ? 2 : 1.5;
+      ctx.stroke();
+      ctx.fillStyle = acc; ctx.fillRect(x, y + 12, 3, h - 24);
+    }
+    // slot number block
+    const nb = 56;
+    chamfer(ctx, x + 14, y + (h - nb) / 2, nb, nb, 8);
+    ctx.fillStyle = d ? A(acc, 0.16) : 'rgba(255,255,255,0.03)';
+    ctx.fill();
+    ctx.strokeStyle = d ? A(acc, 0.6) : 'rgba(255,255,255,0.15)';
+    ctx.lineWidth = 1; ctx.stroke();
+    txt(ctx, 'SLOT', x + 14 + nb / 2, y + h / 2 - 9, 11, C.dim, 'center', 700, 2);
+    txt(ctx, String(num(it.n, 1)), x + 14 + nb / 2, y + h / 2 + 17, 24, d ? C.white : C.faint, 'center', 700);
+    const tx = x + 84;
+    if (!d) {
+      txt(ctx, 'EMPTY', tx, y + h / 2 - 2, 18, C.faint, 'left', 700, 4);
+      txt(ctx, mode === 'save' ? 'Save your loop here' : 'Nothing saved here yet', tx, y + h / 2 + 18, 12, C.dim, 'left', 500);
+    } else {
+      const r = d.run || {};
+      const ps = Array.isArray(d.players) ? d.players : [];
+      txt(ctx, 'LOOP ' + num(r.loop, 1), tx, y + 28, 20, C.white, 'left', 700, 2);
+      const lw = tw(ctx, 'LOOP ' + num(r.loop, 1), 20, 700, 2);
+      txt(ctx, 'FLOOR ' + (num(r.floor) + 1), tx + lw + 14, y + 28, 13, C.p1, 'left', 700, 2);
+      txt(ctx, whenText(d.when), x + w - 14, y + 26, 12, C.dim, 'right', 600, 0.5);
+      const meta = [(Array.isArray(r.rooms) ? r.rooms.length : num(r.rooms)) + ' rooms', fmtClock(r.time), ps.length === 2 ? '2 players' : '1 player'];
+      if (r.kills != null) meta.push(num(r.kills) + ' kills');
+      txt(ctx, meta.join('  ·  '), tx, y + 46, 12, C.text, 'left', 600, 0.5);
+      // per player: weapon + mod icons
+      const figW = ps.length === 2 ? 112 : 64;
+      const rowW = w - (tx - x) - figW - 16;
+      ps.slice(0, 2).forEach((q, i) => {
+        const ry = y + 58 + i * (ps.length === 2 ? 26 : 30);
+        const pc = q.color || (i ? C.p2 : C.p1);
+        chamfer(ctx, tx, ry + 3, 20, 13, 3); ctx.fillStyle = pc; ctx.fill();
+        txt(ctx, 'P' + (i + 1), tx + 10, ry + 13.5, 11, C.ink, 'center', 700);
+        const wid = q.weapon && q.weapon.id;
+        const wn = (G.WEAPONS && G.WEAPONS[wid] && G.WEAPONS[wid].name) || wid || '';
+        const gr = q.weapon && q.weapon.grade ? ' Mk ' + (ROM[clamp(Math.round(num(q.weapon.grade, 1)), 1, 4)] || '') : '';
+        const wtxt = fit(ctx, wn + gr, 116, 12, 700);
+        txt(ctx, wtxt, tx + 26, ry + 14, 12, C.white, 'left', 700);
+        const mods = [...(q.relics || []).map((id) => ({ id, glitched: false })), ...(q.grafts || []).map((id) => ({ id, glitched: true }))];
+        const mx = tx + 148, maxN = Math.max(0, Math.floor((rowW - 148 - 22) / 19));
+        if (!mods.length) txt(ctx, 'no mods', mx, ry + 14, 11, C.faint, 'left', 600);
+        mods.slice(0, maxN).forEach((m, k) => {
+          let ok = false;
+          if (canIcon()) { try { G.art.modIcon(ctx, mx + k * 19 + 8.5, ry + 9.5, 17, m.id, { glitched: m.glitched, t, kind: m.glitched ? 'graft' : 'relic' }); ok = true; } catch (e) { ok = false; } }
+          if (!ok) { chamfer(ctx, mx + k * 19 + 2, ry + 3, 13, 13, 3); ctx.fillStyle = m.glitched ? A(GLITCH_V, 0.5) : A(pc, 0.35); ctx.fill(); }
+        });
+        if (mods.length > maxN) txt(ctx, '+' + (mods.length - maxN), mx + maxN * 19 + 2, ry + 14, 11, C.text, 'left', 700);
+      });
+      // hero figure(s)
+      ctx.save();
+      chamfer(ctx, x + w - figW - 24, y + 4, figW + 20, h - 8, 8);
+      ctx.clip();
+      ps.slice(0, 2).forEach((q, i) => {
+        const fx = x + w - figW / 2 - 14 + (ps.length === 2 ? (i ? 24 : -24) : 0);
+        drawFigure(ctx, slotFig('s' + it.n + '_' + i, q, i, t), t, fx, y + h / 2 + 10, 1.55, 1);
+      });
+      ctx.restore();
+    }
+    if (conf) {
+      const lab = 'PRESS AGAIN TO OVERWRITE';
+      const bw = tw(ctx, lab, 12, 700, 2) + 40;
+      const bx = x + w - bw - 12, by = y - 11;
+      chamfer(ctx, bx, by, bw, 22, 5);
+      ctx.fillStyle = C.gold; ctx.fill();
+      txt(ctx, '⚠ ' + lab, bx + bw / 2, by + 15, 12, C.ink, 'center', 700, 2);
+    }
+    ctx.restore();
+  }
+  function saves(ctx, t, menu, info) {
+    t = num(t);
+    info = info || {};
+    const W = VW(), H = VH();
+    const mode = info.mode === 'load' ? 'load' : 'save';
+    ctx.save();
+    if (info.inRun) {
+      ctx.fillStyle = 'rgba(2,4,9,0.88)';
+      ctx.fillRect(0, 0, W, H);
+      hexGrid(ctx, 0, 0.025);
+    } else {
+      skyBase(ctx);
+      stars(ctx, t, 0.4);
+      hexGrid(ctx, t, 0.035);
+      vignette(ctx, 0.6);
+    }
+    scanlines(ctx, 0.06);
+    txt(ctx, mode === 'save' ? 'SAVE GAME' : 'LOAD GAME', W / 2, 62, 34, C.white, 'center', 700, 8);
+    txt(ctx, mode === 'save' ? 'Saves stay until you overwrite them. Saving mid-fight restarts that fight when you load.' : 'Loading never uses up a save.', W / 2, 88, 13, C.dim, 'center', 500, 0.5);
+    const items = (menu && menu.items) || [];
+    const sel = menu && typeof menu.sel === 'number' ? menu.sel : -1;
+    const slots = Array.isArray(info.slots) ? info.slots : [];
+    const w = 680, x = (W - w) / 2, h = 118;
+    let y = 116, si = 0;
+    items.forEach((it, i) => {
+      if (it.kind === 'slot') {
+        const d = slots[num(it.n, si + 1) - 1] || null;
+        slotCard(ctx, it, it.empty ? null : d, x, y, w, h, sel === i, t, mode);
+        y += h + 14; si++;
+      }
+    });
+    items.forEach((it, i) => {
+      if (it.kind === 'slot') return;
+      const bw = 200, bh = 40, bx = (W - bw) / 2, by = Math.max(y + 4, H - 66);
+      smallButton(ctx, it, bx, by, bw, bh, sel === i, t, 'Back');
+      y = by + bh + 8;
+    });
+    ctx.restore();
   }
 
   // ---------------------------------------------------------------- death / win
@@ -1931,7 +2081,11 @@
     if (a2 > 0) {
       ctx.save();
       ctx.globalAlpha = a2;
-      txt(ctx, 'The loop resets.', cx, cy + 96, 26, C.white, 'center', 500, 4 + (1 - a2) * 8);
+      const line = String(info.line || 'The loop resets.');
+      const long = line.length > 34;
+      const sz = long ? 20 : 26, ls = long ? 1 : 4 + (1 - a2) * 8;
+      const ls2 = wrap(ctx, line, 820, sz, 500).slice(0, 2);
+      ls2.forEach((q, k) => txt(ctx, q, cx, cy + 96 + k * (sz + 6) - (ls2.length - 1) * 8, sz, C.white, 'center', 500, ls));
       ctx.restore();
     }
     const a3 = clamp((e - 2.0) / 0.5);
@@ -2102,5 +2256,5 @@
     ctx.restore();
   }
 
-  G.ui = { hud, banner, title, terminal, locker, pause, death, win, cursor, promptCard: (ctx, pr, t, cx, bottom) => { ctx.save(); drawPrompt(ctx, pr, num(t), cx, bottom); ctx.restore(); } };
+  G.ui = { hud, banner, title, terminal, locker, pause, saves, death, win, cursor, promptCard: (ctx, pr, t, cx, bottom) => { ctx.save(); drawPrompt(ctx, pr, num(t), cx, bottom); ctx.restore(); } };
 })();

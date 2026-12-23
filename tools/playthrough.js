@@ -12,6 +12,7 @@ const coop = process.argv[2] === '1', runs = +(process.argv[3] || 2);
     while (Date.now() - t0 < 22000) {
       st = await p.evaluate(() => {
         const d = G._dbg, B = window.B, D = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
+        if (d.S.screen === 'log') { d.pressed.Enter = true; d.step(1 / 60); for (let k = 0; k < 40 && d.S.screen === 'log'; k++) { d.pressed.Enter = true; d.step(1 / 60); } B.logs = (B.logs || 0) + 1; }
         for (let i = 0; i < 240 && d.S.screen === 'play'; i++) {
           const run = d.run, rm = d.room; B.t++;
           for (const q of d.players) { if (q.hp < q.maxHp * .5 && !q.downed) q.hp = q.maxHp; if (B.t % 900 === 0) { q.inv = 0; G.hurtPlayer(q, 5); } }
@@ -37,9 +38,9 @@ const coop = process.argv[2] === '1', runs = +(process.argv[3] || 2);
           B.maxB = Math.max(B.maxB, G.ebul.length); B.maxE = Math.max(B.maxE, G.enemies.length);
           for (const q of d.players) if (!isFinite(q.x) || !isFinite(q.hp) || !isFinite(q.stats.dmg) || (rm === d.room && (q.x < -20 || q.x > G.W + 20 || q.y < -20 || q.y > G.H + 20))) { if (!B.bad++) B.log.push('bad player ' + JSON.stringify([q.x, q.y, q.hp, G.W, G.H])); }
         }
-        return { screen: d.S.screen, floor: d.run.floor, rooms: d.run.rooms, kills: d.run.kills, simSec: Math.round(d.run.time), maxB: B.maxB, vaults: B.v, maxE: B.maxE, bad: B.bad, log: B.log, dbg: { near: d.players.map(q=>[Math.round(q.x),Math.round(q.y),q.downed,q.hp|0,q.near&&q.near.kind]), items: d.room.items.map(i=>[i.kind,!!i.gone,i.botted,i.price]), cleared: d.room.cleared, open: d.room.doorsOpen, doors: d.room.doors, unv: [...d.run.map.rooms.values()].filter(r=>!r.visited).map(r=>r.type), trans: d.S.screen, wh:[d.room.w,d.room.h] }, drawMs: +(B.ms / B.n).toFixed(2), type: d.room.type, left: G.enemies.length, relics: d.players.map(q => q.relics.length), errs: d.errs.size };
+        return { screen: d.S.screen, floor: d.run.floor, rooms: d.run.rooms, kills: d.run.kills, simSec: Math.round(d.run.time), logs: B.logs, maxB: B.maxB, vaults: B.v, maxE: B.maxE, bad: B.bad, log: B.log, dbg: { near: d.players.map(q=>[Math.round(q.x),Math.round(q.y),q.downed,q.hp|0,q.near&&q.near.kind]), items: d.room.items.map(i=>[i.kind,!!i.gone,i.botted,i.price]), cleared: d.room.cleared, open: d.room.doorsOpen, doors: d.room.doors, unv: [...d.run.map.rooms.values()].filter(r=>!r.visited).map(r=>r.type), trans: d.S.screen, wh:[d.room.w,d.room.h] }, drawMs: +(B.ms / B.n).toFixed(2), type: d.room.type, left: G.enemies.length, relics: d.players.map(q => q.relics.length), errs: d.errs.size };
       });
-      if (st.screen !== 'play') break;
+      if (st.screen !== 'play' && st.screen !== 'log') break;
     }
     console.log(`coop=${coop} run ${r}`, JSON.stringify(st));
   }
