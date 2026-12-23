@@ -18,6 +18,12 @@ const SHOTS = require('path').join(__dirname, '../shots/'); require('fs').mkdirS
     for (const who of [0, 1]) { S.lockP = who; for (const k of ['character', 'head', 'body', 'color', 'lookRandom']) for (let n = 0; n < 24; n++) {
       press(k, k === 'lookRandom' ? 'Enter' : n % 5 === 4 ? 'KeyA' : 'KeyD'); const l = L[who];
       if (seen[k]) seen[k].add(k === 'character' ? l.head : l[k]); if (L[0].color === L[1].color) clash++; if (lockedNow(l.head) || lockedNow(l.body)) bad++; } }
+    { S.lockP = 0; S.menu = null; d.step(1 / 60); d.render(); const tap = c => { d.pressed[c] = true; d.step(1 / 60); };
+      tap('KeyE'); ok('E goes to player two', S.lockP === 1); tap('KeyQ'); ok('Q goes back', S.lockP === 0); d.step(1 / 60); d.render();
+      const q = S.lockTabs[1]; ok('tabs are drawn', q.w > 0); d.mouse.x = q.x + 20; d.mouse.y = q.y + 10; d.mouse.clicked = true; d.step(1 / 60); ok('a click on a tab', S.lockP === 1); d.mouse.x = d.mouse.y = 0; d.mouse.clicked = false;
+      const gp = i => ({ connected: true, index: 0, id: 'DualSense', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, j) => ({ pressed: j === i, value: j === i ? 1 : 0 })) }); let now = null; navigator.getGamepads = () => now ? [now] : [];
+      for (const [i, w] of [[4, 0], [5, 1]]) { now = gp(-1); d.step(1 / 60); now = gp(i); d.step(1 / 60); d.step(1 / 60); ok((i === 4 ? 'L1' : 'R1') + ' changes the player once', S.lockP === w); }
+      now = null; d.step(1 / 60); d.step(1 / 60); }
     r.reached = Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, [...v].sort((a, b) => a - b).join(',')])); r.clash = clash; r.lockedWorn = bad;
     L[0].head = L[0].body = L[1].head = L[1].body = 2; d.newRun(); ok('same build allowed', d.players[0].look.head === d.players[1].look.head); ok('different colours in play', d.players[0].color !== d.players[1].color);
     S.coop = false; L[0].color = L[1].color; S.coop = true; d.newRun(); ok('switching to co-op separates colours', d.players[0].color !== d.players[1].color);

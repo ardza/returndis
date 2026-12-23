@@ -151,7 +151,7 @@ function readPads() {
     const ax = i => gp.axes[i] || 0;
     const ly = ax(1), lx = ax(0);
     const pad = {
-      btn: i => !!cur[i], edge: i => cur[i] && !prev.b[i],
+      xbox: /xbox|xinput|045e/i.test(gp.id || ''), btn: i => !!cur[i], edge: i => cur[i] && !prev.b[i],
       lx, ly, rx: ax(2), ry: ax(3), rt: gp.buttons[7] ? gp.buttons[7].value : 0,
       up: (cur[12] && !prev.b[12]) || (ly < -0.6 && prev.ly >= -0.6), down: (cur[13] && !prev.b[13]) || (ly > 0.6 && prev.ly <= 0.6),
       left: (cur[14] && !prev.b[14]) || (lx < -0.6 && prev.lx >= -0.6), right: (cur[15] && !prev.b[15]) || (lx > 0.6 && prev.lx <= 0.6),
@@ -170,8 +170,8 @@ function devicesFor(i, n) {
 }
 function menuInput() {
   const m = { up: pressed.ArrowUp || pressed.KeyW, down: pressed.ArrowDown || pressed.KeyS, left: pressed.ArrowLeft || pressed.KeyA, right: pressed.ArrowRight || pressed.KeyD,
-    ok: pressed.Enter || pressed.Space || pressed.NumpadEnter, back: pressed.Escape, click: mouse.clicked };
-  for (const p of pads) { m.up ||= p.up; m.down ||= p.down; m.left ||= p.left; m.right ||= p.right; m.ok ||= p.edge(0); m.back ||= p.edge(1) || p.edge(9); }
+    ok: pressed.Enter || pressed.Space || pressed.NumpadEnter, back: pressed.Escape, click: mouse.clicked, flip: pressed.KeyQ || pressed.KeyE };
+  for (const p of pads) { m.up ||= p.up; m.down ||= p.down; m.left ||= p.left; m.right ||= p.right; m.ok ||= p.edge(0); m.back ||= p.edge(1) || p.edge(9); m.flip ||= p.edge(4) || p.edge(5); }
   return m;
 }
 // ---- auto-aim: picks the best visible enemy, sticks to it, leads its movement. The player still holds fire.
@@ -1188,9 +1188,8 @@ function buildMenu() {
       const o = lookOpts(k); if (!o.length) continue; const i = k === 'character' ? charOf(look) : look[k], v = o[i];
       items.push({ kind: 'option', id: 'look', key: k, label, value: v ? v.name || v : 'Custom', sub: v && v.tag || '', index: i, count: o.length, open: o.filter((_, j) => !lookLocked(k, j)).length, swatch: v && v.hex || null, swatches: k === 'color' ? o.map(c => c.hex) : null, taken: k === 'color' && S.coop ? save.looks[1 - who].color : -1, enabled: true });
     }
-    if (S.coop) items.push({ kind: 'switch', id: 'lockSwitch', label: 'Editing: P' + ((S.lockP || 0) + 1), enabled: true });
     items.push({ kind: 'random', id: 'lookRandom', label: 'Randomize', enabled: true }, { kind: 'back', id: 'lockBack', label: 'Done', enabled: true });
-    return { items };
+    return { items, tabs: S.coop ? S.lockTabs || (S.lockTabs = [{}, {}]) : null };         // L1 / R1 (Q / E) or a click on a tab changes whose robot is on the bench
   }
   if (S.screen === 'terminal') {
     const who = S.coop ? S.upP || 0 : 0, mine = prof(who);
@@ -1268,7 +1267,6 @@ function menuAction(it) {
       S.confirm = 0; if (saveRun(slotKey(it.n))) { writeSave(); G.toast('Saved to slot ' + it.n); sfx('item'); } else G.toast('Could not save'); S.slots = SLOTS.map(n => peekRun(slotKey(n))); break;
     case 'savequit': saveRun(); writeSave(); G.music('menu'); G.musicIntensity(0); toTerminal(); break;
     case 'locker': S.lockFrom = S.screen; S.lockP = 0; fixLooks(); S.screen = 'locker'; S.menuSel = 0; S.menu = null; break;
-    case 'lockSwitch': S.lockP = S.lockP ? 0 : 1; break;
     case 'lookRandom': for (const k of ['head', 'body', 'color']) { const o = lookOpts(k).map((_, i) => i).filter(i => !lookLocked(k, i) && !(k === 'color' && colorTaken(S.lockP || 0, i))); if (o.length) save.looks[S.lockP || 0][k] = choice(o); } writeSave(); break;
     case 'look': stepLook(it, 1); break;
     case 'lockBack': writeSave(); S.screen = S.lockFrom || 'title'; S.menu = null; if (S.screen === 'terminal') toTerminal();
@@ -1303,6 +1301,10 @@ function updateMenu() {
   if (m.up) { S.menuSel = (S.menuSel + items.length - 1) % items.length; sfx('menu_move'); }
   if (m.down) { S.menuSel = (S.menuSel + 1) % items.length; sfx('menu_move'); }
   const inR = q => q && mouse.x >= q.x && mouse.x <= q.x + q.w && mouse.y >= q.y && mouse.y <= q.y + q.h, hit = it => inR(it.rect);
+  if (S.coop && (S.screen === 'locker' || S.screen === 'terminal')) {
+    const k = S.screen === 'locker' ? 'lockP' : 'upP', j = m.click && S.menu.tabs ? S.menu.tabs.findIndex(inR) : -1;
+    if (m.flip || j >= 0) { S[k] = j >= 0 ? j : S[k] ? 0 : 1; sfx('menu_ok'); S.menu = null; return; }
+  }
   const cur = items[S.menuSel]; if (cur && (cur.kind === 'option' || cur.kind === 'setting') && (m.left || m.right)) { stepItem(cur, m.right ? 1 : -1); sfx('menu_move'); }
   else if (cur && (cur.kind === 'upgrade' || cur.kind === 'who') && S.coop && (m.left || m.right)) { S.upP = m.right ? 1 : 0; sfx('menu_move'); return; }
   const tab = m.click && items.find(i => i.tabRects && i.tabRects.some(inR)); if (tab) { S.upP = tab.tabRects.findIndex(inR); sfx('menu_ok'); return; }
@@ -1564,7 +1566,7 @@ function draw() {
   if (S.screen === 'title') ui('title', S.t, S.menu || buildMenu());
   else if (S.screen === 'terminal') ui('terminal', S.t, S.menu || buildMenu(), { vestige: prof(S.coop ? S.upP : 0).vestige, vestiges: [save.vestige, save.p2.vestige], who: S.coop ? S.upP || 0 : 0, coop: S.coop, colors: lookColors(), loops: save.loops, bestFloor: save.bestFloor, wins: save.wins, kills: save.kills, playersLabel: S.coop ? '2 PLAYERS' : '1 PLAYER', pads: pads.length, progress: story('progress') });
   else if (S.screen === 'saves') { const m = S.menu || buildMenu(), info = { mode: S.saveMode, inRun: S.savesFrom === 'pause', slots: S.slots }; if (!ui('saves', S.t, m, info)) savesScreen(m, info); }
-  else if (S.screen === 'locker') ui('locker', S.t, S.menu || buildMenu(), { player: S.lockP || 0, coop: S.coop, looks: save.looks, lockedNext: nextLocked(), colors: lookColors() });
+  else if (S.screen === 'locker') ui('locker', S.t, S.menu || buildMenu(), { player: S.lockP || 0, coop: S.coop, looks: save.looks, lockedNext: nextLocked(), colors: lookColors(), keys: !pads.length ? ['Q', 'E'] : pads[0].xbox ? ['LB', 'RB'] : ['L1', 'R1'] });
   else if (S.screen === 'options') { const m = S.menu || buildMenu(), info = { inRun: S.optFrom === 'pause' }; if (!ui('options', S.t, m, info)) savesScreen(m, { mode: 'options' }); }
   else if (S.screen === 'log' && logCard) { ctx.save(); safe(() => G.story.logCard(ctx, logCard.log, Math.min(1, logCard.t * 4))); ctx.restore(); }
   else if (S.screen === 'scene' || S.screen === 'codex' || S.screen === 'feats') { ctx.save(); safe(() => (S.screen === 'codex' ? G.story.codex : S.screen === 'feats' ? G.feats.screen : S.scene).draw(ctx, S.t)); ctx.restore(); }

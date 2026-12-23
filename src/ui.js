@@ -2337,9 +2337,9 @@
     // preview stage
     const px = 464, py = 100, pw = 456, ph = 524;
     const duo = !!info.coop, spot = [578, 806];                 // two players stand side by side at the same size
-    const fx = duo ? spot[ed] : 692, fy = 334;
+    const fx = duo ? spot[ed] : 692, fy = duo ? 372 : 334;
     panel(ctx, px, py, pw, ph, acc, { fill: rgbaD(0.55) });
-    txt(ctx, 'LIVE PREVIEW', px + 16, py + 24, 11, C.dim, 'left', 700, 2.5);
+    if (!duo) txt(ctx, 'LIVE PREVIEW', px + 16, py + 24, 11, C.dim, 'left', 700, 2.5);
     // spotlight
     ctx.save();
     const sg = ctx.createRadialGradient(fx, fy - 40, 10, fx, fy, 260);
@@ -2368,7 +2368,15 @@
     if (duo) {
       for (let k = 0; k < 2; k++) {
         drawFigure(ctx, previewFor(k, looks[k], colors[k], t), t, spot[k], fy, 5.4, 1);
-        lockerTag(ctx, spot[k], fy + 5.4 * 20 + 18, k, colors[k], k === ed);
+        // a tab above each robot: L1 / R1 (Q / E) or a click picks who is being edited
+        const on = k === ed, tx = spot[k] - 100, ty = py + 16, tb = { x: tx, y: ty, w: 200, h: 34 }, cy = ty + 22;
+        if (MENU && on) paintPlate(ctx, tx, ty, 200, 34, 8, colors[k], true);
+        else { chamfer(ctx, tx, ty, 200, 34, 8); ctx.fillStyle = on ? A(colors[k], 0.3) : rgbaD(0.7); ctx.fill(); ctx.strokeStyle = A(colors[k], on ? 1 : 0.55); ctx.lineWidth = 1.2; ctx.stroke(); }
+        const kn = (info.keys || ['L1', 'R1'])[k], kw = Math.max(30, tw(ctx, kn, 14, 700, 0.5) + 14), kx = k ? tx + 200 - kw - 7 : tx + 7;
+        rrect(ctx, kx, ty + 6, kw, 22, 6); ctx.fillStyle = '#1b1713'; ctx.fill(); ctx.strokeStyle = 'rgba(255,240,215,0.75)'; ctx.lineWidth = 1.2; ctx.stroke();
+        txt(ctx, kn, kx + kw / 2, cy, 14, '#fff3dc', 'center', 700, 0.5);
+        txt(ctx, 'PLAYER ' + (k + 1), k ? tx + (200 - kw - 7) / 2 : tx + kw + 7 + (200 - kw - 7) / 2, cy, 15, on && MENU ? C.ink : on ? C.white : C.text, 'center', 700, 2);
+        if (menu && menu.tabs && menu.tabs[k]) Object.assign(menu.tabs[k], tb);
       }
     } else {
       drawFigure(ctx, previewFor(ed, looks[ed], colors[ed], t), t, fx, fy, 5.8, 1);
