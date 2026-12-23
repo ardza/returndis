@@ -321,7 +321,12 @@
 
   // ---------------------------------------------------------------- HUD: mod icons
   function modsRow(ctx, mods, x, y, w, t, col) {
-    const s = 13, gap = 2.5, max = 10;
+    const s = 13, gap = 2.5, room = (n) => n * (s + gap) - gap;
+    let max = Math.min(mods.length, 10);
+    if (max < mods.length || room(max) > w) {                     // leave space for "+n" and never run past the width it was given
+      const lw = tw(ctx, '+' + mods.length, 11, 700, 0.5) + 4;
+      max = Math.max(0, Math.min(max, Math.floor((w - lw + gap) / (s + gap))));
+    }
     let mx = x;
     for (const m of mods.slice(0, max)) {
       if (!m) continue;
@@ -492,6 +497,25 @@
     ctx.restore();
     return by - y;
   }
+  function faultList(ctx, faults, x, fy, right) {
+    const fw = 214, ax = right ? x + fw - 4 : x + 4;
+    txt(ctx, TERM('faults', 'Faults').toUpperCase(), ax, fy + 10, 11, C.danger, right ? 'right' : 'left', 700, 2);
+    fy += 16;
+    for (const f of faults.slice(0, 4)) {
+      ctx.fillStyle = 'rgba(16,11,7,0.6)'; ctx.fillRect(x, fy, fw, 40);
+      txt(ctx, fit(ctx, f.name, fw - 80, 13, 700), x + 10, fy + 16, 13, '#ffd0dc', 'left', 700);
+      const n = Math.max(1, num(f.n, 1)), pr = num(f.prog);
+      const isFrac = pr > 0 && pr < 1 && !Number.isInteger(pr);
+      const done = isFrac ? pr * n : pr, fr = clamp(isFrac ? pr : pr / n);
+      const unit = f.type === 'echoes' ? 'ECHOES' : f.type === 'rooms' ? 'ROOMS' : 'KILLS';
+      txt(ctx, Math.floor(done) + '/' + n + ' ' + unit, x + fw - 10, fy + 16, 11, C.dim, 'right', 700, 0.5);
+      txt(ctx, fit(ctx, f.desc, fw - 20, 11, 500), x + 10, fy + 29, 11, C.dim, 'left', 500);
+      meter(ctx, x + 10, fy + 34, fw - 20, 3, fr, C.danger, { edge: 'rgba(0,0,0,0)' });
+      fy += 46;
+    }
+    if (faults.length > 4) { txt(ctx, '+' + (faults.length - 4) + ' more', ax, fy + 10, 11, C.dim, right ? 'right' : 'left', 600); fy += 14; }
+    return fy;
+  }
   // ---------------------------------------------------------------- HUD main
   function hud(ctx, v, t) {
     if (!v) return;
@@ -516,29 +540,12 @@
       ctx.restore();
     }
 
-    // faults (left, under P1)
+    // faults: each player's own list under their own corner (core sends one list, P1's first)
     const faults = v.faults || [];
     if (faults.length) {
-      let fy = 12 + hA + 4;
-      const fw = 214;
-      txt(ctx, (TERM('faults', 'Faults')).toUpperCase(), 16, fy + 10, 11, C.danger, 'left', 700, 2);
-      fy += 16;
-      for (const f of faults.slice(0, 4)) {
-        ctx.fillStyle = 'rgba(16,11,7,0.6)'; ctx.fillRect(12, fy, fw, 40);
-        txt(ctx, fit(ctx, f.name, fw - 80, 13, 700), 22, fy + 16, 13, '#ffd0dc', 'left', 700);
-        const n = Math.max(1, num(f.n, 1));
-        const pr = num(f.prog);
-        const isFrac = pr > 0 && pr < 1 && !Number.isInteger(pr);
-        const done = isFrac ? pr * n : pr;
-        const fr = clamp(isFrac ? pr : pr / n);
-        const unit = f.type === 'echoes' ? 'ECHOES' : f.type === 'rooms' ? 'ROOMS' : 'KILLS';
-        txt(ctx, Math.floor(done) + '/' + n + ' ' + unit, 12 + fw - 10, fy + 16, 11, C.dim, 'right', 700, 0.5);
-        txt(ctx, fit(ctx, f.desc, fw - 20, 11, 500), 22, fy + 29, 11, C.dim, 'left', 500);
-        meter(ctx, 22, fy + 34, fw - 20, 3, fr, C.danger, { edge: 'rgba(0,0,0,0)' });
-        fy += 46;
-      }
-      if (faults.length > 4) { txt(ctx, '+' + (faults.length - 4) + ' more', 22, fy + 10, 11, C.dim, 'left', 600); fy += 14; }
-      HUD_BOTTOM[0] = fy;
+      const gp = G.players || [], n0 = coop && gp[0] && Array.isArray(gp[0].faults) ? gp[0].faults.length : faults.length;
+      const lists = coop ? [faults.slice(0, n0), faults.slice(n0)] : [faults];
+      lists.forEach((fl, k) => { if (fl.length) HUD_BOTTOM[k] = faultList(ctx, fl, k ? VW() - 12 - 214 : 12, HUD_BOTTOM[k] + 4, k === 1); });
     }
 
     minimap(ctx, v.minimap, coop, t);
@@ -561,9 +568,18 @@
 
     // interaction prompt
     const prs = Array.isArray(v.prompts) ? v.prompts : v.prompt ? [v.prompt] : [];
-    const talk = !!(G.story && G.story._data && G.story._data.radio && G.story._data.radio.cur);      // someone is speaking, bottom left: keep clear
-    if (prs.length > 1) prs.slice(0, 2).forEach((pr, i) => drawPrompt(ctx, pr, t, VW() / 2 + (i ? 225 : -225), talk ? VH() - 180 : undefined));   // both players are shopping
-    else if (prs[0]) drawPrompt(ctx, prs[0], t, talk ? 570 : undefined);
+    // The cards stay low (the radio steps aside while one is open), but never on top of the item and its price:
+    // below it when there is room, else above it.
+    const cam = G.cam || { x: 0, y: 0 }, near = (G.players || []).filter((q) => q && q.near && !q.downed);
+    const iy = near.length ? Math.max(...near.map((q) => num(q.near.y) - num(cam.y))) : null;
+    const place = (h) => {
+      const b = VH() - 76;
+      if (iy == null || iy + 48 <= b - h) return b;
+      const lo = iy + 48 + h + 6; if (lo <= VH() - 10) return lo;
+      return iy - 64 - h >= 96 ? iy - 64 : b;
+    };
+    if (prs.length > 1) prs.slice(0, 2).forEach((pr, i) => drawPrompt(ctx, pr, t, VW() / 2 + (i ? 225 : -225), place));   // both players are shopping
+    else if (prs[0]) drawPrompt(ctx, prs[0], t, undefined, place);
     ctx.restore();
   }
 
@@ -636,7 +652,7 @@
     const tagH = hasIcon ? 14 : 0;
     const h = Math.max(64 + tagH + shown.length * 17, hasIcon ? 108 : 0) + (mal ? 22 : 0);
     const cxp = cxOpt != null ? cxOpt : VW() / 2;
-    const x = cxp - w / 2, y = (bottomOpt != null ? bottomOpt : VH() - 76) - h;
+    const x = cxp - w / 2, y = (typeof bottomOpt === 'function' ? bottomOpt(h) : bottomOpt != null ? bottomOpt : VH() - 76) - h;
     const roleCol = ref && G.art && G.art.modRoleColor && ref.kind === 'relic' ? G.art.modRoleColor(ref.id) : null;
     const acc = mal ? C.danger : gun ? gun.color || C.p1 : glitched ? GLITCH_V : ref && ref.kind === 'consumable' ? (((G.CONSUMABLES || {})[ref.id] || {}).color || C.p1) : roleCol || C.p1;
     ctx.save();
@@ -710,11 +726,15 @@
     ctx.save();
     ctx.globalAlpha = a;
     if (!BAND) { BAND = ctx.createLinearGradient(0, 0, W, 0); BAND.addColorStop(0, 'rgba(16,11,7,0)'); BAND.addColorStop(0.28, 'rgba(16,11,7,0.6)'); BAND.addColorStop(0.72, 'rgba(16,11,7,0.6)'); BAND.addColorStop(1, 'rgba(16,11,7,0)'); }
+    // the words stay between the two HUD columns (fault lists, hints): the title shrinks, the line under it wraps
+    const MW = 440, T = String(title).toUpperCase();
+    let size = 38, ls = 8;
+    while (size > 20 && tw(ctx, T, size, 700, ls) > MW) { size -= 2; ls = Math.max(3, ls - 0.5); }
+    const sl = sub ? wrap(ctx, String(sub).toUpperCase(), MW, 13, 600).slice(0, 3) : [];
     ctx.fillStyle = BAND;
-    ctx.fillRect(0, y - 44, W, sub ? 84 : 68);
-    const size = String(title).length > 22 ? 30 : 38;
-    txt(ctx, String(title).toUpperCase(), W / 2, y + 6, size, '#f1e5d3', 'center', 700, 8);
-    if (sub) txt(ctx, String(sub).toUpperCase(), W / 2, y + 30, 13, '#c9a978', 'center', 600, 4);
+    ctx.fillRect(0, y - 44, W, 68 + (sl.length ? 16 + sl.length * 17 : 0));
+    txt(ctx, fit(ctx, T, MW, size, 700, ls), W / 2, y + 6, size, '#f1e5d3', 'center', 700, ls);
+    sl.forEach((l, k) => txt(ctx, l, W / 2, y + 30 + k * 17, 13, '#c9a978', 'center', 600, 0));
     ctx.restore();
   }
 
@@ -2036,6 +2056,7 @@
       ['Interact · Melee', 'F  ·  V / MMB', 'Square', 'X'],
       ['Gadgets (4)', '1 2 3 4', 'D-Pad', 'D-Pad'],
       ['Quick gadget', 'Q', 'Triangle', 'Y'],
+      ['Map', 'M', 'Touchpad', 'View'],
       ['Pause', 'Esc', 'Options', 'Menu'],
     ];
     const cA = x + 16, cK = x + Math.round(w * 0.3), cP = x + Math.round(w * 0.565), cX = x + w - 16;
@@ -2775,7 +2796,7 @@
     }
     const players = info.players || [];
     const n = Math.max(1, players.length);
-    const gap = MENU ? 40 : 16, ph = 548 - top;
+    const gap = MENU ? 40 : 16, ph = (MENU ? 556 : 548) - top;
     const pw = n === 1 ? 760 : (W - (MENU ? 96 : 48) - gap) / 2;
     const x0 = (W - (pw * n + gap * (n - 1))) / 2;
     players.forEach((p, i) => loadoutPanel(ctx, p, x0 + i * (pw + gap), top, pw, ph, i));
@@ -2873,7 +2894,7 @@
   }
   function listDense(ctx, list, x, y, w, bot, cols) {
     let cy = y, k = 0;
-    const cw = (w - (cols - 1) * 12) / cols, rh = 22;
+    const cw = (w - (cols - 1) * 12) / cols, rh = 19;
     for (let i = 0; i < list.length; i++) {
       const e = list[i];
       if (e.head) {
@@ -2888,10 +2909,10 @@
       if (cy + rh > bot) { const rest = list.slice(i).filter((q) => !q.head).length; txt(ctx, '+' + rest + ' more', x, cy + 12, 11, C.dim, 'left', 600, 1); return; }
       const ex = x + col * (cw + 12);
       let nx = ex;
-      if (e.ref && icon(ctx, ex + 9, cy + 9, 18, e.ref, 0)) nx += 22;
+      if (e.ref && icon(ctx, ex + 8, cy + 8, 16, e.ref, 0)) nx += 20;
       else if (e.dot) { ctx.fillStyle = e.dot; ctx.beginPath(); ctx.moveTo(ex + 3, cy + 5); ctx.lineTo(ex + 6, cy + 9); ctx.lineTo(ex + 3, cy + 13); ctx.lineTo(ex, cy + 9); ctx.fill(); nx += 12; }
-      const sz = e.big ? 15 : 13;
-      txt(ctx, fit(ctx, e.name, cw - (nx - ex), sz, 700), nx, cy + 14, sz, e.nc, 'left', 700);
+      const sz = e.big ? 15 : cols > 1 ? 12 : 13;
+      txt(ctx, fit(ctx, e.name, cw - (nx - ex), sz, cols > 1 ? 600 : 700), nx, cy + 13, sz, e.nc, 'left', cols > 1 ? 600 : 700);
       k++;
       if (e.big || k % cols === 0) { cy += rh; k = 0; }
     }
@@ -2899,7 +2920,7 @@
   function listColumn(ctx, list, x, y, w, bot) {
     if (MENU && listNeed(ctx, list, w) > bot - y) {
       const items = list.filter((e) => !e.head).length, heads = list.length - items;
-      listDense(ctx, list, x, y, w, bot, heads * 24 + items * 22 <= bot - y ? 1 : 2);
+      listDense(ctx, list, x, y, w, bot, heads * 24 + items * 19 <= bot - y ? 1 : 2);
       return;
     }
     let cy = y;

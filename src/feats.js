@@ -448,7 +448,8 @@
   // While a player is behind it, it goes see-through: nobody should lose sight of their robot over a trophy.
   // Small, in the bottom-right corner, one at a time, and never during a fight: a note waits until the room is clear.
   const queue = []; let cur = null, veil = 1; const SHOW = 3.6;
-  const quiet = () => !(G.S && G.S.screen === 'play') || !(G.enemies || []).some((e) => e && !e.dead && !e.gone) && !(G.run && G.run.boss && !G.run.boss.dead);
+  // only in play (once the room is clear) and on the title; menus, pause, death and win keep their corners for their own words
+  const quiet = () => { const sc = G.S && G.S.screen; if (sc === 'title') return true; if (sc !== 'play') return false; return !(G.enemies || []).some((e) => e && !e.dead && !e.gone) && !(G.run && G.run.boss && !G.run.boss.dead); };
   const noteBox = () => {
     const w = 264, h = 46, play = G.S && G.S.screen === 'play', coop = (G.players || []).length > 1;
     return { w, h, x: 960 - 12 - w - (play && coop ? 160 : 0), y: 640 - 12 - h };      // in couch play the room map holds the corner
@@ -458,12 +459,14 @@
     dt = num(dt);
     if (G.run) for (const p of G.players || []) if (num(p.echoes) >= 1) raise(sv(), 'hold', Math.floor(p.echoes));
     veil += ((covers() ? 0.16 : 1) - veil) * Math.min(1, dt * 12);
+    if (cur && !quiet() && cur.t < SHOW - 0.4) cur.t = SHOW - 0.4;           // the screen changed under it: let it go quickly
     if (cur && (cur.t += dt) >= SHOW) cur = null;
     if (!cur && queue.length && quiet()) { cur = { f: queue.shift(), t: 0 }; if (G.sfx) G.sfx('item'); }
     flush();
   });
   const draw = guard((ctx, t) => {
     if (!cur) return;
+    { const sc = G.S && G.S.screen; if (sc && sc !== 'play' && sc !== 'title') return; }
     const f = cur.f, col = catOf[f.cat].col, k = Math.min(ease(cur.t / 0.4), ease((SHOW - cur.t) / 0.4));
     const { w, h, x, y: y0 } = noteBox(), y = y0 + (1 - k) * 6;
     const words = rewardWords(f);

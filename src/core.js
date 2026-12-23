@@ -873,7 +873,7 @@ const freeSlot = p => { const i = p.gadgets.indexOf(null); return i < 0 ? 0 : i;
 const gadgetHint = p => { if (!p) return 'One use. You can carry four'; const i = freeSlot(p), old = p.gadgets[i]; return old ? 'All four slots full. Replaces your ' + (G.CONSUMABLES[old] || {}).name : 'One use. Goes on ' + (onPad(p) ? '' : 'key ') + gadgetSlotKey(p, i); };
 function itemInfo(it, p) {
   if (it.kind === 'relic') { const d = G.RELICS[it.id] || {}; return { title: d.name || TERMS.relic, lines: [d.desc || ''] }; }
-  if (it.kind === 'graft') { const d = G.GRAFTS[it.id] || {}; return { title: (d.name || TERMS.graft) + ' (' + TERMS.graft.toLowerCase() + ')', lines: ['+ ' + (d.up || ''), '− ' + (d.down || '')] }; }
+  if (it.kind === 'graft') { const d = G.GRAFTS[it.id] || {}; return { title: (d.name || TERMS.graft) + ' (' + TERMS.graft.toLowerCase() + ')', lines: [/^[+]/.test(d.up || '') ? d.up : '+ ' + (d.up || ''), /^[-−]/.test(d.down || '') ? d.down : '− ' + (d.down || '')] }; }
   if (it.kind === 'consumable') { const d = G.CONSUMABLES[it.id] || {}; return { title: d.name || 'Gadget', lines: [d.desc || '', gadgetHint(p)] }; }
   if (it.kind === 'heal') return { title: TERMS.heal, lines: ['Gives back 40 health'] };
   if (it.kind === 'log') return { title: 'Recorded log', lines: ['Read it'] };

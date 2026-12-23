@@ -546,11 +546,12 @@
     if (b !== radio.boss) { radio.boss = b; radio.phase = (b && b.phase) || 0; }
     else if (b && (b.phase || 0) > radio.phase) { radio.phase = b.phase; event('boss_phase', { floor: G.run.floor, phase: b.phase }); }
     // playback
-    const c = radio.cur;
+    const c = radio.cur, card = (G.players || []).some((p) => p && p.near && !p.downed);      // an item card is open: the radio waits out of sight
+    radio.hide = clamp((radio.hide || 0) + (card ? dt : -dt) * 6);
     if (c) {
-      c.t += dt;
+      if (!card) c.t += dt;
       if (c.t >= c.end) { radio.cur = null; radio.cool = radio.q.length ? 0 : COOL; }
-    } else if (radio.q.length) {
+    } else if (card) { /* nothing new starts behind an item card */ } else if (radio.q.length) {
       const n = radio.q[0];
       if ((n.delay -= dt) <= 0 && bossBusy() && (radio.held += dt) < 6) { /* wait for the pause */ }
       else if (n.delay <= 0 && radio.held >= 6) { radio.q.length = 0; radio.held = 0; }      // too late to matter now
@@ -833,9 +834,10 @@
       if (px > X - 14 && px < X + W + 14 && py > Y - 14 && py < BOT + 24) under = 1;
     }
     c.dim = lerp(c.dim == null ? 1 : c.dim, under ? 0.32 : 1, 0.12);
+    if ((radio.hide || 0) >= 1) return;
     const n = (c.t - 0.2) * 48, talk = n < c.text.length ? 1 : 0;
     ctx.save();
-    ctx.globalAlpha = a * c.dim;
+    ctx.globalAlpha = a * c.dim * (1 - (radio.hide || 0));
     ctx.translate((1 - ease(c.t / 0.25)) * -24, 0);
     // the workshop look: one warm dark plate, a thin worn edge, the speaker's colour only on a short bar and the name
     ctx.beginPath(); ctx.roundRect ? ctx.roundRect(X, Y, W, H, 5) : ctx.rect(X, Y, W, H);
@@ -957,8 +959,10 @@
         s.time += dt;
         watch(p, s, dt);
         for (const id in s.rest) s.rest[id] -= dt;
-        const c = s.cur;
+        const c = s.cur, card = !!p.near && !p.downed;      // an item card is open for this player: the hint waits and steps aside
         if (c) {
+          c.hide = clamp((c.hide || 0) + (card && !c.out ? dt : -dt) * 6);
+          if (card && !c.out) continue;
           c.t += dt;
           if (c.out) { if ((c.out += dt) > (c.done ? 0.85 : 0.3)) { s.cur = null; if (c.id === 'glitch') s.newGraft = false; } continue; }
           const l = BY[c.id];
@@ -971,7 +975,7 @@
         if (p.downed) continue;
         for (const l of LESSONS) {
           if (s.has[l.id] || s.rest[l.id] > 0 || (c && c.id === l.id)) continue;
-          if (!l.now && (c || s.gap > 0 || talking || bossOn() || (l.calm && fight) || swap)) continue;
+          if (card || (!l.now && (c || s.gap > 0 || talking || bossOn() || (l.calm && fight) || swap))) continue;
           if (!l.when(p, s)) continue;
           s.cur = { id: l.id, t: 0, out: 0, done: false, key: l.key ? keyOf(p, l.key) : '', act: typeof l.act === 'function' ? l.act(p) : l.act, who: l.mom ? 'TALLY' : p.id ? 'ONE' : 'TWO', text: l.mom || l.say[p.id ? 1 : 0], bad: l.bad };
           s.shows[l.id] = (s.shows[l.id] || 0) + 1;
@@ -992,6 +996,7 @@
         const acts = wrap(ctx, (c.bad ? 'Catch: ' : '') + c.act, c.key && kw < 112 ? W0 - 24 - kw - 8 : W0 - 24, 13.5, 700), below = kw >= 112;
         const H = 30 + lines.length * 17 + 8 + (below ? 24 : 0) + Math.max(c.key && !below ? 22 : 0, acts.length * 16 + 4) + 6;
         let a = clamp(c.t / 0.18); if (c.out) a = clamp(((c.done ? 0.85 : 0.3) - c.out) / 0.25);
+        a *= 1 - (c.hide || 0); if (a <= 0) continue;
         let under = 0;
         for (const q of list) { const x = q.x - cam.x, y = q.y - cam.y; if (x > X - 16 && x < X + W0 + 16 && y > Y - 10 && y < Y + H + 34) under = 1; }
         c.dim = lerp(c.dim == null ? 1 : c.dim, under ? 0.3 : 1, 0.15);
@@ -1102,7 +1107,7 @@
     if (full.n) txt(ctx, `NOTE ${full.n} / ${LOGS.length}`, x + w - 24, y + 30, 12, W.ink2, 'right', 700, 2);
     ctx.fillStyle = A(ink, 0.45); ctx.fillRect(x + 28, y + 98, w - 56, 1.5);
     typed(ctx, lines, 1e9, x + 30, y + 126, 25, 18, W.ink, 600);
-    txt(ctx, 'F, Enter, Cross or Square to close', x + w / 2, y + h - 18, 13, W.ink2, 'center', 700, 1);
+    { const kw = keyWords(); txt(ctx, (kw.ok === 'ENTER' ? 'F or Enter' : kw.ok === 'A' ? 'A or X' : 'Cross or Square') + ' to close', x + w / 2, y + h - 18, 13, W.ink2, 'center', 700, 1); }
     ctx.restore();
   }
 
