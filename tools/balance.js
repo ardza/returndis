@@ -45,7 +45,7 @@ function install() {
   function route(q, e) {                                          // walking directions around the furniture, on a 40 px grid
     const C = 40, W = Math.ceil(d.room.w / C), H = Math.ceil(d.room.h / C), id = (x, y) => y * W + x, sx = q.x / C | 0, sy = q.y / C | 0, tx = Math.max(1, Math.min(W - 2, e.x / C | 0)), ty = Math.max(1, Math.min(H - 2, e.y / C | 0));
     if (!d.room.grid || d.room.grid.length !== W * H) { const g = new Uint8Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) g[id(x, y)] = wallAt(x * C + 20, y * C + 20, 12) ? 1 : 0; Object.defineProperty(d.room, 'grid', { value: g, configurable: true, enumerable: false }); }
-    const g = d.room.grid, from = new Int32Array(W * H).fill(-1), Q = [id(tx, ty)]; from[Q[0]] = Q[0];
+    const g = d.room.grid, from = new Int32Array(W * H).fill(-1), Q = [id(tx, ty)]; if (g[Q[0]]) { let bd = 1e9, bc = Q[0]; for (let y = Math.max(1, ty - 2); y <= Math.min(H - 2, ty + 2); y++) for (let x = Math.max(1, tx - 2); x <= Math.min(W - 2, tx + 2); x++) { const X = x * C + 20, Y = y * C + 20, L = Math.hypot(X - e.x, Y - e.y); if (!g[id(x, y)] && L < bd && clear(X, Y, e.x, e.y)) { bd = L; bc = id(x, y); } } Q[0] = bc; } from[Q[0]] = Q[0];
     for (let h = 0; h < Q.length; h++) { const c = Q[h], x = c % W, y = c / W | 0; if (x === sx && y === sy) { const n = from[c]; return [(n % W) * C + 20 - q.x, (n / W | 0) * C + 20 - q.y]; }
       for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) { const X = x + a, Y = y + b, n = id(X, Y); if (X < 0 || Y < 0 || X >= W || Y >= H || from[n] >= 0 || g[n] && !(X === sx && Y === sy) || a && b && (g[id(x + a, y)] || g[id(x, y + b)])) continue; from[n] = c; Q.push(n); } }
     return null;

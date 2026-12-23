@@ -46,6 +46,7 @@ G.glow = (color, r) => {
 };
 G.every = (o, key, iv, dt) => { o.tm = o.tm || {}; o.tm[key] = (o.tm[key] || 0) + dt; let n = 0; while (o.tm[key] >= iv) { o.tm[key] -= iv; if (++n > 6) { o.tm[key] = 0; break; } } return n; };
 G.steer = (e, tx, ty, speed, dt, accel = 4) => {
+  const w = G.rooms && G.rooms.way && safe(() => G.rooms.way(e, tx, ty)); if (w) { tx = w.x; ty = w.y; }      // round the blocks, not into them
   const dx = tx - e.x, dy = ty - e.y, d = Math.hypot(dx, dy) || 1, sp = d < 8 ? 0 : speed;
   const k = Math.min(1, accel * dt); e.vx = lerp(e.vx, dx / d * sp, k); e.vy = lerp(e.vy, dy / d * sp, k);
 };
@@ -493,7 +494,7 @@ function genFloor(f, rng) {
     if (r) r.type = sp;
   }
   for (const r of rooms.values()) {
-    const sz = r.type === 'boss' ? [1440, 960] : r.type === 'start' ? [1120, 760] : r.type === 'combat' ? SIZES[Math.floor(rng() * SIZES.length)] : [1120, 760];
+    const sz = r.type === 'boss' ? [1440, 960] : r.type === 'start' ? [1160, 760] : r.type === 'combat' ? SIZES[Math.floor(rng() * SIZES.length)] : [1160, 760];
     r.w = sz[0]; r.h = sz[1]; r.hazards = [];
     const lay = G.rooms && G.rooms.pick ? safe(() => G.rooms.pick(r, f, rng)) : null;
     if (lay && lay.w >= MW && lay.h >= VH) {
@@ -1262,6 +1263,11 @@ function updEBullets(dt) {
   ebusy = null;
 }
 function bulletDie(b) { if (b.onEnd) safe(() => b.onEnd(b)); if (b.explode) { G.altHit = !!b.alt; G.explode(b.x, b.y, b.explode, b.dmg, b.owner, b.color); G.altHit = false; } else G.particles(b.x, b.y, 3, b.color, 90, 0.18, 2); }
+// The gun reaches past a monster that is right on top of you, so a shot's first step also counts the stretch from the robot to the muzzle.
+function pointBlank(b, e, rr) {
+  const p = b.owner; if (!p || b.item) return false; const dx = b.x - p.x, dy = b.y - p.y, L = dx * dx + dy * dy; if (!L || L > 8100) return false;
+  const u = clamp(((e.x - p.x) * dx + (e.y - p.y) * dy) / L, 0, 1); return Math.hypot(p.x + dx * u - e.x, p.y + dy * u - e.y) < rr && losClear(p.x, p.y, e.x, e.y);
+}
 function updPBullets(dt) {
   const list = pbul.splice(0);
   for (let i = 0; i < list.length; i++) {
@@ -1283,7 +1289,7 @@ function updPBullets(dt) {
     if (alive) for (const e of enemies) {
       if (e.dead || e.spawnT > 0) continue;
       if (b.hit && b.hit.has(e)) continue;
-      const rr = e.r + b.size; if ((b.x - e.x) ** 2 + (b.y - e.y) ** 2 > rr * rr) continue;
+      const rr = e.r + b.size; if ((b.x - e.x) ** 2 + (b.y - e.y) ** 2 > rr * rr && !(b.t <= dt && pointBlank(b, e, rr))) continue;
       if (b.explode) { if (b.onHit) safe(() => b.onHit(b, e)); bulletDie(b); alive = false; break; }
       G.altHit = !!b.alt; G.damageEnemy(e, b.dmg, b.owner); G.altHit = false; if (b.onHit) safe(() => b.onHit(b, e));
       G.particles(b.x, b.y, 2, e.color, 120, 0.2, 2); sfx('hit');

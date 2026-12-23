@@ -74,7 +74,7 @@ function shell(b, type, kind) {
 
 const COMBAT = [[], [], []], SPECIAL = [{}, {}, {}];
 const combat = (f, name, sizes, build) => COMBAT[f].push({ name, sizes, build });
-const special = (f, type, name, build, sizes = [[1120, 760]]) => { SPECIAL[f][type] = { name, sizes, build }; };
+const special = (f, type, name, build, sizes = [[1160, 760]]) => { SPECIAL[f][type] = { name, sizes, build }; };
 
 // ================================================================ FLOOR 0 — THE VERDANT WRECK
 combat(0, 'Broken Spine', [[2000, 1040], [1840, 1000]], b => {
@@ -215,7 +215,7 @@ special(0, 'treasure', 'Sealed Locker', b => {
   b.cache(-290, -b.Y + 40, 1); b.cache(290, -b.Y + 40, 1);
 });
 special(0, 'graft', 'Weeping Garden', b => {
-  for (const s of [-1, 1]) { b.stair(s * 465, s * 194, 110, 40, -s * 84, s * 40, [3, 2], 'root'); b.c(s * 220, s * 234, 80, 44, 1, 'root'); b.stair(-s * 416, s * 285, 44, 110, s * 44, -s * 84, [3, 2], 'root'); }
+  for (const s of [-1, 1]) { b.stair(s * (b.X - 55), s * 194, 110, 40, -s * 84, s * 40, [3, 2], 'root'); b.c(s * 220, s * 234, 80, 44, 1, 'root'); b.stair(-s * 416, s * 285, 44, 110, s * 44, -s * 84, [3, 2], 'root'); }
 });
 special(0, 'shop', "Quartermaster's Hatch", b => {
   for (const s of [-1, 1]) { b.corner(-1, s, 120, 90, 3, 'crate'); b.corner(1, s, 120, 90, 2, 'crate'); }
@@ -374,7 +374,7 @@ special(1, 'start', 'Glass Landing', b => {
   b.corners(90, 56, 2, 'glass'); b.q(220, 235, 56, 56, 3, 'glass'); b.q(355, 205, 90, 44, 1, 'dune');
 });
 special(1, 'treasure', 'Buried Reliquary', b => {
-  for (const s of [-1, 1]) { b.r(s * 520, -b.Y, s * 230, -b.Y + 70, 3, 'rock'); b.r(s * 520, -b.Y + 70, s * 440, -b.Y + 150, 2, 'rock'); b.c(s * 250, 200, 60, 60, 2, 'pillar'); b.c(s * 385, 200, 60, 60, 2, 'pillar'); b.r(s * 520, 340, s * 420, 300, 1, 'slab'); }
+  for (const s of [-1, 1]) { b.r(s * b.X, -b.Y, s * 230, -b.Y + 70, 3, 'rock'); b.r(s * b.X, -b.Y + 70, s * 440, -b.Y + 150, 2, 'rock'); b.c(s * 250, 200, 60, 60, 2, 'pillar'); b.c(s * 385, 200, 60, 60, 2, 'pillar'); b.r(s * b.X, 340, s * 420, 300, 1, 'slab'); }
   b.cache(-470, 260, 1); b.cache(470, 260, 1);
 });
 special(1, 'graft', 'Amber Hollow', b => {
@@ -464,12 +464,12 @@ combat(2, 'Sunken Forum', [[1920, 1280], [2000, 1280]], b => {
   b.spot(0, 0); b.spot(200, -100); b.spot(-200, -100); b.spot(-470, 330);
 });
 combat(2, 'Twin Cisterns', [[2000, 1200], [1920, 1200]], b => {
-  // Two square cisterns, each broken open on one side, turn the room into a figure of eight.
+  // Two square cisterns, each broken open on one side and cracked low on the other, turn the room into a figure of eight.
   const { X, Y, d } = b, f = b.ch(0.5) ? 1 : -1;
   for (const s of [-1, 1]) {
     const cx = s * 440, o = s * f;             // o: side that is broken open
     b.r(cx - 180, -170, cx + 180, -100, 3, 'ruin'); b.r(cx - 180, 100, cx + 180, 170, 3, 'ruin');
-    b.r(cx - o * 180, -100, cx - o * 110, 100, 2, 'ruin'); b.r(cx + o * 130, -s * 100, cx + o * 180, -s * 30, 1, 'ruin');
+    b.r(cx - o * 180, -100, cx - o * 110, 0, s < 0 ? 1 : 2, 'ruin'); b.r(cx - o * 180, 0, cx - o * 110, 100, s < 0 ? 2 : 1, 'ruin'); b.r(cx + o * 130, -s * 100, cx + o * 180, -s * 30, 1, 'ruin');
     b.cache(cx - o * 60, s * 60, 1);
     b.c(s * 200, -s * (Y - 180), 130, 48, 1, 'parapet');
     b.corner(s, 1, 200, 80, 2, 'ruin'); b.corner(s, -1, 80, 200, 3, 'ruin'); b.c(s * (X - 320), s * (Y - 170), 60, 60, 2, 'pillar');
@@ -557,7 +557,7 @@ special(2, 'start', 'Tidal Threshold', b => {
   for (const s of [-1, 1]) { for (const x of [225, 330, 435]) b.r(s * x - 22, -b.Y, s * x + 22, -b.Y + 60 + (435 - x) * 0.25, x < 300 ? 3 : 2, 'ruin'); b.r(s * 210, 200, s * 380, 244, 1, 'parapet'); b.corner(s, 1, 80, 110, 3, 'ruin'); }
 });
 special(2, 'treasure', 'Drowned Vault', b => {
-  for (const s of [-1, 1]) { b.corner(s, -1, 110, 160, 3, 'ruin'); b.r(s * 410, -b.Y + 100, s * 350, -b.Y + 160, 1, 'parapet'); b.r(s * 350, -b.Y + 160, s * 300, -b.Y + 64, 2, 'ruin'); b.cache(s * 378, -b.Y + 46, 1); b.c(s * 225, 220, 56, 56, 3, 'pillar'); b.c(s * 370, 220, 110, 44, 1, 'parapet'); }
+  for (const s of [-1, 1]) { b.corner(s, -1, 110, 160, 3, 'ruin'); b.r(s * (b.X - 110), -b.Y + 100, s * (b.X - 170), -b.Y + 160, 1, 'parapet'); b.r(s * (b.X - 170), -b.Y + 160, s * (b.X - 220), -b.Y + 64, 2, 'ruin'); b.cache(s * (b.X - 142), -b.Y + 46, 1); b.c(s * 225, 220, 56, 56, 3, 'pillar'); b.c(s * 370, 220, 110, 44, 1, 'parapet'); }
 });
 special(2, 'graft', 'Brine Nursery', b => {
   for (const s of [-1, 1]) { b.c(s * 320, -225, 150, 60, 2, 'ruin'); b.c(s * 320, 225, 60, 60, 1, 'ruin'); b.c(s * 200, 225, 50, 50, 2, 'pillar'); b.corner(s, 1, 100, 100, 3, 'ruin'); }
@@ -676,6 +676,53 @@ function pick(room, floor, rng) {
   return r;
 }
 
+// ================================================================ finding the way
+// Monsters steer in a straight line. When a block is in the way that leaves them pushing into a corner for ever, out of
+// reach, and the room never ends. G.rooms.way(e, x, y) says where to walk instead of (x, y), or null when nothing is in
+// the way. It follows a map of walking distances to the player, on a 20 px grid, redrawn a few times a second.
+const CELL = 20, BODY = 15, floors = new WeakMap(), fields = new WeakMap(), routes = new WeakMap();
+function floorOf(room) {                      // which cells a body can stand on; blocks never move, so once per room
+  let f = floors.get(room); if (f && f.n === room.obstacles.length) return f;
+  const W = Math.ceil(room.w / CELL), H = Math.ceil(room.h / CELL), g = new Uint8Array(W * H), q = CELL / 2;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const X = x * CELL + q, Y = y * CELL + q; if (X < T + BODY || Y < T + BODY || X > room.w - T - BODY || Y > room.h - T - BODY) g[y * W + x] = 1; }
+  for (const o of room.obstacles) for (let y = Math.max(0, Math.floor((o.y - BODY) / CELL)); y < H && y * CELL <= o.y + o.h + BODY; y++) for (let x = Math.max(0, Math.floor((o.x - BODY) / CELL)); x < W && x * CELL <= o.x + o.w + BODY; x++) if (boxDist(x * CELL + q, y * CELL + q, o) < BODY) g[y * W + x] = 1;
+  floors.set(room, f = { W, H, g, n: room.obstacles.length }); return f;
+}
+function cellNear(f, x, y, ok) {              // the closest cell that will do, for bodies pressed against a wall
+  const cx = Math.floor(x / CELL), cy = Math.floor(y / CELL); let best = -1, bd = 1e9;
+  for (let r = 0; r < 4 && best < 0; r++) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) { const X = cx + i, Y = cy + j; if (Math.max(Math.abs(i), Math.abs(j)) !== r || X < 0 || Y < 0 || X >= f.W || Y >= f.H || !ok(Y * f.W + X)) continue; const d = Math.hypot(X * CELL + 10 - x, Y * CELL + 10 - y); if (d < bd) { bd = d; best = Y * f.W + X; } }
+  return best;
+}
+function fieldTo(room, p) {                   // walking distance to this player from everywhere
+  const f = floorOf(room), now = G.run ? G.run.time : 0, home = cellNear(f, p.x, p.y, c => !f.g[c]); let m = fields.get(p);
+  if (m && m.f === f && (m.home === home || now - m.at < 0.25) && now >= m.at) return m;
+  if (!m || m.f !== f) fields.set(p, m = { f, d: new Int32Array(f.W * f.H), q: new Int32Array(f.W * f.H) }); m.at = now; m.home = home; m.d.fill(-1); if (home < 0) return m;
+  const { W, g } = f, { d, q } = m; let a = 0, z = 0; q[z++] = home; d[home] = 0;
+  while (a < z) { const c = q[a++], n = d[c] + 1; for (const k of [c - 1, c + 1, c - W, c + W]) if (d[k] < 0 && !g[k]) { d[k] = n; q[z++] = k; } }        // the outer cells are all wall, so k stays inside
+  return m;
+}
+function walkable(room, x0, y0, x1, y1, r) {   // a body of radius r goes straight from here to there
+  const dx = x1 - x0, dy = y1 - y0;
+  for (const o of room.obstacles) { let t0 = 0, t1 = 1; for (const [p, d, lo, hi] of [[x0, dx, o.x - r, o.x + o.w + r], [y0, dy, o.y - r, o.y + o.h + r]]) { if (Math.abs(d) < 1e-6) { if (p <= lo || p >= hi) { t0 = 2; break; } continue; } const u = (lo - p) / d, v = (hi - p) / d; t0 = Math.max(t0, Math.min(u, v)); t1 = Math.min(t1, Math.max(u, v)); } if (t0 < t1 && t1 > 0) return false; }
+  return true;
+}
+function way(e, x, y) {
+  const room = G.room; if (!room || !room.obstacles || !room.obstacles.length || e.isBoss) return null;
+  let w = routes.get(e); const now = G.run ? G.run.time : 0;
+  if (w && w.room === room && now >= w.at && now - w.at < 0.15 && (!w.to || Math.hypot(w.to.x - e.x, w.to.y - e.y) > 12)) return w.to;
+  if (!w) routes.set(e, w = {}); w.at = now; w.room = room; w.to = null;
+  const p = G.target(e), r = Math.min(e.r, BODY) - 2; if (walkable(room, e.x, e.y, p.x, p.y, Math.hypot(p.x - e.x, p.y - e.y) < 200 ? 3 : r)) return w.to = now < (w.go || 0) && now >= w.go - 1.2 ? { x: p.x, y: p.y } : null;       // it can already get at you; just round a corner it comes on for a moment, or it would dither there
+  const m = fieldTo(room, p), f = m.f, d = m.d; let c = cellNear(f, e.x, e.y, k => d[k] >= 0 && walkable(room, e.x, e.y, (k % f.W) * CELL + 10, Math.floor(k / f.W) * CELL + 10, 4)); if (c < 0) return null; w.go = now + 1.2;
+  const at = k => ({ x: (k % f.W) * CELL + 10, y: Math.floor(k / f.W) * CELL + 10 }); let to = at(c);
+  for (let i = 0; i < 16 && d[c] > 0; i++) {   // follow the map downhill, as far as it can walk in one straight line
+    let n = c; for (const k of [c - 1, c + 1, c - f.W, c + f.W, c - f.W - 1, c - f.W + 1, c + f.W - 1, c + f.W + 1]) if (d[k] >= 0 && d[k] < d[n]) n = k;
+    if (n === c) break; let q = at(n);
+    if (!walkable(room, e.x, e.y, q.x, q.y, r)) { if (i) break; for (const k of [c - 1, c + 1, c - f.W, c + f.W]) if (d[k] >= 0 && d[k] < d[c]) q = at(k); return w.to = q; }      // round a corner: one square step at a time
+    c = n; to = q;
+  }
+  return w.to = to;
+}
+
 // ================================================================ hazards: behaviour
 // Every hazard runs rest → warn (≥ 0.8 s, warm outline of exactly the area that will hurt) → live.
 const HOT = '#ff8a3d', HOT2 = '#ffd9a0', RED = '#ff4a4a';
@@ -787,7 +834,7 @@ HZ.conduit = {
 
 // Prism: a floor lens that sweeps a beam through a marked wedge. Blocks stop the beam.
 HZ.prism = {
-  name: 'Burning Prism', WARN: 1.1, LIVE: 3.0, SWEEP: 1.8,   // the tip moves at 258 px/s: slower than a run
+  name: 'Burning Prism', WARN: 1.1, LIVE: 3.0, SWEEP: 1.8, RIM: 24,   // the beam starts at the rim: on the lens itself you stand under it, never spun by it; the tip moves at 258 px/s: slower than a run
   init(h) { h.r = h.r || 400; h.a = (h.seed || 0) * TAU; h.dir = (h.seed || 0) * 7 % 1 < 0.5 ? 1 : -1; begin(h, 1.6); this.wedge(h); },
   wedge(h) { h.w = []; for (let i = 0; i <= 36; i++) h.w.push(ray(h.x, h.y, h.a + h.dir * this.SWEEP * i / 36, h.r)); },
   ang(h) { return h.a + (h.s === 'live' ? h.dir * this.SWEEP * Math.min(1, h.t / this.LIVE) : 0); },
@@ -797,7 +844,7 @@ HZ.prism = {
     else if (h.s === 'warn') { if (h.t >= this.WARN) { go(h, 'live'); } }
     else {
       const a = this.ang(h), L = ray(h.x, h.y, a, h.r), c = Math.cos(a), s = Math.sin(a);
-      strike(h, (x, y, r) => { const u = (x - h.x) * c + (y - h.y) * s, v = Math.abs((y - h.y) * c - (x - h.x) * s); return u > 6 && u < L + r && v < 8 + r; }, 14, 34);
+      strike(h, (x, y, r) => { const u = (x - h.x) * c + (y - h.y) * s, v = Math.abs((y - h.y) * c - (x - h.x) * s); return u > this.RIM && u < L + r && v < 8 + r; }, 14, 34);
       if (h.t >= this.LIVE) { h.a += h.dir * this.SWEEP + h.dir * 0.5; begin(h, 2.4); }
     }
   },
@@ -810,7 +857,7 @@ HZ.prism = {
       ctx.strokeStyle = A(HOT2, 0.55); ctx.lineWidth = 2.5; ctx.lineCap = 'round';
       for (let i = 0; i < 4; i++) { const a = h.a + h.dir * this.SWEEP * ((i + 0.5 + (t * 0.7) % 1) / 5), q = 74, e = 0.1 * h.dir; ctx.beginPath(); ctx.moveTo(h.x + Math.cos(a - e) * (q - 9), h.y + Math.sin(a - e) * (q - 9)); ctx.lineTo(h.x + Math.cos(a) * q, h.y + Math.sin(a) * q); ctx.lineTo(h.x + Math.cos(a - e) * (q + 9), h.y + Math.sin(a - e) * (q + 9)); ctx.stroke(); }
       const a = this.ang(h), L = ray(h.x, h.y, a, h.r), ex = h.x + Math.cos(a) * L, ey = h.y + Math.sin(a) * L;
-      const line = (w, c) => { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(h.x, h.y); ctx.lineTo(ex, ey); ctx.stroke(); };
+      const line = (w, c) => { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(h.x + Math.cos(a) * this.RIM, h.y + Math.sin(a) * this.RIM); ctx.lineTo(ex, ey); ctx.stroke(); };
       ctx.globalCompositeOperation = 'lighter';
       if (s === 'warn') line(1.5 + k * 1.5, A(HOT2, 0.4 + 0.5 * k)); else { line(30, A(HOT, 0.2)); line(15, A(HOT, 0.6)); line(6, '#fff6df'); glow(ctx, ex, ey, 34, HOT2, 0.8); }
       ctx.globalCompositeOperation = 'source-over';
@@ -1026,7 +1073,16 @@ function pump() {
   const room = G.room, run = G.run; if (!room || !run) return;
   if (cur !== room) enter(room);
   const dt = Math.min(0.05, run.time - clock); clock = run.time; if (!(dt > 0)) return;
-  const c = carrier(room); if (c) stepProps(c, dt, room, run);
+  apart(dt); const c = carrier(room); if (c) stepProps(c, dt, room, run);
+}
+// Monsters on the same path would end up inside one another: walking ones ease apart, never into a block.
+function apart(dt) {
+  const L = G.enemies.filter(e => alive(e) && !e.isBoss), ease = (e, x, y) => { if (e.state !== 'wind' && e.state !== 'dash' && !G.inObstacle(e.x + x, e.y + y, e.r)) { e.x += x; e.y += y; } };
+  for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
+    const a = L[i], b = L[j], w = (a.r + b.r) * 0.85; let x = b.x - a.x, y = b.y - a.y, D = Math.hypot(x, y); if (D >= w) continue;
+    if (D < 0.5) { x = Math.cos(i + j * 2.4); y = Math.sin(i + j * 2.4); D = 1; }
+    const k = Math.min(w - D, 90 * dt) / 2 / D; ease(a, -x * k, -y * k); ease(b, x * k, y * k);
+  }
 }
 function enter(room) {
   cur = room; clock = G.run ? G.run.time : 0; bits = []; puffs = []; run1 = null;
@@ -1100,7 +1156,9 @@ function stepProps(c, dt, room, run) {
       else if (!p.vault && !(p.dashT > 0) && D < p.r + q.r) shoulder(p, q.x, q.y, q.r);
     }
     if (q.b) continue;
-    for (const e of G.enemies) if (alive(e) && !e.isBoss && Math.abs(e.x - q.x) < e.r + q.r && Math.hypot(e.x - q.x, e.y - q.y) < e.r * 0.8 + q.r) { const v = Math.hypot(e.vx || 0, e.vy || 0); if (v > 380 && q.k !== 'can') { smash(q, Math.atan2(e.vy, e.vx), 200); break; } shoulder(e, q.x, q.y, q.r); }
+    let lean = 0;                             // a crate must never hold a monster back for good: after a moment it shoves through
+    for (const e of G.enemies) if (alive(e) && !e.isBoss && Math.abs(e.x - q.x) < e.r + q.r && Math.hypot(e.x - q.x, e.y - q.y) < e.r * 0.8 + q.r) { const v = Math.hypot(e.vx || 0, e.vy || 0); if (v > 380 && q.k !== 'can') { smash(q, Math.atan2(e.vy, e.vx), 200); break; } if (v > 12) lean = 1; if ((t.lean || 0) < 0.8) shoulder(e, q.x, q.y, q.r); else if (q.k !== 'can') { smash(q, Math.atan2(e.vy, e.vx), 90); break; } }
+    t.lean = lean ? (t.lean || 0) + dt : Math.max(0, (t.lean || 0) - dt);
   }
   for (let i = bits.length - 1; i >= 0; i--) { const b = bits[i]; b.t += dt; if (b.t > 5) { bits.splice(i, 1); continue; } if (b.z > 0 || b.vz > 0) { b.vz -= 620 * dt; b.z += b.vz * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.a += b.va * dt; if (b.z <= 0) { b.z = 0; if (b.vz < -90) { b.vz *= -0.35; b.vx *= 0.5; b.vy *= 0.5; b.va *= 0.5; } else b.vz = 0; } if (b.x < T + 4 || b.x > G.W - T - 4) b.vx *= -0.4; } }
   if (m && !m.gone) { if (m.r) { for (const p of G.players) if (!p.vault && !p.downed) shoulder(p, m.x, m.y, m.r); for (const e of G.enemies) if (alive(e) && !e.isBoss) shoulder(e, m.x, m.y, m.r); } PLAY[m.k](m, dt, sw, room, run); }
@@ -1247,7 +1305,7 @@ function bitShape(g, s, c, d) {
   else if (s === 'petal') { g.beginPath(); g.moveTo(-7, 0); g.quadraticCurveTo(0, -6, 7, 0); g.quadraticCurveTo(0, 3, -7, 0); g.fillStyle = c; g.fill(); g.strokeStyle = d; g.lineWidth = 1; g.stroke(); }
   else poly(g, [[-5, -3], [2, -5], [6, 0], [1, 4], [-4, 3]], c, d, 1);
 }
-const inView = (x, y, m = 70) => { const c = G.cam; return !c || x > c.x - m && x < c.x + 960 + m && y > c.y - m && y < c.y + 640 + m; };
+const inView = (x, y, m = 70) => { const c = G.cam; return !c || x > c.x - m && x < c.x + (G.VW || 960) + m && y > c.y - m && y < c.y + 640 + m; };
 
 HZ.props = {
   name: 'Loose things', init() { pump(); }, update() { pump(); },
@@ -1355,5 +1413,5 @@ function drawTop(ctx) {
   oval(ctx, k.x, k.y + 4, 11, 5, 'rgba(0,0,0,0.3)'); ctx.save(); ctx.translate(k.x, k.y - 26 + Math.sin(t * 3) * 3); ctx.rotate(Math.sin(t * 2.1) * 0.07 - (k.kick || 0) * 0.3 * (k.face || 1)); ctx.scale((k.face || 1) * 0.86, 0.86); drawKettle(ctx, t, { look: 1 }); ctx.restore();
 }
 
-G.rooms = { pick, hazards: HZ, layouts: COMBAT, special: SPECIAL, make, hazardPool: HAZARD_POOL, breakables: PROPS, moments: MOMENTS, update: pump };
+G.rooms = { pick, hazards: HZ, layouts: COMBAT, special: SPECIAL, make, hazardPool: HAZARD_POOL, breakables: PROPS, moments: MOMENTS, update: pump, way };
 })();

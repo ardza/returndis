@@ -956,6 +956,7 @@
     update(e, dt, rate) {
       const an = A(e);
       e.cd -= dt;
+      if (e.cd < 0.66 && !inRange(e)) e.cd = 0.66;   // too far away to bloom: keep coming, and swell up in full once close
       e.charge = clamp(1 - e.cd / 0.45, 0, 1);
       if (e.charge > 0) brake(e, dt, 8);
       else wander(e, dt, 45);
@@ -1045,7 +1046,8 @@
         e.face = an.face;
         e.st -= dt;
         if (e.st <= 0) {
-          if (notYet(e, 'st', 0.4)) {
+          if (G.rooms && G.rooms.way && G.rooms.way(e, e.x, e.y)) e.st = 0.2; // a wall is in the way: come round it first
+        else if (notYet(e, 'st', 0.4)) {
             // waits
           }
           else startWind(e, 0.75 / Math.min(rate, 1.3), 160, 340, 90);
@@ -1932,7 +1934,8 @@
       e.face = lerpAng(e.face, aimAt(e), Math.min(1, dt * 5));
       e.st -= dt;
       if (e.st <= 0) {
-        if (notYet(e, 'st', 0.4)) {
+        if (G.rooms && G.rooms.way && G.rooms.way(e, e.x, e.y)) e.st = 0.2; // a wall is in the way: come round it first
+        else if (notYet(e, 'st', 0.4)) {
           // waits
         }
         else {

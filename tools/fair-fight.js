@@ -15,7 +15,7 @@ const [floor, skill, secs, coop, bare] = [+(process.argv[2] || 0), process.argv[
       for (const [k, def] of Object.entries(G.ENEMIES)) if (def.update) { const f = def.update; def.update = function (e, ...a) { const n0 = G.ebul.length, r = f.call(this, e, ...a); for (let i = n0; i < G.ebul.length; i++) if (G.ebul[i] && !G.ebul[i].who) G.ebul[i].who = k; return r; }; } }
     d.S.screen = 'play'; d.S.coop = coop; d.newRun(); if (floor) d.startFloor(floor);
     if (!bare) for (const q of d.players) { const ids = Object.keys(G.RELICS).sort(() => Math.random() - 0.5); for (const id of ids.slice(0, floor * 3)) { q.relics.push(id); G.recalc(q); try { G.RELICS[id].gain && G.RELICS[id].gain(q); } catch {} }
-      if (floor) { const g = Object.keys(G.WEAPONS); q.weapon.id = g[Math.random() * g.length | 0]; q.weapon.grade = 1 + floor; } G.recalc(q); q.shield = 0; }
+      if (floor) { const g = Object.keys(G.WEAPONS).filter(k => k !== 'longbow'); q.weapon.id = g[Math.random() * g.length | 0]; q.weapon.grade = 1 + floor; } G.recalc(q); q.shield = 0; }
     const rooms = [...d.run.map.rooms.values()].filter(r => r.type === 'combat'), rm = rooms[Math.random() * rooms.length | 0]; d.enterRoom(rm, 's');
     const types = [...new Set(rm.waves.flat())], n = rm.waves.flat().length, react = skill === 'ok' ? 9 : 24, KP = [['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ShiftLeft'], ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Period']];
     const by = {}, lost = d.players.map(() => 0), cool = d.players.map(() => false), hits = d.players.map(() => 0); let t = 0, peak = 0, peakBy = {};
