@@ -46,7 +46,7 @@
     C('spotter', 'Spotter', 'Has already counted the bullets.', 0, 'Twin Lens', 'Padded Vest'),
     C('drip', 'Drip', 'Does its best thinking underwater.', 1, 'Fishbowl', 'Diving Shell'),
     C('tassel', 'Tassel', 'Calm hands, very quick feet.', 3, 'Topknot', 'Sash and Wraps'),
-    C('steelboy', 'Steel Boy', 'Built it himself. Still no pockets.', 3, 'Steel Quiff', 'Rivet Suit'),
+    C('steelboy', 'Steel Boy', 'Built it himself. Still no pockets.', 3, 'Steel Mask', 'Jet Armor'),
   ];
   const CHARACTERS = CAST.map(({ id, name, tag, color }) => ({ id, name, tag, color }));
   // hex = main paint, ui = bright version for outlines, panels and name tags
@@ -83,7 +83,7 @@
     mats[FACE] = [[8, 11, 24], [10, 14, 30], [13, 18, 36], [18, 25, 46], [28, 38, 62], [52, 66, 96]];
     mats[CLOTH] = shades(mix(s, [240, 236, 226], 0.55));
     mats[GLASS] = [[14, 30, 48], [20, 42, 62], [28, 58, 82], [38, 76, 102], [58, 104, 130], [128, 184, 204]];
-    mats[GOLD] = shades([238, 196, 98]);                  // Steel Boy's trim: the same metal whatever the main colour
+    mats[GOLD] = shades(suitHex === LOOKS.color[0].hex ? [150, 88, 30] : [240, 190, 72]);      // Steel Boy's trim: one gold for every colour, but deep bronze-gold on Marigold
     P = { c: [], acc: accHex, dead, glow: css(glow), hot: css(mix(glow, WHITE, dead ? 0 : 0.6)), soft: `rgba(${a[0]},${a[1]},${a[2]},0.3)`, rim: `rgba(${u[0]},${u[1]},${u[2]},${dead ? 0.3 : 0.85})` };
     for (let m = 0; m < NMAT; m++) for (let t = 0; t < TONES; t++) P.c.push(css(mode === 1 ? mix(mats[m][t], WHITE, 0.62) : dead ? mix(mats[m][t], COLD, 0.25) : mats[m][t]));
     if (palCache.size > 120) palCache.clear();
@@ -177,7 +177,32 @@
   function putFn(fn, d) { const it = push(); it.me = null; it.fn = fn; it.d = d; }
   const depth = (q) => q[1] + KY * q[2];
 
-  const loop = (c, it) => { for (let k = it.l0; k < it.l1; k++) { const v = LP[k]; if (k === it.l0) c.moveTo(SX[v], SY[v]); else c.lineTo(SX[v], SY[v]); } c.closePath(); };
+  const CUT = 65535, ENDS = [], CNT = new Int16Array(NMAT * TONES);
+  const loop = (c, it) => { let first = true; for (let k = it.l0; k < it.l1; k++) { const v = LP[k]; if (v === CUT) { c.closePath(); first = true; } else if (first) { c.moveTo(SX[v], SY[v]); first = false; } else c.lineTo(SX[v], SY[v]); } if (!first) c.closePath(); };
+  // Parts that lie completely inside a bigger part add nothing to the figure's outline: skip them there.
+  function buried() {
+    for (let i = 0; i < ni; i++) {
+      const it = items[i]; if (it.fn) continue; let a = 1e9, b = -1e9, c = 1e9, d = -1e9, one = true, ar = 0; it.in = false;
+      for (let k = it.l0; k < it.l1; k++) { const v = LP[k]; if (v === CUT) { one = false; continue; } const x = SX[v], y = SY[v]; if (x < a) a = x; if (x > b) b = x; if (y < c) c = y; if (y > d) d = y; }
+      it.x0 = a; it.x1 = b; it.y0 = c; it.y1 = d; it.one = one && it.l1 - it.l0 > 2;
+      if (it.one) { let p = LP[it.l1 - 1]; for (let k = it.l0; k < it.l1; k++) { const v = LP[k]; ar += SX[p] * SY[v] - SX[v] * SY[p]; p = v; } } it.ar = ar;
+    }
+    for (let i = 0; i < ni; i++) {
+      const s = items[i]; if (s.fn) continue;
+      next: for (let j = 0; j < ni; j++) {
+        const o = items[j]; if (o === s || o.fn || !o.one || o.in || o.x0 > s.x0 || o.x1 < s.x1 || o.y0 > s.y0 || o.y1 < s.y1 || abs(o.ar) <= abs(s.ar)) continue;
+        const sg = o.ar > 0 ? 1 : -1;
+        for (let k = s.l0; k < s.l1; k++) { const v = LP[k]; if (v === CUT) continue; const x = SX[v], y = SY[v]; let p = LP[o.l1 - 1]; for (let q = o.l0; q < o.l1; q++) { const w = LP[q]; if (((SX[w] - SX[p]) * (y - SY[p]) - (SY[w] - SY[p]) * (x - SX[p])) * sg < 0) continue next; p = w; } }
+        s.in = true; break;
+      }
+    }
+  }
+  // The same loop without corners too close together to tell apart under a thick line.
+  function coarse(c, it, tol) {
+    let first = true, x = 0, y = 0;
+    for (let k = it.l0; k < it.l1; k++) { const v = LP[k]; if (v === CUT) { c.closePath(); first = true; continue; } const u = SX[v], w = SY[v]; if (first) { c.moveTo(x = u, y = w); first = false; } else if (abs(u - x) + abs(w - y) > tol) c.lineTo(x = u, y = w); }
+    if (!first) c.closePath();
+  }
   function flush(ctx, ox, oy, pal, ghost) {
     let nv = 0, nl = 0, nk = 0;
     for (let i = 0; i < ni; i++) {
@@ -192,26 +217,32 @@
       const vx = m[3] + KY * m[6], vy = m[4] + KY * m[7], vz = m[5] + KY * m[8];
       const lx = LX * m[0] + LY * m[3] + LZ * m[6], ly = LX * m[1] + LY * m[4] + LZ * m[7], lz = LX * m[2] + LY * m[5] + LZ * m[8];
       for (let k = 0; k < F.length; k++) { const x = N[k * 3], y = N[k * 3 + 1], z = N[k * 3 + 2]; KEY[nk++] = x * vx + y * vy + z * vz > 1e-4 ? me.M[k] * TONES + toneOf(x * lx + y * ly + z * lz) : -1; }
-      let st = -1, cnt = 0;                               // silhouette = edges between a visible and a hidden face
-      for (let k = 0; k < E.length; k += 4) { const p = KEY[it.k0 + E[k + 2]] >= 0, q = KEY[it.k0 + E[k + 3]] >= 0; if (p !== q) { if (p) { NEXT[E[k]] = E[k + 1]; st = E[k]; } else { NEXT[E[k + 1]] = E[k]; st = E[k + 1]; } cnt++; } }
-      for (let k = st, g = 0; g < cnt; g++) { LP[nl++] = it.v0 + k; k = NEXT[k]; if (k === st) break; }
+      let cnt = 0; ENDS.length = 0;                       // silhouette = edges between a visible and a hidden face
+      for (let k = 0; k < me.n; k++) NEXT[k] = -1;
+      for (let k = 0; k < E.length; k += 4) { const p = KEY[it.k0 + E[k + 2]] >= 0, q = KEY[it.k0 + E[k + 3]] >= 0; if (p !== q) { const u = p ? E[k] : E[k + 1], w = p ? E[k + 1] : E[k]; if (NEXT[u] < 0) { NEXT[u] = w; ENDS.push(u); cnt++; } } }
+      for (let i = 0; i < ENDS.length && cnt > 0; i++) {   // slightly bent plates can have more than one loop
+        let k = ENDS[i]; if (NEXT[k] < 0) continue; if (nl > it.l0) LP[nl++] = CUT;
+        while (k >= 0 && NEXT[k] >= 0) { LP[nl++] = it.v0 + k; const w = NEXT[k]; NEXT[k] = -1; k = w; cnt--; }
+      }
       it.l1 = nl;
     }
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
     // whole-figure outline: a thin accent rim, then ink
-    ctx.beginPath(); for (let i = 0; i < ni; i++) if (!items[i].fn) loop(ctx, items[i]);
-    const big = ctx.getTransform().a > 4 ? 0.55 : 1;       // finer lines when enlarged (locker preview)
+    const zoom = ctx.getTransform().a, big = zoom > 4 ? 0.55 : 1;       // finer lines when enlarged (locker preview)
+    buried(); const tol = 0.45 / max(1, zoom); ctx.beginPath(); for (let i = 0; i < ni; i++) if (!items[i].fn && !items[i].in) coarse(ctx, items[i], tol);
     ctx.strokeStyle = pal.rim; ctx.lineWidth = 3.4 * big; ctx.stroke(); ctx.strokeStyle = INK; ctx.lineWidth = 2.2 * big; ctx.stroke();
     if (ghost) { ghost.path = new Path2D(); for (let i = 0; i < ni; i++) if (!items[i].fn) loop(ghost.path, items[i]); }
     order.length = 0; for (let i = 0; i < ni; i++) order.push(items[i]); order.sort((a, b) => a.d - b.d);
     for (const it of order) {
       if (it.fn) { it.fn(ctx, ox, oy, pal); continue; }
-      const me = it.me, F = me.F, k0 = it.k0; let first = true;
+      const me = it.me, F = me.F, k0 = it.k0;
       ctx.beginPath(); loop(ctx, it); ctx.strokeStyle = INK; ctx.lineWidth = 0.8; ctx.stroke();
+      let best = -1, n = 0; for (let a = 0; a < F.length; a++) { const key = KEY[k0 + a]; if (key >= 0) { const m = ++CNT[key]; if (m > n) { n = m; best = key; } } }
+      if (best < 0) continue; for (let a = 0; a < F.length; a++) if (KEY[k0 + a] >= 0) CNT[KEY[k0 + a]] = 0;
+      ctx.fillStyle = pal.c[best]; ctx.fill();             // base coat in the commonest tone: hides hairline seams and saves drawing those faces
       for (let a = 0; a < F.length; a++) {
-        const key = KEY[k0 + a]; if (key < 0) continue;
-        ctx.fillStyle = pal.c[key]; if (first) { ctx.fill(); first = false; }          // base coat hides hairline seams
-        ctx.beginPath();
+        const key = KEY[k0 + a]; if (key < 0 || key === best) continue;
+        ctx.fillStyle = pal.c[key]; ctx.beginPath();
         for (let b = a; b < F.length; b++) if (KEY[k0 + b] === key) { const f = F[b]; ctx.moveTo(SX[it.v0 + f[0]], SY[it.v0 + f[0]]); for (let j = 1; j < f.length; j++) ctx.lineTo(SX[it.v0 + f[j]], SY[it.v0 + f[j]]); ctx.closePath(); KEY[k0 + b] = -1; }
         ctx.fill();
       }
@@ -249,7 +280,7 @@
     // Nomad Hood: cloth cowl pulled over the face display
     () => ({ eyes: { rf: 5, rs: 4.2, z: 4.1, h: 1.05, a: 0.4, w: 0.2, slant: 0.35, of: 0.6 }, parts: [
       loft('z', 14, [[0.4, 2.8, 2.6, 0.4], [1.4, 4.2, 3.6, 0.5], [4.2, 5, 4.2, 0.5], [7, 4.4, 4, 0.2]], (r, a) => (front(a, 1.3) ? FACE : SHELL)),
-      { m: loft('z', 14, [[-1.4, 4.6, 5.8, -1.2], [1.2, 4.6, 5.5, -1.3], [5, 4.9, 5.4, -1.2], [8.4, 4.7, 4.5, -0.9], [10.6, 3, 2.7, -2], [11.8, 0.9, 0.8, -4]], CLOTH), b: -0.6 },
+      { m: loft('z', 14, [[-1.4, 4.6, 5.8, -1.2], [1.2, 4.6, 5.5, -1.3], [5, 4.9, 5.4, -1.2], [8.4, 4.7, 4.5, -0.9], [10.6, 3, 2.7, -2], [11.8, 0.9, 0.8, -4]], CLOTH), b: -1.7 },
       { m: plate([[4, -3.4, 6.9], [5.2, 0, 7.7], [4, 3.4, 6.9], [2.6, 3.4, 8.6], [2.6, 0, 9.8], [2.6, -3.4, 8.6]], [0.4, 0, 0.3], CLOTH), b: 1.6 }] }),
     // Pennant: flat-topped scout helm with a tall mast and flag
     () => ({ eyes: { rf: 5.25, rs: 4.95, z: 4.5, h: 0.85, slit: 0.95, of: 0.1 }, parts: [
@@ -289,7 +320,7 @@
     // Dish: big listening dish riding on one side
     () => ({ eyes: { rf: 4.9, rs: 4.6, z: 4, h: 1.2, a: 0.42, w: 0.26, slant: 0.1, of: 0.1 }, parts: [
       loft('z', 14, [[0, 2.5, 2.4], [1, 4, 3.8, 0.1], [2.6, 4.9, 4.6, 0.1], [5.4, 4.8, 4.6, 0], [7.2, 3.8, 3.7, -0.1], [8.2, 2.4, 2.4, -0.2]], FACEBAND(1, 3, 1.05)),
-      { m: rod([-1, 2.4, 7], [-2, 4.4, 10.6], 0.9, 0.7, METAL), b: 0.3 }, { m: turned([-2.4, 4.6, 11], [0.8, 0.35, 0.5], [[-0.6, 1.4], [0.8, 4.4], [2.2, 6.6], [2.8, 6.6]], (q) => (q === 2 ? GLOW : q === 3 ? SHELL2 : SHELL), 14), b: 0.8 }, { m: rod([-0.2, 5.6, 12.4], [3.6, 7.2, 14.8], 0.4, 0.4, METAL), b: 2.6 }, { m: box(3.8, 7.3, 14.9, 0.8, 0.8, 0.8, GLOW), b: 3 }, ...discs(4.6, 4, 1.2).slice(2)] }),
+      { m: rod([-1.4, 2.4, 6.6], [-3.2, 4, 13.4], 0.9, 0.7, METAL), b: 0.3 }, { m: turned([-3.4, 4.1, 14], [0.62, 0.34, 0.75], [[-0.6, 1.3], [0.8, 4], [2.1, 5.8], [2.7, 5.8]], (q) => (q === 2 ? GLOW : q === 3 ? SHELL2 : SHELL), 14), b: 0.8 }, { m: rod([-1.6, 5.1, 16], [1, 6.6, 19], 0.4, 0.4, METAL), b: 2.6 }, { m: box(1.2, 6.7, 19.1, 0.8, 0.8, 0.8, GLOW), b: 3 }, ...discs(4.6, 4, 1.2).slice(2)] }),
     // Twin Lens: flat wide head behind two long scopes
     () => ({ eyes: { flat: 9.4, a: 2.9, w: 1.7, z: 4.9, h: 1.7, slant: 0, pow: 1 }, parts: [
       loft('z', 12, [[0, 2.6, 3], [0.9, 3.8, 5], [2.4, 4.2, 6], [6.8, 4.2, 6], [8.4, 3.2, 4.8]], (q) => (q === 1 ? SHELL2 : SHELL), { sq: 3.4 }),
@@ -303,17 +334,16 @@
       loft('z', 16, [[0, 2.4, 2.2, 0.1], [1, 3.9, 3.5, 0.2], [2.4, 4.7, 4.3, 0.2], [5, 4.9, 4.5, 0], [6.4, 4.7, 4.4, -0.1], [8.2, 3.5, 3.3, -0.4], [9.2, 1.8, 1.8, -0.6]], (q, a) => (q === 3 ? CLOTH : q > 0 && q < 3 && front(a, 1) ? FACE : SHELL)),
       { m: loft('z', 8, [[8.6, 1.3, 1.3, -1.4], [9.8, 1.4, 1.4, -1.6]], GLOW), b: 0.6 }, { m: loft('z', 10, [[9.6, 1.6, 1.6, -1.8], [11, 2.9, 2.9, -2], [13, 2.8, 2.8, -2.2], [14.4, 1.4, 1.4, -2.3]], SHELL2), b: 0.8 }, { m: rod([-2.1, -6.4, 13.6], [-2.1, 6.4, 10.4], 0.45, 0.45, METAL), b: 0.9 }, { m: box(-2.1, -6.6, 13.7, 0.7, 0.7, 0.7, GLOW), b: 1.2 },
       ...[1, -1].map((q) => ({ m: plate([[-4.4, q * 0.4, 6.2], [-4.4, q * 1.2, 5], [-9.6, q * 3.4, 0.4], [-10.4, q * 2, 2.4]], [0.1, 0.3, 0.1], CLOTH), b: 0.2 }))] }),
-    // Steel Quiff: gold brow and jaw around a dark eye slot, a riveted grille, hex-bolt ears and a swept metal quiff
-    () => ({ eyes: { rf: 5.05, rs: 4.75, z: 5, h: 0.6, a: 0.47, w: 0.27, slant: 0.4, of: 0.1 }, parts: [
-      loft('z', 18, [[0, 2.5, 2.3, 0.2], [0.8, 3.9, 3.2, 0.3], [2.4, 4.85, 4.2, 0.25], [4.2, 5.05, 4.65, 0.15], [5.75, 5, 4.75, 0.05], [6.8, 4.7, 4.6, -0.1], [8.2, 3.7, 3.7, -0.4], [9.2, 2, 2.1, -0.7]], (q, a) => (q === 3 && front(a, 1.15) ? FACE : (q === 1 && front(a, 0.8)) || (q === 2 && front(a, 1.15)) || (q === 4 && front(a, 1.15)) || (q === 5 && front(a, 0.42)) ? GOLD : SHELL)),
-      ...[0.95, 0, -0.95].map((y) => ({ m: box(4.95 - abs(y) * 0.12, y, 2.75, 0.3, 0.2, 0.62, FRAME), b: 1.2 })),
-      { m: plate([[4.8, 0, 6.2], [5.7, 0, 7.8], [3.8, 0, 9.9], [0.4, 0, 9.9], [0, 0, 8.4]], [0, 0.62, 0], GOLD), b: 1.4 }, { m: plate([[1.8, 0, 8.4], [1.2, 0, 10.2], [-6.4, 0, 11.6], [-3.8, 0, 7.6]], [0, 0.5, 0], GOLD), b: 1 },
-      ...[1, -1].flatMap((s) => [{ m: turned([-0.7, s * 4, 4.4], [0, s, 0], [[0, 2.1], [1.1, 2], [1.4, 1.5]], (q) => (q === 0 ? SHELL2 : GOLD), 6), b: 0.4 }, { m: turned([-0.7, s * 5.3, 4.4], [0, s, 0], [[0, 0.75], [0.4, 0.6]], GLOW, 6), b: 0.8 }])] }),
+    // Steel Mask: smooth round helmet, one clean gold faceplate from brow to chin, slit eyes and a thin mouth line
+    () => ({ eyes: { rf: 2.62, rs: 3.85, z: 4.75, h: 0.52, a: 0.55, w: 0.31, slant: 0.34, of: 2.6, socket: true, mouth: 2.05 }, parts: [
+      loft('z', 20, [[0, 2.5, 2.3, 0.3], [0.8, 3.7, 3.1, 0.4], [2, 4.6, 4, 0.3], [3.6, 5, 4.6, 0.1], [5.6, 5, 4.8, 0], [7, 4.6, 4.5, -0.15], [8.3, 3.5, 3.5, -0.3], [9.1, 1.9, 2, -0.45]], SHELL),
+      { m: loft('z', 18, [[0.5, 1.2, 1.5, 2.3], [1.4, 2.1, 2.7, 2.5], [3.2, 2.6, 3.7, 2.6], [5.2, 2.6, 3.9, 2.55], [6.3, 2.35, 3.6, 2.4], [6.9, 1.7, 2.9, 2.2]], GOLD, { sq: 2.5 }), b: 1 },
+      ...[1, -1].map((s) => ({ m: turned([-0.8, s * 4.3, 4.6], [0, s, 0], [[0, 1.9], [0.6, 1.8], [0.75, 1.3]], (q) => (q === 0 ? SHELL2 : SHELL), 12), b: 0.4 }))] }),
   ];
 
   // ---- limbs. x runs down the bone, z = front/outside. Slim shells over a dark frame, ball joints between.
   const L1 = 10, L2 = 10, A1 = 8.2, A2 = 8;             // thigh, shin, upper arm, forearm
-  const FOOT = (sole = FRAME, toe = SHELL) => loft('x', 8, [[-2.4, 1.1, 1.2, -1.5], [-1, 1.8, 1.6, -0.9], [1.4, 1.4, 1.8, -1.4], [4, 0.9, 1.9, -2], [5.7, 0.45, 1.2, -2.5]], (r, a) => (abs(a) > 2.4 ? sole : r === 3 ? toe : SHELL), { sq: 2.8 });
+  const FOOT = (sole = FRAME) => loft('x', 8, [[-2.4, 1.1, 1.2, -1.5], [-1, 1.8, 1.6, -0.9], [1.4, 1.4, 1.8, -1.4], [4, 0.9, 1.9, -2], [5.7, 0.45, 1.2, -2.5]], (r, a) => (abs(a) > 2.4 ? sole : SHELL), { sq: 2.8 });
   const HAND = () => loft('x', 6, [[-0.7, 1.1, 1.1], [1, 1.5, 1.4], [2.6, 1, 1]], FRAME);
   const THIGH = (r = 1, m = SHELL) => [loft('x', 8, [[0, 1.2, 1.2], [L1, 1.1, 1.1]], FRAME), { m: loft('x', 10, [[1, 1.7 * r, 1.6 * r], [2.4, 2.45 * r, 2.2 * r, 0.2], [5.4, 2.25 * r, 2 * r, 0.25], [8.4, 1.5 * r, 1.4 * r, 0.2]], (q, a) => (abs(a) > 2.2 ? SHELL2 : m)), b: 0.2 }];
   const SHIN = (r = 1, band = false) => [loft('x', 8, [[0, 1, 1], [L2, 0.95, 0.95]], FRAME), { m: loft('x', 10, [[1, 1.5 * r, 1.4 * r, 0.1], [3, 2.2 * r, 1.9 * r, -0.4], [5, 1.95 * r, 1.7 * r, -0.2], [5.8, 1.85 * r, 1.6 * r, -0.1], [8.8, 1.3 * r, 1.25 * r, 0.1]], (q, a) => (q === 2 && band ? GLOW : abs(a) > 2.2 ? SHELL2 : SHELL)), b: 0.2 }];
@@ -388,15 +418,15 @@
     () => ({ pelvis: [HIPS(SHELL2), { m: loft('z', 12, [[-0.8, 3.1, 4], [1.6, 2.9, 3.8]], CLOTH), b: 0.6 }, ...[0.6, 2].map((y, i) => ({ m: plate([[3, -y, 0.4], [3, -y - 1.3, 0.2], [4.4, -y - 2.2 - i, -7.4 + i * 1.6], [4.4, -y - 0.6 - i, -8 + i * 1.6]], [0.25, 0, 0], CLOTH, SHELL2), b: 1.8 }))],
       chest: [loft('z', 12, [[0, 2.5, 3.3], [3.8, 2.8, 3.7]], SHELL), CHEST(SHELL), { m: plate([[3.6, 2.6, 2.4], [4.1, 0.8, 3.2], [3.9, -3, 9.8], [2.8, -1.4, 11.2]], [0.3, 0, 0], CLOTH), b: 1.6 }, { m: plate([[3.8, 0.2, 6.6], [4, 1.4, 7.2], [3.6, 3.2, 10], [2.6, 1.4, 11.2]], [0.3, 0, 0], CLOTH), b: 1.5 }], cap: [CAP(2.6, SHELL, SHELL2), CAP(2.6, SHELL, SHELL2)],
       thigh: [FRAMEROD(L1, 1.2), { m: loft('x', 10, [[0.4, 2.1, 1.9], [4, 2.7, 2.5], [9.8, 2.8, 2.7]], SHELL), b: 0.2 }], shin: [FRAMEROD(L2, 0.9), { m: loft('x', 10, [[-0.6, 2.7, 2.6], [3.4, 3.2, 3, -0.2], [6, 3.5, 3.2, -0.3]], (q) => (q === 2 ? SHELL2 : SHELL)), b: 0.3 }, ...[6.4, 7.8].map((x) => ({ m: loft('x', 8, [[x, 1.3, 1.2], [x + 0.7, 1.5, 1.4], [x + 1.3, 1.3, 1.2]], CLOTH), b: 0.1 }))], upper: [FRAMEROD(A1, 0.95), { m: loft('x', 10, [[0.8, 1.7, 1.6], [6.6, 2.3, 2.1]], SHELL), b: 0.2 }], fore: WRAPS(A2, 1.7, 1.4, CLOTH, FRAME) }),
-    // Rivet Suit: overlapping plates, gold yoke, and a chest light shaped like a wing nut. Flies when it dashes
-    () => ({ fly: true, pelvis: [HIPS(SHELL2), { m: plate([[2.9, -1.7, 0.9], [2.9, 1.7, 0.9], [2.6, 0, -3.2]], [0.5, 0, 0.1], SHELL), b: 0.9 }, ...[1, -1].map((q) => ({ m: turned([-0.2, q * 3.4, -0.6], [0, q, 0], [[0, 1.7], [0.9, 1.6]], GOLD, 6), b: 0.7 }))],
-      chest: [...[0, 1, 2].map((i) => ({ m: loft('z', 12, [[-0.7 + i * 1.5, 2.3 + i * 0.15, 2.8 + i * 0.25], [0.6 + i * 1.5, 2.6 + i * 0.15, 3.3 + i * 0.25], [0.9 + i * 1.5, 2 + i * 0.1, 2.6 + i * 0.2]], (q, a) => (q !== 0 ? FRAME : front(a, 0.5) ? SHELL2 : SHELL)), b: -0.2 + i * 0.05 })), CHEST((q, a) => (q === 3 ? SHELL2 : abs(a) > 2.5 ? FRAME : SHELL), 1.02),
-        ...[1, -1].map((q) => ({ m: plate([[4.15, q * 0.5, 5], [4.2, q * 1.4, 4.9], [3.2, q * 4.7, 9.4], [2.2, q * 3.4, 10.9]], [0.3, 0, 0.1], GOLD), b: 1.4 })),
-        { m: loft('x', 6, [[3.4, 2.5, 2.5, 7.4], [4.7, 2.3, 2.3, 7.4]], SHELL2, { ph: 0 }), b: 2 }, { m: loft('x', 6, [[4.4, 1.75, 1.75, 7.4], [5.1, 1.5, 1.5, 7.4]], GLOW, { ph: 0 }), b: 2.6 }, ...[1, -1].map((q) => ({ m: plate([[4.5, q * 2.1, 7], [3.7, q * 4.3, 8.4], [3.5, q * 4.2, 9.6], [4.4, q * 2, 8.4]], [0.3, 0, 0], GLOW), b: 2.4 }))],
-      cap: [0, 1].map(() => loft('z', 10, [[-2.7, 2.7, 2.3], [-1.8, 3, 2.5], [0.8, 2.6, 2.2], [2.1, 1.2, 1]], (q) => (q === 0 ? GOLD : SHELL))), thigh: [...THIGH(0.98), { m: loft('x', 8, [[7.4, 1.8, 1.7, 0.3], [8.4, 1.75, 1.65, 0.3]], GOLD), b: 0.3 }],
-      shin: [{ m: FRAMEROD(L2, 1), b: -1 }, { m: turned([1.2, 0, 1.3], [0, 0, 1], [[0, 1.6], [0.9, 1.3]], GOLD, 6), b: 0.9 }, { m: loft('x', 10, [[1.2, 1.5, 1.4, 0.1], [3, 2.2, 1.95, -0.4], [5.6, 1.85, 1.7, -0.1]], (q, a) => (abs(a) > 2.2 ? SHELL2 : SHELL)), b: 0.2 }, { m: loft('x', 10, [[5.2, 1.7, 1.6], [6.4, 2.2, 2.1], [8.8, 2.3, 2.2], [9.3, 1.8, 1.7]], (q) => (q === 0 ? GOLD : q === 2 ? GLOW : SHELL)), b: 1.2 }],
-      upper: UPPER(SHELL), fore: [FRAMEROD(A2, 0.9), { m: loft('x', 10, [[0.8, 1.4, 1.3], [2.4, 2.1, 1.95], [5.6, 2, 1.85], [6.2, 2.25, 2.1], [7.3, 2.1, 1.95]], (q) => (q >= 2 ? GOLD : SHELL)), b: 0.2 }],
-      hand: loft('x', 6, [[-0.7, 1.2, 1.2], [0.5, 1.65, 1.6], [1.6, 1.6, 1.5], [2.7, 1.1, 1]], (q) => (q === 1 ? GLOW : SHELL2)), foot: FOOT(GLOW, GOLD) }),
+    // Jet Armor: smooth plates, round chest core, gold upper arms and thighs. Flies flat out when it dashes
+    () => ({ fly: true, pelvis: [HIPS(SHELL), { m: plate([[2.9, -1.5, 0.9], [2.9, 1.5, 0.9], [2.6, 0, -3]], [0.4, 0, 0.1], SHELL2), b: 0.9 }],
+      chest: [...[0, 1, 2].map((i) => ({ m: loft('z', 12, [[-0.7 + i * 1.5, 2.3 + i * 0.15, 2.8 + i * 0.25], [0.6 + i * 1.5, 2.6 + i * 0.15, 3.3 + i * 0.25], [0.9 + i * 1.5, 2 + i * 0.1, 2.6 + i * 0.2]], (q, a) => (q !== 0 ? FRAME : front(a, 0.55) ? GOLD : SHELL)), b: -0.2 + i * 0.05 })), CHEST((q, a) => (abs(a) > 2.5 ? SHELL2 : SHELL), 1.04),
+        ...[1, -1].map((q) => ({ m: plate([[4.1, q * 1.6, 4.4], [3.4, q * 4, 5.4], [3.3, q * 4.5, 8.6], [2.6, q * 3.2, 10.6], [4, q * 2.2, 9.6]], [0.25, 0, 0.1], SHELL), b: 1.2 })),
+        { m: loft('x', 16, [[3.4, 2.5, 2.5, 7.1], [4.6, 2.3, 2.3, 7.1]], SHELL2), b: 2 }, { m: loft('x', 16, [[4.2, 2, 2, 7.1], [4.9, 1.8, 1.8, 7.1]], METAL), b: 2.4 }, { m: loft('x', 16, [[4.5, 1.65, 1.65, 7.1], [5.2, 1.35, 1.35, 7.1]], GLOW), b: 2.8 }],
+      cap: [0, 1].map(() => loft('z', 12, [[-2.6, 2.6, 2.2], [-1.6, 2.95, 2.5], [0.8, 2.6, 2.2], [2.1, 1.2, 1]], (q) => (q === 0 ? SHELL2 : SHELL))), thigh: THIGH(0.98, GOLD),
+      shin: [{ m: FRAMEROD(L2, 1), b: -1 }, { m: loft('x', 10, [[0.4, 1.7, 1.6, 0.2], [2.4, 2.35, 2, -0.2], [5.6, 1.85, 1.7, -0.1]], (q, a) => (abs(a) > 2.2 ? SHELL2 : SHELL)), b: 0.4 }, { m: loft('x', 10, [[5.2, 1.7, 1.6], [6, 2.15, 2], [8.8, 2.3, 2.2], [9.3, 1.8, 1.7]], (q) => (q === 0 ? SHELL2 : q === 2 ? GLOW : SHELL)), b: 1.2 }],
+      upper: UPPER(GOLD), fore: [FRAMEROD(A2, 0.9), { m: loft('x', 10, [[0.6, 1.4, 1.3], [2.4, 2.15, 2], [6, 2.05, 1.9], [7.3, 2.2, 2.05]], (q, a) => (q === 2 ? SHELL2 : SHELL)), b: 0.2 }],
+      hand: loft('x', 6, [[-0.7, 1.2, 1.2], [0.5, 1.65, 1.6], [1.6, 1.6, 1.5], [2.7, 1.1, 1]], (q) => (q === 1 ? GLOW : SHELL)), foot: FOOT(GLOW) }),
   ];
   const NECK = loft('z', 8, [[9.8, 1.4, 1.4, -0.1], [13.6, 1.3, 1.3, 0]], FRAME), JOINT = ball(1.75, METAL), JOINT2 = ball(1.45, METAL), HIPJ = ball(1.8, FRAME);
 
@@ -419,10 +449,10 @@
   });
   // ---- hinged back plates that fold open on a dash: [hinge, tip when folded, tip when open, outward normal], plus the mesh (x = hinge to tip)
   const FLAPS = {
-    3: () => [1, -1].flatMap((s) => [{ h: [-3.8, s * 1.5, 7.4], a: [-6.2, s * 5.6, -3.9], b: [-5.6, s * 8.6, 3.4], n: [-0.4, s * 0.5, 0.8], bias: 0.2, m: plate([[0, -2, 0], [0, 2, 0], [8.8, 2, 0], [8.6, -2.2, 0]], [0, 0, 0.35], SHELL, GLOW) },
-      { h: [-3.8, s * 1.4, 6], a: [-3, s * 2.6, -4], b: [-4.6, s * 7.4, -4.2], n: [-0.4, s * 0.5, 0.8], bias: 0, m: plate([[0, -1.2, 0], [0, 1.2, 0], [6.6, 1.1, 0], [7.4, -1.4, 0]], [0, 0, 0.3], SHELL2, GLOW) }]),
-    9: () => [1, -1].flatMap((s) => [{ h: [-3.9, s * 2.2, 9.6], a: [-1.4, s * 1.4, -5], b: [-4.4, s * 4.4, 3.6], n: [-1, 0, 0.2], bias: 0.7, m: plate([[0, -1.5, 0], [0, 1.5, 0], [5, 1, 0], [5.8, -0.4, 0], [4.6, -1.4, 0]], [0, 0, 0.4], SHELL, GOLD) },
-      { h: [-3.9, s * 2.4, 6.8], a: [-1.4, s * 1.6, -5], b: [-4.6, s * 4.6, -2], n: [-1, 0, 0.2], bias: 0.5, m: plate([[0, -1.2, 0], [0, 1.2, 0], [4, 0.8, 0], [4.8, -0.4, 0], [3.8, -1.2, 0]], [0, 0, 0.4], SHELL2, GOLD) }]),
+    3: () => [1, -1].flatMap((s) => [{ h: [-3.8, s * 1.5, 7.4], a: [-6.2, s * 5.6, -3.9], b: [-5.6, s * 8.6, 3.4], n: [s * 0.67, 0.74, 0], bias: 0.2, m: plate([[0, -2, 0], [0, 2, 0], [8.8, 2, 0], [8.6, -2.2, 0]], [0, 0, 0.35], SHELL, GLOW) },
+      { h: [-3.8, s * 1.4, 6], a: [-3, s * 2.6, -4], b: [-4.6, s * 7.4, -4.2], n: [s * 0.67, 0.74, 0], bias: 0, m: plate([[0, -1.2, 0], [0, 1.2, 0], [6.6, 1.1, 0], [7.4, -1.4, 0]], [0, 0, 0.3], SHELL2, GLOW) }]),
+    9: () => [1, -1].flatMap((s) => [{ h: [-3.9, s * 2.2, 9.6], a: [-1.4, s * 1.4, -5], b: [-4.4, s * 4.4, 3.6], n: [-1, 0, 0.2], bias: 0.7, m: plate([[0, -1.5, 0], [0, 1.5, 0], [5, 1, 0], [5.8, -0.4, 0], [4.6, -1.4, 0]], [0, 0, 0.4], SHELL, SHELL2) },
+      { h: [-3.9, s * 2.4, 6.8], a: [-1.4, s * 1.6, -5], b: [-4.6, s * 4.6, -2], n: [-1, 0, 0.2], bias: 0.5, m: plate([[0, -1.2, 0], [0, 1.2, 0], [4, 0.8, 0], [4.8, -0.4, 0], [3.8, -1.2, 0]], [0, 0, 0.4], GOLD, GOLD) }]),
   };
   // ---- blade hilts (worn on the hip when idle)
   const HILTS = [
@@ -444,7 +474,7 @@
     () => [{ m: turned([-5.2, -6, 3.4], [0, 1, 0], [[0, 1.6], [0.6, 2.3], [3, 2.3], [3.6, 2.45], [4.4, 2.45], [5, 2.3], [7, 2.3], [7.6, 2.45], [8.4, 2.45], [9, 2.3], [11.4, 2.3], [12, 1.6]], (q) => (q === 3 || q === 7 ? SHELL2 : CLOTH), 10), b: 0.4 }, { m: box(-3.8, 0, 8, 1, 2.8, 2.2, SHELL2, 0.85, 0.85), b: 0.4 }, { m: rod([-4.8, 2, 3], [-5.6, 3.4, 14.6], 0.45, 0.4, METAL), b: 0.3 }],
     () => [{ m: loft('x', 10, [[2.4, 1.3, 1.3, 9.8, -3.2], [3.6, 1, 1, 9.8, -3.2]], GLOW), b: 2.6 }],
     () => [{ m: box(-3.5, 0, 7.4, 0.8, 3, 1.4, SHELL2, 0.85, 0.85), b: 0.5 }, ...[1, -1].map((q) => ({ m: turned([-3.6, q * 2, 7.4], [-1, q * 0.3, 0.2], [[0, 1.4], [1.4, 1.2]], GLOW), b: 0.8 }))],
-    () => [{ m: box(-3.7, 0, 6.8, 0.7, 2.6, 2.4, SHELL2, 0.8, 0.85), b: 0.5 }, ...[1, -1].map((q) => ({ m: turned([-3.8, q * 1.5, 4.6], [-0.35, 0, -1], [[0, 1.1], [1.6, 1.3], [2, 1]], (e) => (e === 2 ? GLOW : GOLD), 6), b: 0.6 }))]);
+    () => [{ m: box(-3.7, 0, 6.8, 0.7, 2.6, 2.4, SHELL2, 0.8, 0.85), b: 0.5 }, ...[1, -1].map((q) => ({ m: turned([-3.8, q * 1.5, 4.6], [-0.35, 0, -1], [[0, 1.1], [1.6, 1.3], [2, 1]], (e) => (e === 2 ? GLOW : SHELL2), 8), b: 0.6 }))]);
   const CAPE = { on: 'chest', a0: -3.7, a1: -0.75, n: 8, k: 1, b: 2.6, mat: CLOTH, lining: SHELL2, rows: [[3.2, 5.6, 10.6, 0], [5, 8.2, 3, -0.4], [7, 9, -7, -1]] };
   HILTS.push(() => [loft('x', 8, [[-2.8, 0.8, 0.8], [2.4, 0.9, 0.9], [3.4, 1.8, 0.7]], (q) => (q === 1 ? GLOW : GUN))], () => [loft('x', 6, [[-3.4, 0.55, 0.55], [3, 0.6, 0.6], [3.4, 1.5, 1.5], [3.9, 1.4, 1.4]], (q) => (q === 2 ? GLOW : METAL))], () => []);
   const cache = {}; const part = (kind, list, i) => { const k = kind + i; return cache[k] || (cache[k] = (list[i] || list[0])()); };
@@ -461,10 +491,10 @@
 
   const newFoot = () => ({ x: 0, y: 0, yaw: 0, s: 1, fx: 0, fy: 0, fyaw: 0, z: 0 });
   const newState = (p, t) => ({ t, x: num(p.x), y: num(p.y), phase: 0, mv: 0, sx: 0, sy: 0, back: false, pyaw: null, breathe: (num(p.id) * 1.7) % TAU,
-    feet: [newFoot(), newFoot()], init: false, eye: 1, blinkT: 1.5 + num(p.id) * 0.9, dash: 0, down: 0, sp: new Float64Array(NS), sv: new Float64Array(NS), dashA: 9, brake: 0, swing: null, fin: 0, finV: 0, jet: 0, soles: [null, null], palm: null, swx: 0, swy: 0, sw2x: 0, sw2y: 0, legs: [], svx: 0, svy: 0 });
+    feet: [newFoot(), newFoot()], init: false, eye: 1, blinkT: 1.5 + num(p.id) * 0.9, dash: 0, down: 0, sp: new Float64Array(NS), sv: new Float64Array(NS), heat: 0, dashA: 9, brake: 0, swing: null, fin: 0, finV: 0, jet: 0, soles: [null, null], palm: null, swx: 0, swy: 0, sw2x: 0, sw2y: 0, legs: [], svx: 0, svy: 0 });
 
   // Servo springs: position + speed pairs, slightly underdamped so parts overshoot a touch and settle.
-  let J = 0; const S_PYAW = J++, S_CYAW = J++, S_HYAW = J++, S_LX = J++, S_LY = J++, S_HX = J++, S_HY = J++, S_Z = J++, NS = J;
+  let J = 0; const S_PYAW = J++, S_CYAW = J++, S_HYAW = J++, S_LX = J++, S_LY = J++, S_HX = J++, S_HY = J++, S_Z = J++, S_JZ = J++, S_JY = J++, S_JX = J++, S_JT = J++, NS = J;
   function spring(st, i, want, k, c, dt) {
     const q = st.sp, v = st.sv, n = Math.ceil(dt / 0.0085); for (let j = 0; j < n; j++) { const h = dt / n; v[i] += ((want - q[i]) * k - v[i] * c) * h; q[i] += v[i] * h; } return q[i];
   }
@@ -541,9 +571,9 @@
   function tilt(P, x, y, w, head = 0.5) { P[PTX] += x * w * 0.5; P[PTY] += y * w * 0.5; P[CTX] += x * w; P[CTY] += y * w; P[HTX] += x * w * head; P[HTY] += y * w * head; }
   // Blade angle around the aim over time: small wind-up, fast strike, a little overshoot, then it drifts back.
   const swingAt = (q) => { const k = clamp((q - 0.025) / 0.125, 0, 1); return -1.15 - 0.4 * smooth(q / 0.03) + 3.02 * (1 - Math.pow(1 - k, 2.2)) * smooth(k * 3) - 0.35 * smooth((q - 0.17) / 0.25); };
-  const root = { a: 0, x: 1, y: 0, z: 17, dz: 0 };
+  const root = { a: 0, x: 1, y: 0, z: 17, dz: 0, tuck: 0 };
   function actions(P, p, st, dt, yA, fly) {
-    const F0 = cos(yA), F1 = sin(yA), R0 = -F1, R1 = F0; root.a = 0; root.dz = 0; st.swing = null;
+    const F0 = cos(yA), F1 = sin(yA), R0 = -F1, R1 = F0; root.a = 0; root.dz = 0; root.tuck = 0; st.swing = null;
     // dash: coil onto the back foot, stretch into a long low lunge, then plant the front foot and brake
     const dashing = p.dashT > 0; if (dashing && st.dash < 0.3 && st.dashA > 0.1) st.dashA = 0; st.dashA += dt; st.dash += ((dashing ? 1 : 0) - st.dash) * damp(dashing ? 46 : 15, dt);
     if (dashing) st.brake = 1; else { st.brake = max(0, st.brake - dt / 0.3); if (p.vault || p.downed) st.brake = 0; }
@@ -555,7 +585,7 @@
       P[PTX] += D0 * 0.35 * w; P[PTY] += D1 * 0.35 * w; foot(P, LF, -D0 * 21 - S0 * 2.4, -D1 * 21 - S1 * 2.4, 13, 1.5, m, w); foot(P, RF, -D0 * 18.5 + S0 * 2.4, -D1 * 18.5 + S1 * 2.4, 9.5, 1.4, m, w);
       P[GX] += D0 * 9 * w; P[GY] += D1 * 9 * w; P[GZ] -= 2 * w; hand(P, LH, -D0 * 7 - S0 * 9, -D1 * 7 - S1 * 9, 15, w);
     } else if (st.dash > 0.01 && !p.vault) {
-      const w = st.dash, go = smooth(st.dashA / 0.075), m = st.dyaw || 0, D0 = cos(m), D1 = sin(m), rel = wrap(m - yA), py = yA + clamp(rel, -1.3, 1.3), ln = lerp(0.3, 0.72, go); P[Z_] -= lerp(8, 4.4, go) * w; P[X_] += D0 * lerp(-3, 2.5, go) * w; P[Y_] += D1 * lerp(-3, 2.5, go) * w; turn(P, PYAW, py, w); tilt(P, D0 * ln, D1 * ln, w, 0.25);
+      const w = st.dash, go = smooth((st.dashA - 0.02) / 0.09), m = st.dyaw || 0, D0 = cos(m), D1 = sin(m), rel = wrap(m - yA), py = yA + clamp(rel, -1.3, 1.3), ln = lerp(0.3, 0.72, go); P[Z_] -= lerp(8, 4.4, go) * w; P[X_] += D0 * lerp(-3, 2.5, go) * w; P[Y_] += D1 * lerp(-3, 2.5, go) * w; turn(P, PYAW, py, w); tilt(P, D0 * ln, D1 * ln, w, 0.25);
       foot(P, LF, D0 * lerp(3, 12, go), D1 * lerp(3, 12, go), lerp(1.5, 5.5, go), lerp(0.1, -0.35, go), py, w); foot(P, RF, -D0 * lerp(9, 18, go), -D1 * lerp(9, 18, go), lerp(0.4, 5, go), lerp(0.5, 1.25, go), py, w); P[GX] += D0 * lerp(1, 8, go) * w; P[GY] += D1 * lerp(1, 8, go) * w; P[GZ] -= lerp(6.5, 5, go) * w;
     }
     if (!dashing && st.brake > 0 && !p.vault) {            // recovery: weight thrown back against the slide, rising as it fades
@@ -570,7 +600,7 @@
       if (v.style === 'roll') {
         turn(P, PYAW, m, w); turn(P, CYAW, m, w); turn(P, HYAW, m, w); turn(P, GYAW, m, w); toward(P, Z_, 17, w); tilt(P, M0 * 1.05, M1 * 1.05, w, 0.7);
         foot(P, LF, M0 * 7 + M1 * 2.4, M1 * 7 - M0 * 2.4, 9, 0.5, m, w); foot(P, RF, M0 * 7 - M1 * 2.4, M1 * 7 + M0 * 2.4, 9, 0.5, m, w); toward(P, GX, M0 * 9, w); toward(P, GY, M1 * 9, w); toward(P, GZ, 17, w);
-        root.a = TAU * smooth(k); root.x = M0; root.y = M1; root.z = 17; root.dz = -7 * w;
+        root.a = TAU * smooth(k); root.x = M0; root.y = M1; root.z = 17; root.dz = -7 * w; root.tuck = w;
       } else if (v.style === 'hurdle') {
         const a = s > 0 ? RF : LF, b = s > 0 ? LF : RF; turn(P, PYAW, m, w * 0.8); tilt(P, M0 * 0.34, M1 * 0.34, w, 0.2);
         foot(P, a, M0 * 16, M1 * 16, lerp(15, 6, k), -0.35, m, w); foot(P, b, -M0 * 10 - S0 * 5, -M1 * 10 - S1 * 5, lerp(8, 13, k), 1.1, m, w);
@@ -578,7 +608,7 @@
       } else {
         // hip slide: sit on the edge, lean back on one planted hand and swing both straight legs round from the side to the front
         const th = lerp(-0.35, 1.5, smooth((k - 0.05) / 0.62)), dir = (a, r) => [S0 * cos(a) * r + M0 * sin(a) * r, S1 * cos(a) * r + M1 * sin(a) * r], drop = smooth((k - 0.7) / 0.3), A = dir(th, 19), B = dir(th - 0.3, 17), near = -S0 * R0 - S1 * R1 > 0 ? RH : LH;
-        if (st.vOf !== v) { st.vOf = v; st.vHand = near; }
+        root.tuck = 0.55 * w; if (st.vOf !== v) { st.vOf = v; st.vHand = near; }
         toward(P, Z_, lerp(4.6, 8, drop), w); toward(P, X_, 0, w); toward(P, Y_, 0, w); turn(P, PYAW, m + s * lerp(1.25, 0.05, smooth((k - 0.05) / 0.62)), w); P[KNEE] = lerp(P[KNEE], 0.1, w);
         const back = 0.86 - 0.55 * drop; P[CTX] += (-M0 * back - S0 * 0.34) * w; P[CTY] += (-M1 * back - S1 * 0.34) * w; P[HTX] += (M0 * 0.4 + S0 * 0.2) * w; P[HTY] += (M1 * 0.4 + S1 * 0.2) * w; P[PTX] -= M0 * 0.4 * w; P[PTY] -= M1 * 0.4 * w;
         foot(P, LF, A[0], A[1], lerp(5, 1, drop), -0.35, m + s * (PI / 2 - th), w); foot(P, RF, B[0], B[1], lerp(8.5, 2, drop), -0.35, m + s * (PI / 2 - th), w);
@@ -673,6 +703,11 @@
         ctx.fillStyle = pal.soft; trace(0.45); ctx.fill(); ctx.fillStyle = pal.hot; trace(0); ctx.fill();
       }, d); return;
     }
+    if (e.mouth && dirOf(head, 1, 0, 0)[1] > -0.75) putFn((ctx, ox, oy, pal) => {
+      const line = (t0, z0, t1, z1, bend) => { ctx.beginPath(); for (let i = 0; i < 7; i++) { const u = i / 6, a = lerp(t0, t1, u), th = clamp(a, seen - 1.4, seen + 1.4), q = at(head, e.of + cos(th) * (e.rf - 0.1), sin(th) * e.rs * 0.93, lerp(z0, z1, u) + bend * abs(u - 0.5)); ctx.lineTo(ox + q[0], oy + q[1] * KY - q[2]); } ctx.stroke(); };
+      ctx.strokeStyle = INK; ctx.lineWidth = 0.42; line(-0.5, e.mouth, 0.5, e.mouth, 0.25);
+      ctx.strokeStyle = pal.c[GOLD * TONES + 1]; ctx.lineWidth = 0.34; for (const s of [1, -1]) if (abs(s - seen) < 1.5) line(s * 1.02, 3.7, s * 0.78, 1.9, 0);      // mouth and cheek seams
+    }, d);
     for (const s of [1, -1]) {
       const n = e.flat ? dirOf(head, 1, 0, 0) : dirOf(head, cos(e.a) / e.rf, s * sin(e.a) / e.rs, 0); if (n[1] + KY * n[2] < 0.008) continue;
       putFn((ctx, ox, oy, pal) => {
@@ -680,7 +715,7 @@
         const trace = (gw, gh) => { ctx.beginPath(); for (let i = 0; i < 12; i++) { const a = i / 12 * TAU, cu = cos(a), sv = sin(a), u = sign(cu) * Math.pow(abs(cu), pw), v = sign(sv) * Math.pow(abs(sv), pw);
           const zz = e.z + v * (h + gh) + u * e.slant * 1.1 - (v > 0 ? squint * h * (0.9 - u * 0.9) : 0), th = e.flat ? 0 : clamp(s * (e.a + u * (ew + gw)), seen - 1.5, seen + 1.5);
           const q = e.flat ? at(head, e.flat, s * (e.a + u * (ew + gw * 4)), zz) : at(head, (e.of || 0) + cos(th) * (e.rf + 0.05), sin(th) * (e.rs + 0.05), zz); ctx.lineTo(ox + q[0], oy + q[1] * KY - q[2]); } ctx.closePath(); };
-        ctx.fillStyle = pal.soft; trace(0.09, 0.5); ctx.fill(); ctx.fillStyle = pal.hot; trace(0, 0); ctx.fill();
+        ctx.fillStyle = e.socket ? INK : pal.soft; trace(e.socket ? 0.08 : 0.09, e.socket ? 0.34 : 0.5); ctx.fill(); ctx.fillStyle = pal.hot; trace(0, 0); ctx.fill();
       }, d);
     }
   }
@@ -740,13 +775,14 @@
     for (let r = 0; r < R; r++) {
       const [rf, rs, z, of] = D.rows[r], k = D.k * r / (R - 1), row = [], sx = lerp(st.swx, st.sw2x, k * 0.6) * k, sy = lerp(st.swy, st.sw2y, k * 0.6) * k, lift = min(5, hypot(sx, sy) * 0.4);
       for (let i = 0; i < cols; i++) {
-        const a = D.a0 + (D.a1 - D.a0) * (full ? i + 0.5 : i) / N, c = cos(a), s = sin(a), q = at(fr, c * rf + of, s * rs, typeof z === 'function' ? z(c, s, i) : z);
+        const a = D.a0 + (D.a1 - D.a0) * (full ? i + 0.5 : i) / N, c = cos(a), s = sin(a), z0 = typeof z === 'function' ? z(c, s, i) : z, top = D.rows[0][2], cu = root.tuck * k * 1.5, len = (z0 - top) * (1 - root.tuck * k * 0.3),
+          q = at(fr, (c * rf + of) * (1 - root.tuck * k * 0.35) - len * sin(cu), s * rs * (1 - root.tuck * k * 0.25), top + len * cos(cu));    // in a roll the hem curls in around the legs
         if (r) {
           const fl = sin(t * 5 + i * 1.7 - r) * 0.35 * k * (1 + sp); q[0] += sx + c * fl; q[1] += sy + s * fl; q[2] += lift;
           if (D.on === 'pel') {
             const dx = q[0] - fr.o[0], dy = q[1] - fr.o[1], l = hypot(dx, dy) || 1, ux = dx / l, uy = dy / l; let out = l;
             for (const g of st.legs) { if (abs(g[2] - q[2]) > 6) continue; const gx = g[0] - fr.o[0], gy = g[1] - fr.o[1], d = gx * ux + gy * uy; if (d + 2 > out && abs(gx * uy - gy * ux) < 4) out = d + 2; }
-            if (q[2] < 0.6) { out += 0.6 - q[2]; q[2] = 0.6; }
+            if (q[2] < 0.6) { out += min(2.4, 0.6 - q[2]); q[2] = 0.6; }
             q[0] += ux * (out - l); q[1] += uy * (out - l);
           }
         }
@@ -776,6 +812,9 @@
     const head = bodyFrame(P[HYAW], P[HTX] + P[CTX] * 0.35, P[HTY] + P[CTY] * 0.35, at(chest, 0.1, 0, 12.3));
     if (!hd.top) { let z = 11; for (const q of hd.parts) { const V = (q.m || q).V; for (let i = 2; i < V.length; i += 3) z = max(z, V[i]); } hd.top = 32 + z; } st.top = hd.top;      // name tag clears tall heads
     putAll(suit.pelvis, pel); putAll(suit.chest, chest, 0.4); put(NECK, chest, 0); putAll(hd.parts, head, 1);
+    // loose parts (packs, shoulder caps) trail a little behind the chest: up and down, around, and in lean
+    const jz = clamp(spring(st, S_JZ, P[Z_], 620, 20, dt) - P[Z_], -1.6, 1.6) * 0.6, jy = clamp(-spring(st, S_JY, clamp(st.sv[S_CYAW] * 0.03, -0.35, 0.35), 700, 26, dt), -0.4, 0.4), jx = spring(st, S_JX, clamp(st.sv[S_LX] * 0.05, -0.2, 0.2), 500, 22, dt), jt = spring(st, S_JT, clamp(st.sv[S_LY] * 0.05, -0.2, 0.2), 500, 22, dt);
+    const loose = bodyFrame(P[CYAW] + jy, P[CTX] - jx, P[CTY] - jt, at(chest, 0, 0, jz));
     // legs
     st.legs.length = 0;
     for (let i = 0; i < 2; i++) {
@@ -790,7 +829,11 @@
     // gun and arms
     const gun = cache['g' + L.gun] || (cache['g' + L.gun] = (GUNS[L.gun] || GUNS.carbine)()), cp = cos(P[GPIT]), sp = sin(P[GPIT]), gy = P[GYAW];
     const gf = setBasis(frame(), [cos(gy) * cp, sin(gy) * cp, sp], [-sin(gy), cos(gy), 0], [-cos(gy) * sp, -sin(gy) * sp, cp], [P[GX], P[GY], P[GZ]]);
-    putAll(gun.parts, gf, 0.4);
+    putAll(gun.parts, gf, 0.4); st.heat += ((p.oh && !p.downed ? 1 : 0) - st.heat) * damp(9, dt); 
+    if (st.heat > 0.02) {
+      const a = at(gf, gun.muz * 0.62, 0, 0.7), b = at(gf, gun.muz, 0, 0.7), h = st.heat * (0.85 + 0.15 * sin(t * 23));
+      putFn((ctx, ox, oy) => { for (const [w, col] of [[5.5, 'rgba(255,90,30,0.3)'], [2.2, 'rgba(255,150,60,0.85)']]) { ctx.strokeStyle = col; ctx.globalAlpha = h; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(ox + a[0], oy + a[1] * KY - a[2]); ctx.lineTo(ox + b[0], oy + b[1] * KY - b[2]); ctx.stroke(); } ctx.globalAlpha = 1; }, depth(b) + 3);
+    }
     for (let i = 0; i < 2; i++) {
       const o = i ? RH : LH, sd = i ? 1 : -1, sh = at(chest, 0, sd * SHY, SHZ), grip = i ? at(gf, 0, 0, -1.4) : at(gf, gun.fore, 0, -1);
       const tgt = mixV([P[o], P[o + 1], P[o + 2]], grip, P[o + 3]), [el, ha] = ik(sh, tgt, A1, A2, dirOf(chest, -0.35, sd * 0.7, -0.75));
@@ -799,7 +842,7 @@
       const same = (q) => setBasis(frame(), dirOf(ff, 1, 0, 0), dirOf(ff, 0, 1, 0), dirOf(ff, 0, 0, 1), q); put(JOINT2, same(el), 0.4); put(suit.hand || handM, same(ha), 0.9);
       // shoulder: ball joint with a small shell cap that follows the arm halfway
       const up = norm(sub(sh, mixV(at(chest, 0, 0, 7), el, 0.4))), fx = dirOf(chest, 1, 0, 0), Yp = norm(cross(up, fx));
-      put(suit.cap[i], setBasis(frame(), cross(Yp, up), Yp, up, at(chest, 0, sd * (SHY + 0.2), SHZ + 0.2)), 1);
+      put(suit.cap[i], setBasis(frame(), cross(Yp, up), Yp, up, at(loose, 0, sd * (SHY + 0.2), SHZ + 0.2)), 1);
     }
     if (st.swing && st.swing.held) {                      // hilt in the fist, pointing along the blade
       const a = st.swing.aim + st.swing.off, r = BLADES[L.blade].r, ha = st.hand, dx = cos(a) * r - ha[0], dy = sin(a) * r - GROUND - (ha[1] * KY - ha[2]);
@@ -814,8 +857,8 @@
       putFn((ctx, ox, oy, pal) => { ctx.beginPath(); for (const q of pts) ctx.lineTo(ox + q[0], oy + q[1] * KY - q[2]); ctx.strokeStyle = INK; ctx.lineWidth = 2.8; ctx.stroke(); ctx.strokeStyle = pal.glow; ctx.lineWidth = 1.5; ctx.stroke(); }, depth(bb) + (dirOf(head, 1, 0, 0)[1] > 0 ? -4 : 4));
     }
     // back modules and cloth
-    putAll(part('p', PACKS, L.pack), chest, 0.4);
-    if (FLAPS[L.pack]) for (const q of part('f', FLAPS, L.pack)) { const k = st.fin, h = at(chest, q.h[0], q.h[1], q.h[2]), d = mixV(q.a, q.b, k); put(q.m, limbFrame(h, at(chest, q.h[0] + d[0], q.h[1] + d[1], q.h[2] + d[2]), dirOf(chest, q.n[0], q.n[1], q.n[2])), q.bias); }
+    putAll(part('p', PACKS, L.pack), loose, 0.4);
+    if (FLAPS[L.pack]) for (const q of part('f', FLAPS, L.pack)) { const k = st.fin, h = at(loose, q.h[0], q.h[1], q.h[2]), d = mixV(q.a, q.b, k); put(q.m, limbFrame(h, at(loose, q.h[0] + d[0], q.h[1] + d[1], q.h[2] + d[2]), dirOf(loose, q.n[0], q.n[1], q.n[2])), q.bias); }
     if (suit.fly && st.jet > 0.03) putJets(st, chest, t);
     const cape = L.pack === 7 ? CAPE : null;
     if (suit.drape || cape) {                              // cloth swing: damped spring driven by velocity, second stage lags
@@ -866,8 +909,10 @@
     if (num(p.hurtT) > 0.5) {                               // sparks
       ctx.strokeStyle = pal.hot; ctx.lineWidth = 1.1; ctx.beginPath(); const u = (0.85 - p.hurtT) / 0.35; for (let i = 0; i < 6; i++) { const a = i * 2.4 + num(p.id), r = 7 + u * 17; ctx.moveTo(px + cos(a) * r, py - 13 + sin(a) * r + u * u * 9); ctx.lineTo(px + cos(a) * (r + 5 * (1 - u)), py - 13 + sin(a) * (r + 5 * (1 - u)) + u * u * 9); } ctx.stroke();
     }
-    if (p.oh && !p.downed) for (let i = 0; i < 4; i++) {      // overheated: vents steam from the shoulders
-      const u = (t * 1.7 + i * 0.25) % 1; ctx.globalAlpha = 0.34 * (1 - u); ctx.fillStyle = '#dfeaf5'; ctx.beginPath(); ctx.arc(px + (i % 2 ? 7 : -7) + sin(t * 3 + i) * 2 * u, py - 22 - u * 18, 1.4 + u * 3.4, 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
+    if (st.heat > 0.02) {                                   // overheated: the barrel glows and steam blasts out of both shoulders (barrel glow: see build)
+      const h = st.heat;
+      ctx.fillStyle = '#e8f2fb'; for (let i = 0; i < 8; i++) { const u = (t * 1.9 + i * 0.125) % 1, sd = i % 2 ? 1 : -1, e = 1 - (1 - u) * (1 - u); ctx.globalAlpha = 0.5 * h * (1 - u) * min(1, u * 6); ctx.beginPath(); ctx.arc(px + sd * (6 + e * 10) + sin(t * 3 + i) * 1.5 * u, py - 19 - u * u * 17, 1.2 + e * 3.6, 0, TAU); ctx.fill(); }
+      ctx.globalAlpha = 1;
     }
     if (num(p.shield) > 0) {
       const g = ctx.createRadialGradient(px - 7, py - 20, 6, px, py - 11, 30); g.addColorStop(0, 'rgba(190,240,255,0.02)'); g.addColorStop(0.75, 'rgba(150,225,255,0.09)'); g.addColorStop(1, 'rgba(159,232,255,0.34)');
