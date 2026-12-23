@@ -43,7 +43,8 @@ still holding Monday shut so everyone can get out. The robots were built on the 
 1. **Characters:** polish the animations (slide vault, melee, dash) and lower the drawing cost in `hero.js`.
    Core, the locker and achievements already use this layout. Show the owner the sheet.
 2. **Menu theme:** menus are being redone as a warm robot workshop (`ui.js` first, then `feats.js` and `story.js`).
-   Steel Boy is redrawn (smooth helmet, gold faceplate, round chest light). He is close to a Marvel character, so change him before any public release or sale.
+   Steel Boy is redrawn (smooth helmet, gold faceplate, round chest light). The owner wants him as close to Iron Man as possible: this is a
+   personal game that will not be sold. If it is ever shared publicly, change him first.
    Monsters are all redrawn. Riptide and Cinderwisp are small at game size; make them bigger if they are hard to see.
 3. **Drawing speed.** Measure on a real graphics card. In software rendering, robots cost about 3 ms each and lighting 14 to 21 ms at 2x size.
    Ideas: fewer faces per robot part, merge the dark joints, lower light quality. Players can lower the lighting in Options.
