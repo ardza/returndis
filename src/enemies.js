@@ -1633,7 +1633,7 @@
     e.face = lerpAng(e.face, aimAt(e), Math.min(1, dt * 4));
     e.cd -= dt;
     if (e.cd <= 0) {
-      if (!inRange(e)) e.cd = 0.4;
+      if (!inRange(e) || bossHush(e)) e.cd = 0.4;
       else {
         e.cd = 2.8 / rate;
         e.cd2 = 1.1 / rate;
@@ -1751,13 +1751,19 @@
   // gyroscope, their lanterns light and its tentacles flare; while firing they spin hard. ---
   const GYRE_TEN = { n: 4, seg: 0.32, stiff: 6, wig: 0.35, wigP: 0.2, freq: 3, curlP: -0.15, floor: 3 };
   const GYRE_M = { shell: '#b39a7e', band: '#6d5578', ring: '#a98448', ten: '#6a4f7a', lamp: '#ffb03a' };
+  // A boss's minion waits while its boss rings the bell or replays, so those moves stand alone.
+  function bossHush(e) {
+    if (!e.minion) return false;
+    for (const b of G.enemies || []) if (b.isBoss && !b.dead && b.cur && (b.cur.label === 'bell' || b.cur.label === 'replay')) return true;
+    return false;
+  }
   function gyreThink(e, dt, rate) {
     wander(e, dt, 20);
     e.rot += dt * (e.on ? 2.4 : 0.6);
     if (!e.on) {
       e.cd -= dt;
       if (e.cd <= 0) {
-        if (!inRange(e)) { e.cd = 0.4; return; }
+        if (!inRange(e) || bossHush(e)) { e.cd = 0.4; return; }
         e.on = true;
         e.st = 2.0;
         e.fire = 0;
@@ -2585,26 +2591,29 @@
   // Limited summons (cap on extra enemies alive). Falls back to a flower ring at the cap.
   // Options: types, n, cap, col.
   const summon = (o) => Object.assign(summonF(o), { label: 'summon' });
+  // Calls up minions: one kind at a time (it alternates between o.types, but tops up the kind already
+  // out), at most o.cap alive solo and o.capCoop in co-op. At the cap it just rests.
   function summonF(o) {
     return (b, dt, s, rate) => {
       if (!s.done) {
         s.done = true;
-        const extra = (G.enemies || []).filter((e) => !e.isBoss && !e.dead).length;
-        const k = Math.min(o.n, (o.cap || 4) - extra);
+        // never while bell-frozen shots still hang in the air (or a replay is pending on them)
+        if (G.ebul.some((u) => u.frz0)) return true;
+        const alive = (G.enemies || []).filter((e) => !e.isBoss && !e.dead);
+        const cap = G.run && G.run.coop ? o.capCoop || 3 : o.cap || 2;
+        const kind = alive.length ? alive[0].type : o.types[(b.sumK = ((b.sumK == null ? -1 : b.sumK) + 1) % o.types.length)];
+        const k = Math.min(o.n, (o.per && o.per[kind]) || cap, cap) - alive.length;
         if (k > 0) {
           for (let i = 0; i < k; i++) {
             const p = pointNear(b.x, b.y, 260, 200, 30, 170);
-            G.spawnEnemy(o.types[i % o.types.length], p.x, p.y, { elite: false });
+            const m = G.spawnEnemy(kind, p.x, p.y, { elite: false });
+            if (m) m.minion = 1; // holds its fire while the boss rings the bell or replays
           }
           b.summonFx = 1;
           G.particles(b.x, b.y, 30, o.col, 240, 0.7, 3);
-          if (room(16)) G.ring(b.x, b.y, 16, Math.random() * TAU, 100, 8, o.col);
-        } else if (room(48)) {
-          const off0 = Math.random() * TAU;
-          G.ring(b.x, b.y, 24, off0, 170, 8, o.col);
-          G.ring(b.x, b.y, 24, off0 + Math.PI / 24, 115, 8, o.col);
+          if (room(12)) G.ring(b.x, b.y, 12, Math.random() * TAU, 100, 8, o.col);
+          kick(b, 1);
         }
-        kick(b, 1);
       }
       return s.t >= 1.0;
     };
@@ -2841,11 +2850,13 @@
         s.k = 0;
         s.f = 0.25;
         s.pods = [];
-        s.n = o.n * livePlayers().length; // the same number beside each player in co-op
+        // in co-op each player gets a few less, so the screen as a whole never fills with rings
+        const np = livePlayers().length;
+        s.n = np > 1 ? Math.ceil(o.n * 0.6) * np : o.n;
       }
       s.f -= dt;
       if (s.k < s.n && s.f <= 0) {
-        s.f += o.gap / rate / livePlayers().length;
+        s.f += o.gap / rate / Math.sqrt(livePlayers().length);
         const ps = livePlayers(), p = ps[s.k % ps.length];
         let t = null;
         for (let i = 0; i < 12 && !t; i++) {
@@ -2867,7 +2878,8 @@
         sig(b, { k: 'pod', x: lerp(pd.x0, pd.tx, k), y: lerp(pd.y0, pd.ty, k), h: b.r * 2 * (1 - k) + Math.sin(k * Math.PI) * 130, col: o.podCol });
         if (k >= 1) {
           pd.done = true;
-          if (room(o.ring)) gapRing(pd.tx, pd.ty, o.ring, o.gapN, Math.random() * TAU, o.speed, o.r, o.col);
+          const nr = livePlayers().length > 1 ? o.ring - 2 : o.ring; // co-op: slightly thinner rings
+          if (room(nr)) gapRing(pd.tx, pd.ty, nr, o.gapN, Math.random() * TAU, o.speed, o.r, o.col);
           G.particles(pd.tx, pd.ty, 16, o.podCol, 220, 0.5, 3);
           G.shake(3);
         }
@@ -3876,7 +3888,7 @@
         whip({ n: 2, reach: 400, sweep: 2.4, wind: 0.85, back: 0.6, dur: 0.85, step: 20, r: 9, col: C.orange }),
         strangle({ R0: 340, R1: 120, spacing: 19, gw: 0.6, wind: 1.1, dur: 2.6, r: 9, col: C.ember }),
         roots({ n: 5, spread: 0.36, len: 800, speed: 320, step: 30, life: 2.4, wind: 0.75, r: 9, col: C.gold }),
-        summon({ types: ['sporeling', 'sporeling'], n: 2, cap: 4, col: C.pink }),
+        summon({ types: ['sporeling'], n: 2, cap: 2, capCoop: 3, col: C.pink }),
         pods({ n: 5, gap: 0.38, fly: 0.9, near: [100, 160], ring: 14, gapN: 3, speed: 155, r: 8, col: C.pink, podCol: C.gold }),
       ],
     ],
@@ -4075,13 +4087,13 @@
         refract({ beams: 3, spread: 0.55, sweep: 1.1, reach: 900, wind: 1.1, dur: 1.8, step: 18, r: 8, col: C.ember }),
         burrow({ dives: 2, sink: 0.45, travel: 0.8, warn: 0.65, ring: 24, gapN: 4, speed: 155, r: 8, col: C.ember }),
         beam({ mirrors: 3, count: 2, wind: 1.0, on: 0.75, step: 18, r: 8, col: C.magenta }),
-        summon({ types: ['shardcaster', 'prism'], n: 2, cap: 4, col: C.magenta }),
+        summon({ types: ['shardcaster', 'prism'], n: 2, cap: 2, capCoop: 3, col: C.magenta }),
         shed({ n: 8, R: 140, peel: 0.55, hang: 1.1, frag: 4, fstep: 0.24, speed: 185, r: 7, col: C.violet }),
       ],
     ],
   };
   G.BOSSES[1] = {
-    name: 'GLASS LEVIATHAN', title: 'Tyrant of the Glass Expanse', hp: 5600, r: 46,
+    name: 'GLASS LEVIATHAN', title: 'Tyrant of the Glass Expanse', hp: 6000, r: 46,
     color: C.glass, bc: C.magenta,
     init(b) { bossInit(b); },
     update(b, dt, rate) { bossUpdate(b, dt, rate, LEVI); },
@@ -4253,7 +4265,7 @@
         hands({ hands: [{ len: 440, w: 1.3, gap: [0.52, 0.68] }, { len: 260, w: -0.8, gap: [0.42, 0.66] }], wind: 1.1, dur: 5.0, step: 18, r: 8, col: C.gold }),
         bell({ wind: 0.55, fly: 0.65, hold: 1.4, mul: 1.2, ring: { n: 28, speed: 125, r: 8, col: C.magenta }, fan: { n: 5, step: 0.2, speed: 170, r: 8, col: C.magenta } }),
         replay({ wind: 0.85, col: C.pale }),
-        summon({ types: ['lurewisp', 'gyre'], n: 2, cap: 4, col: C.magenta }),
+        summon({ types: ['lurewisp', 'gyre'], n: 2, cap: 2, capCoop: 3, per: { gyre: 1 }, col: C.magenta }),
         homing({ count: 2, n: 3, gap: 1.0, speed: 120, r: 12, col: C.magenta, home: 1.8, homeT: 1.6 }),
         replay({ wind: 0.85, col: C.pale }),
       ],
