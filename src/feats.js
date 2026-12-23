@@ -37,7 +37,7 @@
     // ---- combat
     { id: 'self_test', cat: 'combat', icon: 'bot', name: 'Power-On Self Test', desc: 'Defeat 10 enemies.', stat: 'kills', goal: 10, give: ['consumable:swarm_jar'] },
     { id: 'scrap_value', cat: 'combat', icon: 'gear', name: 'Scrap Value', desc: 'Defeat 100 enemies.', stat: 'kills', goal: 100, give: ['relic:orbit_drone'] },
-    { id: 'walking_disaster', cat: 'combat', icon: 'burst', name: 'Walking Disaster', desc: 'Defeat 500 enemies.', stat: 'kills', goal: 500, give: ['character:11'] },
+    { id: 'walking_disaster', cat: 'combat', icon: 'burst', name: 'Walking Disaster', desc: 'Defeat 500 enemies.', stat: 'kills', goal: 500, give: [] },
     { id: 'cutting_edge', cat: 'combat', icon: 'blade', name: 'Cutting Edge', desc: 'Defeat 15 enemies with your blade.', stat: 'melee', goal: 15, give: ['relic:kinetic_edge'] },
     { id: 'bullet_barber', cat: 'combat', icon: 'slice', name: 'Bullet Barber', desc: 'Cut down 60 bullets with your blade.', stat: 'cut', goal: 60, give: ['alt:bulwark'] },
     { id: 'big_game', cat: 'combat', icon: 'crosshair', name: 'Big Game', desc: 'Defeat 10 elite enemies.', stat: 'elites', goal: 10, give: ['graft:berserk_kernel'] },
@@ -48,7 +48,7 @@
     { id: 'weed_killer', cat: 'bosses', icon: 'thorn', name: 'Weed Killer', desc: () => `Defeat ${boss(0, 'the floor 1 boss')} on floor 1.`, stat: 'boss0', goal: 1, give: ['weapon:longbow'] },
     { id: 'handle_with_care', cat: 'bosses', icon: 'shard', name: 'Handle With Care', desc: () => `Defeat ${boss(1, 'the floor 2 boss')} on floor 2.`, stat: 'boss1', goal: 1, give: ['weapon:hailstorm'] },
     { id: 'short_meeting', cat: 'bosses', icon: 'timer', name: 'Short Meeting', desc: 'Defeat a boss in under 45 seconds.', stat: 'bossFast', goal: 1, give: [] },
-    { id: 'flawless', cat: 'bosses', icon: 'crown', name: 'Flawless Victory', desc: 'Defeat a boss without being hit.', stat: 'bossClean', goal: 1, give: ['character:12'] },
+    { id: 'flawless', cat: 'bosses', icon: 'crown', name: 'Flawless Victory', desc: 'Defeat a boss without being hit.', stat: 'bossClean', goal: 1, give: ['character:15'] },
     // ---- movement
     { id: 'up_and_over', cat: 'movement', icon: 'vault', name: 'Up and Over', desc: 'Vault over low cover 5 times.', stat: 'vaults', goal: 5, give: ['relic:dash_blade'] },
     { id: 'style_points', cat: 'movement', icon: 'star', name: 'Style Points', desc: 'Pull off all 3 vaults: roll, hurdle and slide.', stat: 'styles', goal: 3, give: ['character:4'] },
@@ -59,28 +59,30 @@
     { id: 'window_shopping', cat: 'weapons', icon: 'guns', name: 'Try Before You Buy', desc: 'Defeat enemies with 3 different guns.', stat: 'guns', goal: 3, give: ['weapon:pulsar'] },
     { id: 'favourite_toy', cat: 'weapons', icon: 'heart', name: 'Favourite Toy', desc: () => `Defeat 60 enemies with one gun other than the ${nameIn('WEAPONS', STARTER, 'starter')}.`, stat: 'gunBest', goal: 60, give: ['weapon:lumen'] },
     { id: 'top_shelf', cat: 'weapons', icon: 'chevrons', name: 'Top Shelf', desc: 'Pick up a gun of grade Mk III or better.', stat: 'grade', goal: 3, once: true, give: ['alt:sunder_beam'] },
-    { id: 'old_faithful', cat: 'weapons', icon: 'gun', name: 'Old Faithful', desc: () => `Defeat 100 enemies with the ${nameIn('WEAPONS', STARTER, 'starter gun')}.`, stat: 'gunStart', goal: 100, give: ['character:6'] },
+    { id: 'old_faithful', cat: 'weapons', icon: 'gun', name: 'Old Faithful', desc: () => `Defeat 100 enemies with the ${nameIn('WEAPONS', STARTER, 'starter gun')}.`, stat: 'gunStart', goal: 100, give: [] },
     // ---- exploration
     { id: 'here_we_go_again', cat: 'explore', icon: 'loop', name: 'Here We Go Again', desc: 'Start your second loop.', stat: 'loops', goal: 2, give: ['relic:panic_bloom'] },
+    { id: 'going_down', cat: 'explore', icon: 'depth', name: 'Going Down', desc: 'Reach floor 2.', stat: 'floorTop', goal: 2, once: true, give: ['character:6'] },
+    { id: 'the_deep_end', cat: 'explore', icon: 'wave', name: 'The Deep End', desc: 'Reach the drowned halls of floor 3.', stat: 'floorTop', goal: 3, once: true, give: ['character:16'] },
     { id: 'cartographer', cat: 'explore', icon: 'map', name: 'Cartographer', desc: 'Clear 20 combat rooms.', stat: 'rooms', goal: 20, give: ['alt:tesla_snare'] },
     { id: 'no_stone_unturned', cat: 'explore', icon: 'flag', name: 'No Stone Unturned', desc: 'Clear every combat room on a floor.', stat: 'sweep', goal: 1, give: ['character:5'] },
     { id: 'message_received', cat: 'explore', icon: 'log', name: 'Message Received', desc: 'Find a recorded log.', stat: 'logs', goal: 1, give: ['consumable:lodestone'] },
-    { id: 'archivist', cat: 'explore', icon: 'logs', name: 'Archivist', desc: 'Find 10 recorded logs.', stat: 'logs', goal: 10, give: ['character:9'] },
+    { id: 'archivist', cat: 'explore', icon: 'logs', name: 'Archivist', desc: 'Find 10 recorded logs.', stat: 'logs', goal: 10, give: ['character:7'] },
     // ---- glitched mods
     { id: 'works_on_my_machine', cat: 'glitched', icon: 'chip', name: 'Works on My Machine', desc: 'Install a glitched mod.', stat: 'glitched', goal: 1, give: ['graft:blink_drive'] },
     { id: 'unstable_build', cat: 'glitched', icon: 'chips', name: 'Unstable Build', desc: 'Carry 3 glitched mods at once.', stat: 'glitched', goal: 3, give: ['graft:rogue_daemon'] },
-    { id: 'fully_corrupted', cat: 'glitched', icon: 'glitch', name: 'Fully Corrupted', desc: 'Carry 5 glitched mods at once.', stat: 'glitched', goal: 5, give: ['character:10'] },
-    { id: 'bug_fix', cat: 'glitched', icon: 'wrench', name: 'Bug Fix', desc: 'Purge a Fault by finishing its task.', stat: 'faultsCleared', goal: 1, give: ['character:7'] },
+    { id: 'fully_corrupted', cat: 'glitched', icon: 'glitch', name: 'Fully Corrupted', desc: 'Carry 5 glitched mods at once.', stat: 'glitched', goal: 5, give: ['character:9'] },
+    { id: 'bug_fix', cat: 'glitched', icon: 'wrench', name: 'Bug Fix', desc: 'Purge a Fault by finishing its task.', stat: 'faultsCleared', goal: 1, give: [] },
     // ---- money
     { id: 'first_purchase', cat: 'money', icon: 'cart', name: 'Valued Customer', desc: 'Buy something from a shop.', stat: 'buys', goal: 1, give: ['relic:echo_lure'] },
     { id: 'nest_egg', cat: 'money', icon: 'coins', name: 'Nest Egg', desc: 'Hold 200 echoes at once.', stat: 'hold', goal: 200, give: ['graft:echo_furnace'] },
-    { id: 'big_spender', cat: 'money', icon: 'coin', name: 'Big Spender', desc: 'Spend 600 echoes in total.', stat: 'spent', goal: 600, give: [] },
+    { id: 'big_spender', cat: 'money', icon: 'coin', name: 'Big Spender', desc: 'Spend 400 echoes in total.', stat: 'spent', goal: 400, give: ['character:14'] },
     // ---- mastery
-    { id: 'fully_loaded', cat: 'mastery', icon: 'stack', name: 'Fully Loaded', desc: 'Carry 6 mods at once.', stat: 'mods', goal: 6, give: ['character:8'] },
-    { id: 'loopbreaker', cat: 'mastery', icon: 'loopbreak', name: 'Loopbreaker', desc: 'Escape: beat all three floors in one loop.', stat: 'depth', goal: 1, give: ['character:13'] },
-    { id: 'deeper_still', cat: 'mastery', icon: 'depth', name: 'Deeper Still', desc: 'Escape again at depth 2.', stat: 'depth', goal: 2, once: true, give: ['character:16'] },
-    { id: 'time_trial', cat: 'mastery', icon: 'timer', name: 'Time Trial', desc: 'Escape in under 25 minutes.', stat: 'winFast', goal: 1, give: ['character:14'] },
-    { id: 'held_together', cat: 'mastery', icon: 'glitch', name: 'Held Together by Bugs', desc: 'Escape while carrying 3 or more glitched mods.', stat: 'winGlitched', goal: 1, give: ['character:15'] },
+    { id: 'fully_loaded', cat: 'mastery', icon: 'stack', name: 'Fully Loaded', desc: 'Carry 6 mods at once.', stat: 'mods', goal: 6, give: ['character:13'] },
+    { id: 'loopbreaker', cat: 'mastery', icon: 'loopbreak', name: 'Loopbreaker', desc: 'Escape: beat all three floors in one loop.', stat: 'depth', goal: 1, give: ['character:12'] },
+    { id: 'deeper_still', cat: 'mastery', icon: 'depth', name: 'Deeper Still', desc: 'Escape again at depth 2.', stat: 'depth', goal: 2, once: true, give: ['character:11'] },
+    { id: 'time_trial', cat: 'mastery', icon: 'timer', name: 'Time Trial', desc: 'Escape in under 25 minutes.', stat: 'winFast', goal: 1, give: ['character:10'] },
+    { id: 'held_together', cat: 'mastery', icon: 'glitch', name: 'Held Together by Bugs', desc: 'Escape while carrying 3 or more glitched mods.', stat: 'winGlitched', goal: 1, give: ['character:8'] },
     { id: 'loopborn', cat: 'mastery', icon: 'star', name: 'Loopborn', desc: 'Earn 35 other achievements.', stat: 'earned', goal: 35, give: ['character:17'] },
     // ---- co-op (trophies)
     { id: 'better_together', cat: 'coop', icon: 'duo', name: 'Better Together', desc: 'Clear 5 combat rooms with a partner.', stat: 'coopRooms', goal: 5, give: [] },
@@ -109,7 +111,7 @@
   // First run with achievements on an older save: count what the player already did, quietly.
   function adopt(save, s) {
     const n = s.n, best = num(save.bestFloor), wins = num(save.wins);
-    n.kills = num(save.kills); n.loops = num(save.loops); n.logs = num(save.logsFound); n.depth = wins;
+    n.kills = num(save.kills); n.loops = num(save.loops); n.logs = num(save.logsFound); n.depth = wins; n.floorTop = wins ? 3 : best;
     if (best >= 2 || wins) n.boss0 = 1;
     if (best >= 3 || wins) n.boss1 = 1;
     if (isObj(save.prof)) for (const [id, k] of Object.entries(save.prof)) if (num(k) > 0) { s.by[id] = k; note(s, 'guns', id); }
@@ -234,6 +236,7 @@
     },
     loop_start(s) { raise(s, 'loops', num(G.save && G.save.loops) || num(s.n.loops) + 1);   // core has already counted this loop
     },
+    floor(s, i) { raise(s, 'floorTop', num(i.floor) + 1); },
     win(s, i) {
       raise(s, 'depth', Math.max(1, num(i.depth, 1)));
       if (num(i.time, 1e9) < 1500) add(s, 'winFast');
@@ -351,6 +354,7 @@
     plus(c) { P(c, -3.5, -11, 3.5, -11, 3.5, -3.5, 11, -3.5, 11, 3.5, 3.5, 3.5, 3.5, 11, -3.5, 11, -3.5, 3.5, -11, 3.5, -11, -3.5, -3.5, -3.5); soft(c, 0.35, () => c.fill()); c.stroke(); },
     scales(c) { L(c, 0, -11, 0, 10); L(c, -5, 10.5, 5, 10.5); L(c, -9, -7, 9, -7); for (const x of [-9, 9]) { L(c, x - 3.5, 2, x, -6, x + 3.5, 2); c.beginPath(); c.arc(x, 2, 3.5, 0, Math.PI); c.fill(); } },
     lock(c) { c.beginPath(); c.rect(-7, -1, 14, 11); soft(c, 0.85, () => c.fill()); c.beginPath(); c.arc(0, -2, 5, Math.PI, TAU); c.stroke(); },
+    wave(c) { for (const [y, k] of [[-6, 0.45], [0, 0.75], [6, 1]]) soft(c, k, () => { c.beginPath(); c.moveTo(-11, y); c.quadraticCurveTo(-7.5, y - 5, -3.7, y); c.quadraticCurveTo(0, y + 5, 3.7, y); c.quadraticCurveTo(7.5, y - 5, 11, y); c.stroke(); }); },
     // reward types
     alt(c) { O(c, 0, 0, 10); c.stroke(); P(c, 2, -8, -5, 1.5, -0.5, 1.5, -2, 8, 5, -1.5, 0.5, -1.5); c.fill(); },
     character(c) { P(c, -7, -4, -5, -11, 5, -11, 7, -4, 5, 1, -5, 1); c.stroke(); c.fillRect(-4, -7, 8, 3.2); c.beginPath(); c.moveTo(-11, 11); c.quadraticCurveTo(-10, 4, -4, 4); c.lineTo(4, 4); c.quadraticCurveTo(10, 4, 11, 11); c.closePath(); soft(c, 0.35, () => c.fill()); c.stroke(); },
@@ -374,13 +378,13 @@
     else icon(ctx, f.icon, x, y, r * 1.02, on ? '#ffffff' : A(DIM, 0.95));
   }
   // Head-and-shoulders picture of a character, drawn once by the hero art and kept.
-  const FACE_PX = 160, FACE_ZOOM = 5, FACE_Y = 1.3, faces = {};
+  const FACE_PX = 160, FACE_ZOOM = 4.4, FACE_Y = 1.3, faces = {};
   function portrait(i) {
     if (faces[i] !== undefined) return faces[i];
     faces[i] = null;
     if (!character(i) || !G.art.drawPlayer) return null;
     const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = FACE_PX;
-    const p = { id: 0, x: 0, y: 0, vx: 0, vy: 0, r: 10, aim: 1.1, look: { head: i, body: i, color: 0 }, color: CYAN, sinceFire: 9, meleeCd: 0, dashT: 0, inv: 0, hurtT: 0, shield: 0, z: 0, landT: 0, downed: false, vault: null, trail: [], flow: 0, overclockT: 0, heat: 0, hp: 100, maxHp: 100, weapon: { id: STARTER, grade: 1, traits: [] } };
+    const p = { id: 0, x: 0, y: 0, vx: 0, vy: 0, r: 10, aim: 1.1, look: { head: i, body: i, color: num(character(i).color) }, color: CYAN, sinceFire: 9, meleeCd: 0, dashT: 0, inv: 0, hurtT: 0, shield: 0, z: 0, landT: 0, downed: false, vault: null, trail: [], flow: 0, overclockT: 0, heat: 0, hp: 100, maxHp: 100, weapon: { id: STARTER, grade: 1, traits: [] } };
     try {
       for (let k = 0; k < 12; k++) {                        // a few frames so the pose settles
         g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, FACE_PX, FACE_PX); g.setTransform(FACE_ZOOM, 0, 0, FACE_ZOOM, FACE_PX / 2, FACE_PX * FACE_Y);

@@ -1,6 +1,6 @@
-// Automated full-loop playthrough at high speed. usage: node tools/playthrough.js <coop 0|1> <runs>
+// Automated full-loop playthrough at high speed. usage: node tools/playthrough.js <coop 0|1> <runs> <seconds per run, default 50>
 const { chromium } = require('playwright');
-const coop = process.argv[2] === '1', runs = +(process.argv[3] || 2);
+const coop = process.argv[2] === '1', runs = +(process.argv[3] || 2), limit = +(process.argv[4] || 50) * 1000;
 (async () => {
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 960, height: 640 } });
   p.on('console', m => { if (m.type() === 'error') console.log('ERR', m.text().slice(0, 600)); }); p.on('pageerror', e => console.log('PAGEERR', e.stack));
@@ -9,7 +9,7 @@ const coop = process.argv[2] === '1', runs = +(process.argv[3] || 2);
   for (let r = 0; r < runs; r++) {
     await p.evaluate(coop => { const d = G._dbg; d.S.coop = coop; d.newRun(); window.B = { t: 0, plan: null, rooms: 0, maxB: 0, maxE: 0, bad: 0, ms: 0, n: 0, log: [] }; }, coop);
     const t0 = Date.now(); let st;
-    while (Date.now() - t0 < 22000) {
+    while (Date.now() - t0 < limit) {
       st = await p.evaluate(() => {
         const d = G._dbg, B = window.B, D = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
         if (d.S.screen === 'log') { d.pressed.Enter = true; d.step(1 / 60); for (let k = 0; k < 40 && d.S.screen === 'log'; k++) { d.pressed.Enter = true; d.step(1 / 60); } B.logs = (B.logs || 0) + 1; }
@@ -34,7 +34,7 @@ const coop = process.argv[2] === '1', runs = +(process.argv[3] || 2);
               const k = go || boss; if (k) { for (const q0 of d.players) { q0.x = k === 'e' ? rm.w - 2 : k === 'w' ? 2 : rm.w / 2; q0.y = k === 's' ? rm.h - 2 : k === 'n' ? 2 : rm.h / 2; } }
             }
           }
-          d.step(1 / 60); if (i % 20 === 0) { const t = performance.now(); d.render(); B.ms += performance.now() - t; B.n++; }
+          d.step(1 / 60); if (i % 90 === 0) { const t = performance.now(); d.render(); B.ms += performance.now() - t; B.n++; }
           B.maxB = Math.max(B.maxB, G.ebul.length); B.maxE = Math.max(B.maxE, G.enemies.length);
           for (const q of d.players) if (!isFinite(q.x) || !isFinite(q.hp) || !isFinite(q.stats.dmg) || (rm === d.room && (q.x < -20 || q.x > G.W + 20 || q.y < -20 || q.y > G.H + 20))) { if (!B.bad++) B.log.push('bad player ' + JSON.stringify([q.x, q.y, q.hp, G.W, G.H])); }
         }

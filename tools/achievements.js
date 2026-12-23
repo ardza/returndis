@@ -34,7 +34,7 @@ const { chromium } = require('playwright');
     step('speed_cleaning', () => room({ time: 19 }), () => room({ time: 20.1 }));
     step('photo_finish', () => { d.players[0].hp = 8; room(); d.players[0].hp = 100; });
     step('weed_killer', () => E('boss_down', { floor: 0, noHit: false, time: 80 })); step('short_meeting', () => E('boss_down', { floor: 0, noHit: false, time: 40 }));
-    step('handle_with_care', () => E('boss_down', { floor: 1, noHit: false, time: 80 })); step('flawless', () => E('boss_down', { floor: 2, noHit: true, time: 80 }));
+    step('going_down', () => E('floor', { floor: 1 }), () => E('floor', { floor: 0 })); step('the_deep_end', () => E('floor', { floor: 2 })); step('handle_with_care', () => E('boss_down', { floor: 1, noHit: false, time: 80 })); step('flawless', () => E('boss_down', { floor: 2, noHit: true, time: 80 }));
     step('style_points', () => E('vault', { style: 'slide' }), () => { E('vault', { style: 'roll' }); E('vault', { style: 'hurdle' }); E('vault', { style: 'roll' }); });
     step('up_and_over', () => E('vault', { style: 'roll' }));
     step('in_the_zone', () => E('flow', { level: 5 }), () => E('flow', { level: 4 }));
