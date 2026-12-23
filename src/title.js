@@ -1,144 +1,167 @@
-// NUTS & BOLTZ — the home screen picture: a close shot of one brother in the dark, a forge fire moving in the glass of his visor.
+// NUTS & BOLTZ — the home screen picture: after the battle. One brother's head lies torn off in the sand of some planet, his sword stands behind it
+// with a strip of his scarf still on it, and a dead war machine smokes on the horizon.
 //
-// The still parts (src/title-art.js, made with trailer/title_shot.py) are one camera with one layer per light: fire from the left (A), fire from the
-// front (B), a faint cold edge (R) and the eyes (E). `map` says, for every point of the curved glass, which point of the fire he would see there,
-// so the fire is worked out live and bends over the visor like a real reflection. How hard the fire burns on each side also lights the metal.
+// The still parts (src/title-art.js, made with trailer/title_shot.py) come from one camera: dusk light (A) and low sun (B) for the ground, the head
+// and the sword, plus one layer for each light that still has power (two eyes, the strip in his ear) and one for the sparks at the torn neck (P).
+// What moves is worked out here: the camera slides a little (near things move more than far ones), wind drives sand, smoke and the cloth,
+// the power fails and comes back. With couch play on, the other brother stands on the rise behind.
 // G.titleScene.draw(ctx, { x, w, h, t, dt, still, two }) returns false until the picture is ready: the caller then shows a plain dark screen.
 (() => {
   'use strict';
-  const G = window.G, art = G.titleArt; if (!art) return;
+  const G = window.G, art = G.titleArt; if (!art || !art.head) return;
   const TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v), smooth = (a, b, v) => { v = clamp((v - a) / (b - a)); return v * v * (3 - 2 * v); };
-  const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
-  const P = {}; let ready = 0, failed = false; const NEED = ['A', 'B', 'R', 'E', 'mask'];
-  for (const k of NEED) { const im = new Image(); im.onload = () => { const c = canvas(im.naturalWidth, im.naturalHeight); c.getContext('2d').drawImage(im, 0, 0); P[k] = c; ready++; }; im.onerror = () => { failed = true; }; im.src = art[k]; }
+  const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
 
-  // ---- smooth noise that repeats, looked up from a small table
-  const N = 128, NO = new Float32Array(N * N);
-  { let s = 7; const r = () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; for (let i = 0; i < N * N; i++) NO[i] = r(); }
-  const noise = (x, y) => {
+  // ---- load the parts
+  const P = {}; let left = 0, failed = false, built = false;
+  const load = (k, src) => { left++; const im = new Image(); im.onload = () => { P[k] = im; left--; }; im.onerror = () => { failed = true; }; im.src = src; };
+  load('A', art.A); load('B', art.B); load('P', art.P.d); load('mate', art.mate.d); load('cloth', art.cloth.d); art.lights.forEach((l, i) => load('L' + i, l.d));
+  for (const n of ['head', 'sword']) { load(n + 'M', art[n].d); load(n + 'A', art[n].A); load(n + 'B', art[n].B); }
+  function build() {                                    // decoded once into canvases, so no frame has to wait for a picture
+    built = true; const flat = (im) => { const c = canvas(im.naturalWidth, im.naturalHeight); c.getContext('2d').drawImage(im, 0, 0); return c; };
+    for (const n of ['head', 'sword']) for (const l of 'AB') { const c = flat(P[n + l]), g = c.getContext('2d'); g.globalCompositeOperation = 'destination-in'; g.drawImage(P[n + 'M'], 0, 0); P[n + l] = c; }
+    for (const k of ['A', 'B', 'P', 'mate', 'cloth', ...art.lights.map((l, i) => 'L' + i)]) P[k] = flat(P[k]);
+    for (const i of [1, 2]) { const g = P['L' + i].getContext('2d'); g.globalCompositeOperation = 'multiply'; g.fillStyle = '#86beff'; g.fillRect(0, 0, 9999, 9999); g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.45; g.drawImage(P['L' + i], 0, 0); g.globalAlpha = 1; }   // a cold blue, brighter in the core
+    for (const i of [1, 2]) { const c = canvas(P['L' + i].width, P['L' + i].height), g = c.getContext('2d'); g.drawImage(P['L' + i], 0, 0); g.globalCompositeOperation = 'multiply'; g.fillStyle = '#ff5a3c'; g.fillRect(0, 0, c.width, c.height); P['G' + i] = c; }   // the red that comes loose when an eye tears
+  }
+
+  // ---- smooth noise that repeats
+  const N = 64, NO = new Float32Array(N * N); { let s = 7; for (let i = 0; i < N * N; i++) { s = (s * 16807) % 2147483647; NO[i] = s / 2147483647; } }
+  const noise = (x, y, wx = N) => {
     const xi = Math.floor(x), yi = Math.floor(y); let fx = x - xi, fy = y - yi; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
-    const a = xi & 127, b = (xi + 1) & 127, c = (yi & 127) << 7, d = ((yi + 1) & 127) << 7;
-    const p = NO[c + a], q = NO[d + a]; return p + (NO[c + b] - p) * fx + (q + (NO[d + b] - q) * fx - p - (NO[c + b] - p) * fx) * fy;
+    const a = ((xi % wx) + wx) % wx, b = (a + 1) % wx, c = (yi & 63) * N, d = ((yi + 1) & 63) * N, p = NO[c + a], q = NO[d + a]; return p + (NO[c + b] - p) * fx + (q + (NO[d + b] - q) * fx - p - (NO[c + b] - p) * fx) * fy;
   };
 
-  // ---- the fire, seen in the glass
-  const M = art.map, BW = M.w, BH = M.h, U = new Float32Array(BW * BH), V = new Float32Array(BW * BH);
-  { const bin = atob(M.d), n = BW * BH; for (let i = 0; i < n * 2; i++) { let v = bin.charCodeAt(i * 2) | (bin.charCodeAt(i * 2 + 1) << 8); if (v > 32767) v -= 65536; (i < n ? U : V)[i % n] = v / 4096; } }
-  const buf = canvas(BW, BH), bg = buf.getContext('2d'), img = bg.createImageData(BW, BH), px = img.data; for (let i = 3; i < px.length; i += 4) px[i] = 255;
-  // tongues of flame along the hearth: where, how wide, how tall, how fast
-  const TONGUES = [[-3.5, 0.50, 0.55, 1.05], [-2.75, 0.55, 0.95, 0.9], [-1.95, 0.60, 1.30, 0.96], [-1.15, 0.62, 1.62, 1.0], [-0.40, 0.56, 1.36, 0.88], [0.35, 0.54, 1.05, 1.08], [1.10, 0.50, 0.74, 0.95], [1.80, 0.44, 0.46, 1.1]];
-  const FLOOR = -0.80; let heatL = 0.8, heatR = 0.6;
-  const SW = 480, SH = 240, SU0 = -4, SU = 6.4, SV0 = -1.05, SV = 3.2, shade = new Float32Array(SW * SH), lit = new Float32Array(SW * SH), sc = canvas(SW, SH), sg = sc.getContext('2d', { willReadFrequently: true }); let mate = 0, shadeT = 9, any = false;
-  // Couch play: his brother walks in and stops with his back to the fire. A plain dark figure, posed from joints (in body heights, feet at 0).
-  function figure(g, x, y, H, t, go, side) {
-    const w = go * 11.5, mix = (a, b) => a + (b - a) * side, P2 = (a, b, c, d) => [mix(a, c), mix(b, d)];
-    const br = Math.sin(t * 1.5) * 0.004, sway = Math.sin(t * 0.55) * 0.006, bob = side * Math.abs(Math.cos(w)) * 0.018;
-    const leg = (sg2, hx, kx, fx) => { const a = Math.sin(w) * sg2 * 0.36, lift = Math.max(0, Math.cos(w) * sg2) * 0.10, sx = Math.sin(a) * 0.5, sy = lift; const kn = [sx * 0.5 + 0.045 + lift * 0.5, 0.265 + lift * 0.55]; return [P2(hx + sway, 0.50, 0, 0.50 + bob), P2(kx + sway * 0.5, 0.265, kn[0], kn[1]), P2(fx, 0.035, sx, 0.035 + sy)]; };
-    const arm = (sg2, sx, ex, ey, hx, hy) => { const a = -Math.sin(w) * sg2 * 0.42; return [P2(sx + sway, 0.79 + br, 0.0, 0.79 + bob), P2(ex + sway, ey + br, Math.sin(a) * 0.17, 0.62 + bob), P2(hx + sway, hy, Math.sin(a) * 0.20 + 0.09, 0.47 + bob)]; };
-    const S = ([a, b]) => [x + a * H, y - b * H];
-    const limb = (p, q, r1, r2) => { const [ax, ay] = S(p), [bx, by] = S(q), d = Math.hypot(bx - ax, by - ay) || 1, nx = -(by - ay) / d, ny = (bx - ax) / d, a = r1 * 1.26 * H, b = r2 * 1.26 * H; g.beginPath(); g.moveTo(ax + nx * a, ay + ny * a); g.lineTo(bx + nx * b, by + ny * b); g.lineTo(bx - nx * b, by - ny * b); g.lineTo(ax - nx * a, ay - ny * a); g.closePath(); g.fill(); g.beginPath(); g.arc(ax, ay, a, 0, TAU); g.arc(bx, by, b, 0, TAU); g.fill(); };
-    const L = leg(1, -0.052, -0.088, -0.112), R = leg(-1, 0.052, 0.078, 0.098), A1 = arm(-1, -0.128, -0.198, 0.635, -0.150, 0.505), A2 = arm(1, 0.128, 0.182, 0.62, 0.196, 0.455);
-    for (const q of [L, R]) { limb(q[0], q[1], 0.046, 0.031); limb(q[1], q[2], 0.036, 0.024); const f = q[2], o = q === L ? -1 : 1; limb([f[0], f[1] - 0.012], [f[0] + mix(o * 0.030, 0.062), f[1] - 0.020], 0.024, 0.016); }
-    limb(A1[0], A1[1], 0.036, 0.026); limb(A1[1], A1[2], 0.029, 0.022);
-    limb(A2[0], A2[1], 0.036, 0.030); limb(A2[1], A2[2], 0.040, 0.046); limb(A2[2], [A2[2][0] + mix(0.010, 0.05), A2[2][1] - mix(0.13, 0.10)], 0.043, 0.036);      // the gun arm: heavier, and longer
-    const top = 0.80 + mix(br, bob), hw = mix(0.138, 0.088), ww = mix(0.076, 0.062), hx = mix(sway, 0.012), low = mix(0.50, 0.50 + bob); g.beginPath(); for (const [i, p] of [[-hw, top + 0.030], [hw, top + 0.030], [hw * 1.05, top - 0.07], [ww, 0.60], [ww * 1.25, low - 0.02], [-ww * 1.25, low - 0.02], [-ww, 0.60], [-hw * 1.05, top - 0.07]].entries()) g[i ? 'lineTo' : 'moveTo'](...S([p[0] + hx, p[1]])); g.closePath(); g.fill();
-    for (const o of [-1, 1]) limb([hx + o * mix(0.128, 0.018), top + 0.004], [hx + o * mix(0.150, 0.02), top - 0.045], 0.044, 0.030);
-    limb([hx, top], [hx, top + 0.06], 0.026, 0.026);
-    const cy = top + 0.140, look = mix(Math.sin(t * 0.37) > 0.55 ? 0.010 : 0, 0.022), hr = 0.074; limb([hx + look, cy + 0.050], [hx + look, cy - 0.022], hr * 0.96, hr * 0.80);
-    for (const o of [-1, 1]) limb([hx + look * 0.5 + o * mix(0.082, 0.004), cy + 0.012], [hx + look * 0.5 + o * mix(0.082, 0.004), cy - 0.016], 0.018, 0.018);
-    limb([hx + look * 0.5 + mix(0.084, -0.02), cy + 0.02], [hx + look * 0.5 + mix(0.092, -0.035), cy + 0.140], 0.007, 0.005);
-    if (side < 0.6) { g.fillStyle = '#f00'; const bl = (t % 5.3) < 0.14 ? 0.15 : 1; for (const o of [-1, 1]) { const [ex, ey] = S([hx + look * 1.6 + o * 0.030, cy - 0.004]); g.beginPath(); g.ellipse(ex, ey, 0.017 * H, 0.0105 * H * bl, o * 0.12, 0, TAU); g.fill(); } g.fillStyle = '#000'; }
+  // ---- sand on the wind: long soft streaks that repeat sideways, made once
+  const SW = 512, SH = 96;
+  function streaks(seed, fine = 1) {
+    const c = canvas(SW, SH), g = c.getContext('2d'), im = g.createImageData(SW, SH), d = im.data;
+    for (let y = 0, i = 0; y < SH; y++) for (let x = 0; x < SW; x++, i += 4) {
+      const v = y / SH, wob = (noise(x / 64, seed + 5, 8) - 0.5) * 9, a = noise(x / 64, (y + wob) / (7 / fine) + seed, 8), b = noise(x / 32, (y + wob) / (3.2 / fine) + seed * 3, 16), e = noise(x / 128, seed * 7 + y / 40, 4);
+      const k = smooth(0.52, 1.0, a * 0.55 + b * 0.35 + e * 0.35) * smooth(0, 0.35, v) * smooth(1, 0.65, v); d[i] = 255; d[i + 1] = 186; d[i + 2] = 124; d[i + 3] = 255 * k;
+    }
+    g.putImageData(im, 0, 0); return c;
   }
-  function shapes(t) {
-    any = mate > 0.01; if (!any) return; const k = SW / SU, e = 1 - (1 - mate) * (1 - mate) * (0.4 + 0.6 * (1 - mate)); sg.clearRect(0, 0, SW, SH); sg.fillStyle = '#000';
-    figure(sg, (-2.75 + 2.25 * e - SU0) * k, SH - (FLOOR - 0.10 - SV0) / SV * SH, 1.13 * k, t, e, 1 - smooth(0.80, 1, mate));
-    const d = sg.getImageData(0, 0, SW, SH).data; for (let i = 0; i < SW * SH; i++) { shade[i] = d[i * 4 + 3] / 255; lit[i] = d[i * 4] / 255 * shade[i]; }
+  const ST = [streaks(1), streaks(23), streaks(9, 0.22), streaks(41, 0.3)];                 // the last two are softer: far away it is only haze
+  function sheet(ctx, i, x, w, y, h, len, shift, a) {   // one low sheet of blowing sand across the whole picture
+    if (a < 0.004) return; ctx.globalAlpha = a; let q = -(((-shift % len) + len) % len); for (let X = x + q; X < x + w; X += len) ctx.drawImage(ST[i], X, y, len + 0.5, h);
   }
-  const at = (a, u, v) => { const x = (u - SU0) / SU * SW - 0.5, y = SH - (v - SV0) / SV * SH - 0.5; if (x < 0 || y < 0 || x >= SW - 1 || y >= SH - 1) return 0; const p = x | 0, b = y | 0, fx = x - p, fy = y - b, i = b * SW + p; return (a[i] * (1 - fx) + a[i + 1] * fx) * (1 - fy) + (a[i + SW] * (1 - fx) + a[i + SW + 1] * fx) * fy; };
-  // near the rim the glass squeezes the whole room into a few points: let that melt away instead of sparkling
-  const CLEAR = new Float32Array(BW * BH); for (let i = 0; i < BW * BH; i++) { const x = i % BW, a = x ? i - 1 : i, b = x < BW - 1 ? i + 1 : i, c = i >= BW ? i - BW : i, d = i < BW * (BH - 1) ? i + BW : i, g = Math.hypot(U[b] - U[a], V[b] - V[a]) + 0.5 * Math.hypot(U[d] - U[c], V[d] - V[c]); CLEAR[i] = smooth(0.62, 0.10, g * BW / 224); }
-  const ramp = (a, b, v) => { v = v <= a ? 0 : v >= b ? 1 : (v - a) / (b - a); return v * v * (3 - 2 * v); };
-  function burn(t) {
-    let sl = 0, sr = 0, nl = 1, nr = 1;
-    const T = TONGUES.map((q, i) => { const g = 0.82 + 0.36 * noise(t * 0.55 * q[3] + i * 17.3, i * 3.1); return { x: q[0] + (noise(t * 0.4, i * 7.7) - 0.5) * 0.16, w: q[1], h: q[2] * g, s: q[3], k: i * 11.7 }; });
-    for (let i = 0, j = 0; i < BW * BH; i++, j += 4) {
-      const u = U[i], v = V[i]; if (u > 7) { px[j] = px[j + 1] = px[j + 2] = 0; continue; }
-      const y = v - FLOOR; let c = 0;
-      if (y > -0.05 && y < 2.4) {
-        // the whole fire leans and curls: bend the space it lives in, more the higher it goes
-        const bend = (noise(u * 1.3 + 40, y * 1.7 - t * 1.25) - 0.5) * 0.62 * smooth(0, 1.1, y), fine = noise(u * 5.2 + bend * 3, y * 3.4 - t * 3.1), mid = noise(u * 2.5 + 9, y * 1.9 - t * 2.0);
-        for (const q of T) {
-          const d = Math.abs(u + bend - q.x) / q.w; if (d > 1.7) continue;
-          const yy = y / q.h, edge = 1 - yy * (0.72 + 0.62 * (1 - mid)) - d * d * (0.62 + yy * 1.9) - (1 - fine) * (0.14 + 0.62 * yy);
-          if (edge > 0) c += edge * (1.05 + 0.75 * edge) * (0.80 + 0.45 * fine);
-        }
-        c *= smooth(-0.05, 0.05, y) * (0.30 + 0.70 * smooth(-0.05, 0.22 + 0.45 * smooth(0.2, 1.2, u), y)); if (u > 0.2) c *= 1 - smooth(0.2, 1.1, u) * (1 - smooth(-0.05, 0.40, y));
+
+  // ---- smoke: a few soft, uneven puffs, each one a slow life from the wreck upward
+  const puffs = [0, 1, 2].map((s) => { const c = canvas(96, 96), g = c.getContext('2d'), im = g.createImageData(96, 96), d = im.data; for (let y = 0, i = 0; y < 96; y++) for (let x = 0; x < 96; x++, i += 4) { const r = Math.hypot(x - 47.5, y - 47.5) / 47.5, n = noise(x / 24 + s * 9, y / 24 + s * 5) * 0.75 + noise(x / 12 + s * 3, y / 12 + 20) * 0.25; d[i] = 34; d[i + 1] = 24; d[i + 2] = 25; d[i + 3] = 255 * smooth(1, 0.0, r + (0.5 - n) * 0.8) * smooth(1, 0.8, r); } g.putImageData(im, 0, 0); return c; });
+  const soft = (r, g, b) => { const c = canvas(64, 64), k = c.getContext('2d'), q = k.createRadialGradient(32, 32, 0, 32, 32, 32); q.addColorStop(0, `rgba(${r},${g},${b},1)`); q.addColorStop(0.35, `rgba(${r},${g},${b},.38)`); q.addColorStop(1, `rgba(${r},${g},${b},0)`); k.fillStyle = q; k.fillRect(0, 0, 64, 64); return c; };
+  const ember = soft(255, 120, 40), blue = soft(110, 170, 255), dust = soft(214, 142, 88);
+  const FIRES = [{ x: 0.505, y: 0.300, n: 15, r: 0.030, up: 0.36, go: 0.20, s: 0.030, a: 0.34 }, { x: 0.585, y: 0.315, n: 9, r: 0.018, up: 0.24, go: 0.15, s: 0.037, a: 0.24 }];
+  function smoke(ctx, W, H, gust) {
+    for (const [j, f] of FIRES.entries()) {
+      const fl = 0.55 + 0.45 * noise(clk * 3.1, 3 + j) * (0.7 + 0.6 * noise(clk * 9, 9 + j)); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.42 * fl; const R = f.r * H * 2.6; ctx.drawImage(ember, f.x * W - R, f.y * H - R * 0.55, R * 2, R * 1.1); ctx.globalCompositeOperation = 'source-over';
+      for (let i = 0; i < f.n; i++) {
+        const q = clk * f.s + i / f.n, l = q % 1, id = Math.floor(q) * 13 + i * 7, e = 1 - Math.pow(1 - l, 1.5), r = (f.r + 0.085 * l) * H * (0.85 + 0.4 * ((id * 0.618) % 1));
+        const x = f.x * W + (f.go * l * l + (0.5 - noise(l * 3 + id, 4)) * 0.035 * l) * W + drift * l * 0.02 * W, y = (f.y - f.up * e) * H; ctx.globalAlpha = f.a * smooth(0, 0.10, l) * smooth(1, 0.35, l);
+        ctx.save(); ctx.translate(x, y); ctx.rotate(id + l * 1.3); ctx.drawImage(puffs[id % 3], -r, -r, r * 2, r * 2); ctx.restore();
       }
-      const ember = y < 0.16 && y > -0.30 && u > -4.4 && u < 2.5 ? smooth(1, 0, Math.abs(y + 0.06) / 0.24) * smooth(-4.4, -3.4, u) * smooth(2.5, 1.7, u) * (0.12 + 0.75 * noise(u * 7, y * 12) * (0.6 + 0.5 * noise(u * 3 + 50, t * 0.7))) : 0;
-      const glow = Math.exp(-((u + 0.8) * (u + 0.8)) * 0.16 - (y - 0.6) * (y - 0.6) * 0.40) * 0.20;                                     // warm smoke behind it
-      if (c > 0.05) { const q = Math.min(c, 1.4); if (u < -0.8) { sl += q; nl++; } else { sr += q; nr++; } }
-      const k = (any ? 1 - 0.97 * at(shade, u, v) : 1) * CLEAR[i], e = Math.max(0, ember) * k, el = any ? at(lit, u, v) : 0;
-      const lx = (u + 0.9) / 0.95, ly = (v - 2.35) / 0.17, L = Math.exp(-lx * lx * lx * lx - ly * ly) * 0.75 + Math.exp(-lx * lx * 0.6 - ly * ly * 0.06) * 0.07;            // a lamp far above
-      px[j] = Math.min(255, 255 * ((ramp(-0.02, 0.98, c) + glow) * k + e * 0.95 + L + el * 0.55)); px[j + 1] = Math.min(255, 255 * ((ramp(0.14, 2.25, c) * 0.90 + glow * 0.36) * k + e * 0.24 + L * 0.74 + el * 0.9)); px[j + 2] = Math.min(255, 255 * ((ramp(1.0, 2.6, c) * 0.70 + glow * 0.12) * k + e * 0.04 + L * 0.42 + el));
-    }
-    bg.putImageData(img, 0, 0);
-    return [sl / (BW * BH) * 9, sr / (BW * BH) * 9];
-  }
-  // where a point of the fire shows up in the glass (for sparks): a coarse table made once from the map
-  const GX = 96, GY = 64, INV = new Int32Array(GX * GY).fill(-1);
-  for (let i = 0; i < BW * BH; i++) { const a = Math.floor((U[i] + 3) / 5 * GX), b = Math.floor((V[i] + 1) / 3 * GY); if (a >= 0 && a < GX && b >= 0 && b < GY) INV[b * GX + a] = i; }
-  const glass = canvas(art.box[2], art.box[3]), gg = glass.getContext('2d');
-  const sparks = [], embers = []; let spawn = 0, clk = 0, blinkAt = 3.6, seeded = false;
-
-  function drawGlass(dt) {
-    const w = glass.width, h = glass.height; gg.globalCompositeOperation = 'source-over'; gg.globalAlpha = 1; gg.imageSmoothingEnabled = true; gg.imageSmoothingQuality = 'high'; gg.clearRect(0, 0, w, h); gg.drawImage(buf, 0, 0, w, h);
-    spawn -= dt; if (spawn <= 0 && dt > 0) { spawn = 0.10 + Math.random() * 0.4; sparks.push({ u: -2.6 + Math.random() * 3.4, v: FLOOR + 0.35 + Math.random() * 0.5, vx: (Math.random() - 0.5) * 0.35, vy: 0.55 + Math.random() * 0.8, t: 0, l: 0.9 + Math.random() * 1.2, s: Math.random() * 9 }); }
-    gg.globalCompositeOperation = 'lighter'; gg.lineCap = 'round';
-    for (let i = sparks.length; i--;) {
-      const s = sparks[i]; s.t += dt; if (s.t > s.l) { sparks.splice(i, 1); continue; } s.u += (s.vx + Math.sin(s.t * 5 + s.s) * 0.35) * dt; s.v += s.vy * dt;
-      const a = Math.floor((s.u + 3) / 5 * GX), b = Math.floor((s.v + 1) / 3 * GY), k = a >= 0 && a < GX && b >= 0 && b < GY ? INV[b * GX + a] : -1; if (k < 0) continue;
-      const x = (k % BW + 0.5) / BW * w, y = (Math.floor(k / BW) + 0.5) / BH * h; if (s.x == null) { s.x = x; s.y = y; } const m = 1 - Math.exp(-dt * 14), ox = s.x, oy = s.y; s.x += (x - s.x) * m; s.y += (y - s.y) * m;
-      const f = 1 - s.t / s.l; gg.strokeStyle = `rgba(255,${150 + 80 * f | 0},${70 * f | 0},${0.9 * f})`; gg.lineWidth = 1.8; if (Math.hypot(s.x - ox, s.y - oy) > 10) continue; gg.beginPath(); gg.moveTo(ox, oy); gg.lineTo(s.x + 0.01, s.y - 0.8); gg.stroke();
-    }
-    gg.globalCompositeOperation = 'destination-in'; gg.drawImage(P.mask, 0, 0, w, h);
-  }
-
-  const dot = canvas(64, 64); { const g = dot.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,214,150,1)'); r.addColorStop(0.16, 'rgba(255,150,60,.75)'); r.addColorStop(0.45, 'rgba(255,90,20,.16)'); r.addColorStop(1, 'rgba(255,60,0,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); }
-  const blob = canvas(64, 64); { const g = blob.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,130,50,.5)'); r.addColorStop(0.7, 'rgba(255,110,36,.42)'); r.addColorStop(0.9, 'rgba(255,90,24,.10)'); r.addColorStop(1, 'rgba(255,80,0,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); }
-  const haze = canvas(96, 96); { const g = haze.getContext('2d'), r = g.createRadialGradient(48, 48, 0, 48, 48, 48); r.addColorStop(0, 'rgba(255,104,28,.34)'); r.addColorStop(0.5, 'rgba(190,62,14,.10)'); r.addColorStop(1, 'rgba(120,30,0,0)'); g.fillStyle = r; g.fillRect(0, 0, 96, 96); }
-  function air(ctx, x, w, h, dt) {           // embers that drift past the lens: a few sharp ones, a few big soft ones close by
-    if (!seeded) { seeded = true; for (let i = 0; i < 16; i++) embers.push({ x: Math.random(), y: Math.random(), z: i < 4 ? 1 : 0.15 + Math.random() * 0.4, s: Math.random() * 99, v: 0.5 + Math.random() }); }
-    for (const e of embers) {
-      e.y -= dt * (0.018 + 0.030 * e.v) * (0.6 + e.z); e.x += dt * (0.008 + 0.012 * Math.sin(clk * 0.35 + e.s)); if (e.y < -0.06) { e.y = 1.06; e.x = Math.random(); } if (e.x > 1.05) e.x = -0.05;
-      const life = smooth(1.05, 0.75, e.y) * smooth(0, 0.35, e.y), fl = 0.65 + 0.35 * Math.sin(clk * (2 + e.v) + e.s), r = e.z === 1 ? 15 + e.v * 8 : 3 + e.z * 6, a = (e.z === 1 ? 0.10 : 0.55) * life * fl; if (a < 0.01) continue;
-      ctx.globalAlpha = a; ctx.drawImage(e.z === 1 ? blob : dot, x + e.x * w - r, e.y * h - r, r * 2, r * 2);
     }
   }
 
-  const halo = canvas(64, 64); { const g = halo.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(90,170,255,1)'); r.addColorStop(1, 'rgba(40,90,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); }
-  const EY = art.eyes;                                                       // the two eyes in the picture: middle and half size
+  // ---- state
+  let clk = 0, drift = 0, wind = 0.4, roll = 0, flap = 0, mate = 0, sparkAt = 2.2, burst = 0, flash = 0, hop = 0, seeded = false;
+  const grains = [], sparks = [], HZ = 0.262, FOOT = 0.80;             // the horizon, and where the head touches the ground (parts of the picture's height)
+  const newGrain = (g, W, first) => { g.k = Math.random(); g.near = g.i < 5; g.x = first ? Math.random() * 1.2 - 0.1 : -0.08 - Math.random() * 0.25; g.y = g.near ? 0.35 + Math.random() * 0.6 : 0.42 + Math.pow(Math.random(), 0.7) * 0.55; g.v = g.near ? 0.9 + g.k * 0.5 : 0.22 + (g.y - HZ) * 0.75 + g.k * 0.12; g.s = Math.random() * 99; return g; };
+  // sand that the wind lifts off the top of the helmet
+  const lift = [[0.545, 0.555], [0.575, 0.445], [0.625, 0.365], [0.680, 0.325], [0.740, 0.330]], plume = [];
+
+  // ---- he is running out of life: the eyes hold, then stutter and tear, sink to a thin line and go dark. After a while a spark at the neck jolts them on again.
+  const life = { v: 0.7, open: 1, tear: 0, weak: 0.7, cut: [], next: 0 };
+  const HOLD = 0, FAIL = 1, SINK = 2, DARK = 3, WAKE = 4; let mode = HOLD, left2 = 5;
+  function dying(dt) {                                  // returns true at the moment the spark has to come
+    left2 -= dt; let spark = false; const n = noise(clk * 11, 83), slow = noise(clk * 0.8, 84);
+    if (left2 <= 0) { mode = (mode + 1) % 5; left2 = [4 + Math.random() * 4, 2.6 + Math.random() * 1.4, 0.9, 1.3 + Math.random() * 1.1, 0.9][mode]; if (mode === WAKE) spark = true; if (mode === HOLD) life.weak = 0.35 + Math.random() * 0.5; }
+    let v, open = 1, tear = 0;
+    if (mode === HOLD) { v = 0.60 + 0.16 * slow; tear = noise(clk * 0.9, 90) > 0.70 ? 0.35 : 0; if (tear && n > 0.6) v *= 0.55; }
+    else if (mode === FAIL) { const q = 1 - left2 / 4; tear = 0.45 + 0.55 * q; v = (n > 0.30 + 0.28 * q ? 0.85 - 0.35 * q : 0.10) * (0.8 + 0.3 * slow); open = n > 0.62 ? 0.55 : 1; }
+    else if (mode === SINK) { const q = clamp(1 - left2 / 0.9); v = 0.75 * (1 - q * q) + (q > 0.55 && q < 0.75 ? 0.25 : 0); open = Math.max(0.05, 1 - q * 1.35); tear = 0.25 * (1 - q); }
+    else if (mode === DARK) { v = 0; open = 0.05; }
+    else { const q = 1 - left2 / 0.9; v = q < 0.12 ? 1 : q < 0.24 ? 0.05 : q < 0.34 ? 0.8 : q < 0.52 ? 0.12 : 0.65 * q; open = smooth(0.05, 0.6, q) * 0.9 + 0.1; tear = 1 - q; }
+    const quick = 1 - Math.exp(-dt * 38); life.v += (v - life.v) * quick; life.open += (open - life.open) * quick; life.tear = tear;
+    if ((life.next -= dt) <= 0) { life.next = 0.035 + Math.random() * 0.09; life.cut = []; if (tear > 0 && Math.random() < 0.35 + tear * 0.6) { let c = 0; for (let i = 0; i < 9; i++) { if (Math.random() < 0.45) c = Math.random() < 0.30 + 0.35 * tear ? (Math.random() - 0.5) * (0.35 + 1.1 * tear) : 0; life.cut.push(c); } } }
+    return spark;
+  }
+  function eye(ctx, i, x, y, w, h, v) {                 // one eye, cut into strips that slip sideways when the picture in it breaks up
+    const im = P['L' + i], cy = y + h / 2, H = h * life.open, top = cy - H / 2, n = life.cut.length; ctx.globalAlpha = v;
+    if (!n) ctx.drawImage(im, x, top, w, H);
+    else for (let q = 0; q < n; q++) {
+      const s = life.cut[(q + i * 4) % n], sy = im.height * q / n, sh = im.height / n, X = x + s * w * 0.55, Y = top + H * q / n, hh = H / n;
+      if (Math.abs(s) > 0.42) { ctx.globalAlpha = v * 0.45; ctx.drawImage(P['G' + i], 0, sy, im.width, sh, X + w * 0.16, Y, w, hh); ctx.globalAlpha = v * 0.75; } else ctx.globalAlpha = v;
+      ctx.drawImage(im, 0, sy, im.width, sh, X, Y, w, hh);
+    }
+    const R = w * 1.1; ctx.globalAlpha = v * 0.17; ctx.drawImage(blue, x + w / 2 - R, cy - R * (0.4 + 0.6 * life.open), R * 2, R * 2 * (0.4 + 0.6 * life.open));
+  }
+
   function draw(ctx, o) {
-    const { x, w, h } = o;
-    if (failed || ready < NEED.length) return false;
-    const dt = o.still ? 0 : clamp(o.dt || 0, 0, 0.1); clk += dt; const t = clk + 20;
-    const was = mate; mate = clamp(mate + (o.two ? dt / 2.6 : -dt / 1.4)); if (o.still) mate = o.two ? 1 : 0; shadeT += dt; if (shadeT > (mate > 0 && mate < 1 ? 0.03 : 0.09) || was !== mate && o.still) { shadeT = 0; shapes(t); }
-    const [l, r] = burn(t), ease = o.still ? 1 : 1 - Math.exp(-dt * 9); heatL += (l - heatL) * ease; heatR += (r - heatR) * ease;
-    drawGlass(dt);
-    // the camera barely breathes
-    const z = 1.035 + 0.008 * Math.sin(clk * 0.21), H = h * z, W = H * art.w / art.h, dx = Math.sin(clk * 0.13) * 4, dy = Math.sin(clk * 0.31) * 2.2, X = x + w - W + Math.max(6 + dx, 1) + Math.max(0, 1138 - w) * 0.55, Y = (h - H) / 2 + dy, k = H / art.h, LX = X + art.lx * k, LW = W - art.lx * k;
-    const a = clamp(0.62 + heatL * 0.42, 0.5, 1), b = clamp(0.30 + heatR * 0.46, 0.25, 1);
-    ctx.save(); ctx.beginPath(); ctx.rect(x, 0, w, h); ctx.clip(); ctx.imageSmoothingQuality = k * (o.dpr || 1) < 0.6 ? 'medium' : 'low'; ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = 0.9; ctx.drawImage(P.R, LX, Y, LW, H); ctx.globalAlpha = a; ctx.drawImage(P.A, LX, Y, LW, H); ctx.globalAlpha = b; ctx.drawImage(P.B, LX, Y, LW, H);
-    ctx.globalAlpha = 0.95; ctx.drawImage(glass, X + art.box[0] * k, Y + art.box[1] * k, art.box[2] * k, art.box[3] * k);
-    // eyes: steady, with a slow blink now and then
-    if (clk > blinkAt + 0.26) blinkAt = clk + 4 + Math.random() * 6; const q = clk > blinkAt && !o.still ? Math.abs((clk - blinkAt) / 0.13 - 1) : 1, open = 0.06 + 0.94 * smooth(0, 1, q);
-    ctx.globalAlpha = 0.60 + 0.04 * Math.sin(clk * 1.7);
-    for (const e of EY) { const [cx, cy, rx, ry] = e; ctx.drawImage(P.E, cx - rx - art.eb[0], cy - ry - art.eb[1], rx * 2, ry * 2, X + (cx - rx) * k, Y + (cy - ry * open) * k, rx * 2 * k, ry * 2 * open * k); }
-    ctx.globalAlpha = 0.10 * open; for (const e of EY) { const R = e[2] * 3.4 * k; ctx.drawImage(halo, X + e[0] * k - R, Y + e[1] * k - R, R * 2, R * 2); }
-    // firelight in the smoke, low on the left
-    { const R = h * 1.05; ctx.globalAlpha = clamp(0.45 + heatL * 0.45); ctx.drawImage(haze, 0, 0, 96, 60, x + w * 0.16 - R, h * 1.12 - R, R * 2, R * 1.25); }
-    air(ctx, x, w, h, dt);
+    const { x, w, h } = o; if (failed || left > 0) return false; if (!built) build();
+    const dt = o.still ? 0 : clamp(o.dt || 0, 0, 0.1); clk += dt;
+    const was = mate; mate = o.still ? (o.two ? 1 : 0) : clamp(mate + (o.two ? dt / 1.7 : -dt / 1.2)); const stir = mate > 0 && mate < 1 ? Math.sin(mate * Math.PI) : 0;   // he comes and goes inside a gust of sand
+    const want = clamp(0.18 + 1.15 * (noise(clk * 0.16, 11) - 0.25) + 0.25 * (noise(clk * 0.7, 31) - 0.5), 0.08, 1) + stir * 0.5; wind += (want - wind) * (1 - Math.exp(-dt * 1.6)); roll += dt * (0.55 + wind); flap = (flap + dt * (0.20 + 0.26 * wind)) % 1; drift = noise(clk * 0.05, 40) * 2 - 1;
+
+    // the camera slides slowly from side to side: the ground leans with it, the head and the sword go along with the spot they stand on
+    const z = 1.045 + 0.006 * Math.sin(clk * 0.17), H = h * z, W = H * art.w / art.h, k = H / art.h, X = x + w - W + 12 + Math.max(0, 1138 - w) * 0.62, Y = (h - H) * 0.55, slide = Math.sin(clk * 0.20) * 11, far = -slide * 0.10;
+    const lean = slide / (FOOT - HZ) / H, at = (y) => far + slide * (y - HZ) / (FOOT - HZ), sun = 0.90 + 0.16 * (noise(clk * 0.11, 17) - 0.5) - 0.05 * wind;
+    ctx.save(); ctx.beginPath(); ctx.rect(x, 0, w, h); ctx.clip(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'medium';
+    // sky and ground meet exactly on a row of screen pixels, so no thin line shows between them
+    const hy = Y + HZ * H, m0 = ctx.getTransform ? ctx.getTransform() : null, sy = m0 && m0.d ? m0.d : 1, ty = m0 ? m0.f : 0, seam = (Math.round(hy * sy + ty) - ty) / sy, full = (im) => {
+      ctx.save(); ctx.beginPath(); ctx.rect(x, 0, w, seam); ctx.clip(); ctx.drawImage(im, X + far, Y, W, H); ctx.restore();
+      ctx.save(); ctx.beginPath(); ctx.rect(x, seam, w, h - seam); ctx.clip(); ctx.transform(1, 0, lean, 1, -lean * seam, 0); ctx.drawImage(im, X + far, Y, W, H); ctx.restore();
+    };
+    ctx.globalAlpha = 1; full(P.A); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = sun; full(P.B); ctx.globalCompositeOperation = 'source-over';
+    ctx.save(); ctx.translate(X + far, Y);
+    smoke(ctx, W, H, wind);
+    if (mate > 0) { ctx.globalAlpha = smooth(0.40, 0.80, mate); const m = art.mate; ctx.drawImage(P.mate, (m.x + BY) * k, m.y * k, m.w * k, m.h * k); }
+    ctx.restore();
+
+    // sand running over the ground, far to near
+    const a = 0.14 + 0.66 * wind;
+    sheet(ctx, 2, x, w, Y + 0.255 * H, 0.055 * H, W * 0.55, roll * 26, a * 0.45); sheet(ctx, 3, x, w, Y + 0.30 * H, 0.085 * H, W * 0.70, roll * 52, a * 0.50); sheet(ctx, 3, x, w, Y + 0.37 * H, 0.13 * H, W * 0.95, roll * 98, a * 0.46);
+    if (stir > 0) { const m = art.mate, cx = X + (m.x + BY + m.w * (0.1 + 0.9 * (o.two ? mate : 1 - mate))) * k, cy = Y + (m.y + m.h * 0.66) * k, q = Math.pow(stir, 0.7); for (let i = 0; i < 9; i++) { const R = (0.13 + 0.07 * ((i * 0.618) % 1)) * H, u = i / 9 * TAU; ctx.globalAlpha = 0.42 * q; ctx.drawImage(dust, cx + Math.cos(u + clk * 0.6) * 0.055 * H - R * 1.35, cy + Math.sin(u * 2.3 + clk * 0.5) * 0.10 * H - R, R * 2.7, R * 2); } }
+
+    // the sword and its cloth, then the head
+    const lay = (n, foot) => { const q = art[n], X0 = X + q.x * k + at(foot), Y0 = Y + q.y * k; ctx.globalAlpha = 1; ctx.drawImage(P[n + 'A'], X0, Y0, q.w * k, q.h * k); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = sun; ctx.drawImage(P[n + 'B'], X0, Y0, q.w * k, q.h * k); ctx.globalCompositeOperation = 'source-over'; };
+    lay('sword', 0.475);
+    { const c = art.cloth, f = flap * c.n, i = Math.floor(f) % c.n, j = (i + 1) % c.n, b = f - Math.floor(f), X0 = X + c.x * k + at(0.475), Y0 = Y + c.y * k, fr = (q, al) => { ctx.globalAlpha = al; ctx.drawImage(P.cloth, q % c.cols * c.w, Math.floor(q / c.cols) * c.h, c.w - 1, c.h - 1, X0, Y0, (c.w - 1) * k * c.k, (c.h - 1) * k * c.k); }; fr(i, 1); fr(j, b); }
+    sheet(ctx, 1, x, w, Y + 0.47 * H, 0.17 * H, W * 1.15, roll * 165, a * 0.30);
+    lay('head', FOOT);
+
+    // what still has power in him: sparks at the neck, one eye that holds, one that is going, the strip in his ear
+    const hx = X + at(FOOT);
+    if (dt > 0) {
+      if (clk > sparkAt) { burst = 2 + Math.floor(Math.random() * 4); hop = 0; sparkAt = clk + 5 + Math.random() * 6; }
+      if (dying(dt)) { burst = 5; hop = 0; sparkAt = clk + 5 + Math.random() * 5; }
+      if (burst > 0 && (hop -= dt) <= 0) { burst--; hop = 0.05 + Math.random() * 0.16; flash = 0.55 + Math.random() * 0.45; for (let i = 0; i < 5; i++) { const u = -Math.PI * (0.15 + 0.7 * Math.random()), v = 0.12 + Math.random() * 0.36; sparks.push({ x: SPX, y: SPY, vx: Math.cos(u) * v, vy: Math.sin(u) * v, t: 0, l: 0.25 + Math.random() * 0.5 }); } }
+      flash *= Math.exp(-dt * 15);
+    }
+    ctx.globalCompositeOperation = 'lighter';
+    if (flash > 0.02) { ctx.globalAlpha = clamp(flash); const p = art.P; ctx.drawImage(P.P, hx + p.x * k, Y + p.y * k, p.w * k, p.h * k); const R = 0.09 * H; ctx.globalAlpha = clamp(flash * 0.55); ctx.drawImage(blue, hx + SPX * W - R, Y + SPY * H - R, R * 2, R * 2); }
+    ctx.lineCap = 'round';
+    for (let i = sparks.length; i--;) { const s = sparks[i]; s.t += dt; if (s.t > s.l || s.y > 0.93) { sparks.splice(i, 1); continue; } s.vy += 0.95 * dt; s.x += s.vx * dt * art.h / art.w; s.y += s.vy * dt; const f = 1 - s.t / s.l; ctx.globalAlpha = f; ctx.strokeStyle = f > 0.6 ? '#e6f0ff' : '#ffc27a'; ctx.lineWidth = 0.0019 * H; ctx.beginPath(); ctx.moveTo(hx + s.x * W, Y + s.y * H); ctx.lineTo(hx + (s.x - s.vx * 0.022 * art.h / art.w) * W, Y + (s.y - s.vy * 0.022) * H); ctx.stroke(); }
+    {
+      const hit = 1 - 0.5 * clamp(flash * 1.4), wob = noise(clk * 1.3, 52);
+      const pow = [life.v * (0.18 + 0.45 * wob) * (life.tear > 0.3 && noise(clk * 17, 71) > 0.5 ? 0.15 : 1), life.v * 0.92, life.v * life.weak * (noise(clk * 12, 61) > 0.36 ? 1 : 0.2)];
+      art.lights.forEach((l, i) => { const v = clamp(pow[i] * hit); if (v < 0.004) return; if (i) eye(ctx, i, hx + l.x * k, Y + l.y * k, l.w * k, l.h * k, v); else { ctx.globalAlpha = v; ctx.drawImage(P.L0, hx + l.x * k, Y + l.y * k, l.w * k, l.h * k); } });
+    }
+    ctx.globalCompositeOperation = 'source-over';
+
+    // sand blowing off the helmet, low over the ground in front of it, and past the lens
+    if (dt > 0 && plume.length < 70 && Math.random() < dt * 95 * wind * wind) { const i = Math.floor(Math.random() * (lift.length - 1)), u = Math.random(), p = lift[i], q = lift[i + 1]; plume.push({ x: p[0] + (q[0] - p[0]) * u, y: p[1] + (q[1] - p[1]) * u + 0.004, t: 0, l: 0.5 + Math.random() * 0.9, v: 0.10 + Math.random() * 0.12, u: (Math.random() - 0.65) * 0.05 }); }
+    ctx.strokeStyle = '#ffd2a0';
+    for (let i = plume.length; i--;) { const s = plume[i]; s.t += dt; if (s.t > s.l) { plume.splice(i, 1); continue; } s.x += s.v * (0.5 + wind) * dt; s.y += (s.u + 0.05 * s.t) * dt; const f = s.t / s.l; ctx.globalAlpha = 0.55 * smooth(0, 0.15, f) * (1 - f); ctx.lineWidth = 0.0016 * H; const px = hx + s.x * W, py = Y + s.y * H; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px - s.v * 0.045 * W, py - s.u * 0.045 * H); ctx.stroke(); }
+    sheet(ctx, 0, x, w, Y + 0.66 * H, 0.26 * H, W * 1.5, roll * 300, a * 0.22); sheet(ctx, 1, x, w, Y + 0.80 * H, 0.34 * H, W * 2.0, roll * 470, a * 0.20);
+    if (!seeded) { seeded = true; for (let i = 0; i < 64; i++) grains.push(newGrain({ i }, W, true)); }
+    for (const g of grains) {
+      g.x += g.v * (0.30 + 0.95 * wind) * dt; g.y += Math.sin(clk * 2.3 + g.s) * 0.010 * dt; if (g.x > 1.08) newGrain(g, W, false); const px = X + g.x * W, py = Y + g.y * H; if (px < x - 40 || px > x + w + 40) continue;
+      if (g.near) { const R = (0.010 + 0.012 * g.k) * H; ctx.globalAlpha = 0.16 + 0.12 * wind; ctx.drawImage(dust, px - R * 2.4, py - R, R * 4.8, R * 2); continue; }
+      ctx.globalAlpha = (0.10 + 0.55 * wind) * (0.35 + 0.65 * g.k); ctx.lineWidth = (0.0009 + 0.0016 * (g.y - HZ) * (0.6 + g.k)) * H; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px - g.v * (0.3 + wind) * 0.020 * W, py - 0.4); ctx.stroke();
+    }
     ctx.restore(); return true;
   }
-  G.titleScene = { draw, get ready() { return ready >= NEED.length; } };
+  const SPX = 0.838, SPY = 0.872, BY = 34;                                            // the broken end of the neck
+  G.titleScene = { draw, get ready() { return left <= 0 && !failed; } };
 })();

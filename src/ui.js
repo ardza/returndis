@@ -1605,7 +1605,7 @@
     const dark = drawn && !still ? 1 - ease(clamp((t - TS.pic) / 1.4)) : 0; if (dark > 0) { ctx.fillStyle = `rgba(5,4,3,${dark})`; ctx.fillRect(x0, 0, w, H); }
     // on narrow windows the helmet comes closer to the words: keep that side dark
     const mx = Math.max(x0 + w * 0.066, x0 + 40); { const g = ctx.createLinearGradient(x0, 0, x0 + Math.max(w * 0.46, 420), 0); g.addColorStop(0, 'rgba(5,4,3,.62)'); g.addColorStop(0.7, 'rgba(5,4,3,.42)'); g.addColorStop(1, 'rgba(5,4,3,0)'); ctx.fillStyle = g; ctx.fillRect(x0, 0, w, H); }
-    const cap = 45, art = logoArt(cap);
+    const cap = 41, art = logoArt(cap);
     ctx.save(); ctx.globalAlpha *= fade(0, 0.8); logo(ctx, mx - 24 + art.W / 2, 176, 0, cap); ctx.restore();
     const my = 292, mh = 46, mw = 300;
     ctx.save(); ctx.globalAlpha *= fade(0.3, 0.6);
@@ -2534,7 +2534,7 @@
       if (joined) {
         benchSheen(ctx, x, FEET, col, light[i] * clamp(jt / 0.3) * (lost ? 0 : 1));
         const want = b.aim != null && isFinite(b.aim) ? num(b.aim) : Math.PI / 2 - side * 0.32;
-        const nod = ready ? Math.sin(clamp(num(b.readyT) / 0.5) * Math.PI) : 0;
+        const nod = ready ? clamp(num(b.readyT) / 0.6) : 0;            // runs once from 0 to 1
         benchRobot(ctx, i, b.look, col, t, x, FEET, SC, want, { dt, snap: jt < 0.02, a: clamp(jt / 0.18), dark: lost ? 1 : 0, nod, dy: -6 * (1 - ease(clamp(jt / 0.25))) });
         benchWho(ctx, x, FEET + 48, i, acc, kind, b.live, !!b.xbox, lost);
         ctx.save(); if (ready || lost) ctx.globalAlpha *= 0.3;

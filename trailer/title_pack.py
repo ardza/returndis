@@ -1,28 +1,46 @@
-# title_pack.py <layer dir> <out.js>: turns the layers from title_shot.py into src/title-art.js (needs opencv and numpy)
-import sys,cv2,numpy as np,base64,json
-d,out=sys.argv[1]+'/',sys.argv[2]; OW=1920
-rd=lambda n:cv2.imread(d+n+'.png',-1)[...,:3].astype(np.float32)/65535
-A,B,R,E,M=[rd(n) for n in 'A B R E mask'.split()]; h0,w0=M.shape[:2]; k=min(1,OW/w0); W,H=round(w0*k),round(h0*k); rs=lambda i:cv2.resize(i,(W,H),interpolation=cv2.INTER_AREA)
-A,B,R,E,M=map(rs,(A,B,R,E,M)); m=M[...,0]
-ys,xs=np.where(m>.02); x0,x1,y0,y1=xs.min()-2,xs.max()+3,ys.min()-2,ys.max()+3; x0,y0=max(x0,0),max(y0,0); y1=min(y1,H); x1=min(x1,W)
-enc=lambda im,q=90:'data:image/webp;base64,'+base64.b64encode(cv2.imencode('.webp',np.clip(im*255+.5,0,255).astype(np.uint8),[cv2.IMWRITE_WEBP_QUALITY,q])[1]).decode()
-e=lambda n:np.load(d+n+'.npy'); P,Q=e('pos'),e('refl'); valid=np.abs(Q).sum(2)>1e-6
-P=P-.5; Q=Q*2-1; Q/=np.maximum(np.linalg.norm(Q,axis=2,keepdims=True),1e-6)
-D=1.35; s=(-D-P[...,1])/np.minimum(Q[...,1],-1e-3); far=(Q[...,1]>-.06)|(s>14); u=P[...,0]+Q[...,0]*s; v=P[...,2]+Q[...,2]*s
-u=np.where(far|~valid,np.nan,u); v=np.where(far|~valid,np.nan,v)
-BW=288; BH=round(BW*(y1-y0)/(x1-x0)); gx=(x0+(np.arange(BW)+.5)*(x1-x0)/BW)/k; gy=(y0+(np.arange(BH)+.5)*(y1-y0)/BH)/k; XX,YY=np.meshgrid(gx.astype(int).clip(0,w0-1),gy.astype(int).clip(0,h0-1)); mu,mv=u[YY,XX],v[YY,XX]
-# the eyes sit on the glass: take them out of the map (it is filled in from around them) and let only a little of the fire cross them
-eye=np.clip(E.sum(2)/.06,0,1); eye[int(H*.75):]=0; big=cv2.dilate(eye,np.ones((9,9)))[(gy*k).astype(int).clip(0,H-1)][:,(gx*k).astype(int).clip(0,W-1)]>.05; mu[big]=mv[big]=np.nan; hole=big
-# spread the values a little past the rim of the glass, so its soft edge has something to show
-for _ in range(60):
-    for a in (mu,mv):
-        n=np.isnan(a) & (hole | ~(far[YY,XX]&valid[YY,XX])); b=np.stack([np.roll(a,q,ax) for q,ax in ((1,0),(-1,0),(1,1),(-1,1))]); c=np.nanmean(np.where(np.isnan(b),np.nan,b),0); a[n]=c[n]
-print('u',np.nanpercentile(mu,[0,5,25,50,75,95,100]).round(2),'v',np.nanpercentile(mv,[0,5,25,50,75,95,100]).round(2))
-q=lambda a:np.clip(np.nan_to_num(a,nan=7.9)*4096,-32700,32700).astype('<i2').tobytes()
-g=E.sum(2)>.25; g[int(H*.75):]=0; n,_,st,ce=cv2.connectedComponentsWithStats(g.astype(np.uint8)); st=sorted([list(map(int,s_)) for s_ in st[1:] if s_[4]>150*k*k],key=lambda s_:-s_[4])[:2]; pad=int(14*k)+4
-eyes=[[a+w/2,b+h/2,w/2+pad,h/2+pad] for a,b,w,h,_ in st]; ex0=int(min(a-r for a,b,r,_ in eyes))-2; ey0=int(min(b-r for a,b,_,r in eyes))-2; ex1=int(max(a+r for a,b,r,_ in eyes))+2; ey1=int(max(b+r for a,b,_,r in eyes))+2
-al=np.dstack([np.ones_like(m)]*3+[m*(1-.80*eye)])[y0:y1,x0:x1]
-lx=max(0,int(np.where((A+B+R).max((0,2))>.012)[0].min())-4)      # the left of the picture is black: leave it out
-o=dict(w=W,h=H,lx=lx,box=[int(x0),int(y0),int(x1-x0),int(y1-y0)],eb=[ex0,ey0],eyes=eyes,A=enc(A[:,lx:]),B=enc(B[:,lx:]),R=enc(R[:,lx:],86),E=enc(E[ey0:ey1,ex0:ex1]),mask=enc(al),map=dict(w=BW,h=BH,d=base64.b64encode(q(mu)+q(mv)).decode()))
+# title_pack.py <layer dir> <out.js>: turns the layers from title_shot.py into src/title-art.js. Run with Blender's Python (it reads the .exr files); needs opencv and numpy too.
+import sys,os,ast,json,base64; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
+import bpy,cv2,numpy as np
+d,out=os.path.abspath(sys.argv[1])+'/',sys.argv[2]; OW=int(os.environ.get('OW','1760'))
+def exr(n):
+    i=bpy.data.images.load(d+n+'.exr'); i.colorspace_settings.name='Non-Color'; w,h=i.size; a=np.empty(w*h*4,np.float32); i.pixels.foreach_get(a); bpy.data.images.remove(i); return a.reshape(h,w,4)[::-1][...,[2,1,0,3]].copy()
+sr=lambda x:np.where(x<=.0031308,12.92*x,1.055*np.maximum(x,1e-6)**(1/2.4)-.055)
+def grade(l):                      # film curve: deep shadows, soft highlights
+    x=np.clip(l,0,None)*1.42; y=x.mean(-1,keepdims=True); x=np.clip(y+(x-y)*1.0,0,None); v=sr(1-np.exp(-x*1.25)); c=v*v*(3-2*v); return np.clip(v*.50+c*.50,0,1)
+A,B,P,E=[exr(n)[...,:3] for n in 'ABPE']; M=exr('mask')[...,3]; h0,w0=M.shape; k=OW/w0; W,H=OW,round(h0*k); rs=lambda i:cv2.resize(i,(W,H),interpolation=cv2.INTER_AREA)
+yy,xx=np.mgrid[0:h0,0:w0].astype(np.float32); xx/=w0; yy/=h0; r=np.hypot((xx-.62)*1.05,(yy-.55)*.9); g=(1-.55*np.clip((r-.25)/.65,0,1)**1.6)*(1-.42*np.clip((.42-yy)/.42,0,1)**.8*(1-.25*xx)); g=g[...,None]
+fA,fB=A*g*.86,B*g*1.18; gA=grade(fA); gB=np.clip(grade(fA+fB)-gA,0,1); gP=np.clip(grade(fA+fB+P*.9)-gA-gB,0,1); gE=np.clip(grade(fA*.6+E*1.1)-grade(fA*.6),0,1); A,B,P,E,M=map(rs,(gA,gB,gP,gE,np.clip(M,0,1)))
+webp=lambda im,q:'data:image/webp;base64,'+base64.b64encode(cv2.imencode('.webp',np.clip(im*255+.5,0,255).astype(np.uint8),[cv2.IMWRITE_WEBP_QUALITY,q])[1]).decode()
+def box(m,pad=3): ys,xs=np.where(m); return [max(0,int(xs.min())-pad),max(0,int(ys.min())-pad),min(W,int(xs.max())+pad+1),min(H,int(ys.max())+pad+1)]
+def cut(im,m,q): x0,y0,x1,y1=box(m); return dict(x=x0,y=y0,w=x1-x0,h=y1-y0,d=webp(im[y0:y1,x0:x1],q))
+o=dict(w=W,h=H)
+# the cut-outs: the head with its wires, and the sword behind it
+core=cv2.erode((M>.85).astype(np.uint8),np.ones((9,9))); n,lab,st,ce=cv2.connectedComponentsWithStats(core); hd=1+int(np.argmax(st[1:,4])); sw=[i for i in range(1,n) if i!=hd and ce[i][0]<W*.55 and ce[i][1]<H*.6]
+far=lambda m:cv2.distanceTransform((~m).astype(np.uint8),cv2.DIST_L2,5); sword=(far(np.isin(lab,sw))<far(lab==hd))&(yy2:=np.mgrid[0:H,0:W][0]<H*.62); lab=(M>.004); L=[]
+for nm,sel in (('sword',lab&sword),('head',lab&~sword)):
+    m=np.where(sel,M,0); x0,y0,x1,y1=box(m>.01); al=m[y0:y1,x0:x1]; o[nm]=dict(x=x0,y=y0,w=x1-x0,h=y1-y0,d=webp(np.dstack([al*0]*3+[al]),90)); L.append(m)
+# what they hide: filled in from around them, so they can move a little against the ground
+hole=cv2.dilate((M>.01).astype(np.uint8),np.ones((7,7))); f=4
+def fill(im,q):
+    s=cv2.resize((np.clip(im,0,1)*255).astype(np.uint8),(W//f,H//f),interpolation=cv2.INTER_AREA); hs=cv2.resize(hole,(W//f,H//f),interpolation=cv2.INTER_NEAREST); hs=cv2.dilate(hs,np.ones((3,3))); t=cv2.resize(cv2.inpaint(s,hs,5,cv2.INPAINT_TELEA),(W,H),interpolation=cv2.INTER_CUBIC).astype(np.float32)/255
+    a=cv2.GaussianBlur(hole.astype(np.float32),(0,0),1.2)[...,None]; return im*(1-a)+t*a
+o['A']=webp(fill(A,0),86); o['B']=webp(fill(B,0),84)
+hb=box(L[1]>.01); sb=box(L[0]>.01)
+o['head'].update(A=webp(A[hb[1]:hb[3],hb[0]:hb[2]],89),B=webp(B[hb[1]:hb[3],hb[0]:hb[2]],87)); o['sword'].update(A=webp(A[sb[1]:sb[3],sb[0]:sb[2]],80),B=webp(B[sb[1]:sb[3],sb[0]:sb[2]],80))
+o['P']=cut(P,P.max(2)>.03,82)
+# the lights that still have power: two eyes and the strip in the ear
+e=E.max(2); n,lab,st,ce=cv2.connectedComponentsWithStats((cv2.GaussianBlur(e,(0,0),3)>.10).astype(np.uint8)); parts=sorted(range(1,n),key=lambda i:-e[lab==i].sum())[:3]; parts.sort(key=lambda i:ce[i][1]); print('lights',[(ce[i].round(),st[i][:5]) for i in parts])
+o['lights']=[]
+for i in parts: near=cv2.dilate((lab==i).astype(np.uint8),np.ones((31,31))); near=cv2.GaussianBlur(near.astype(np.float32),(0,0),5)[...,None]; o['lights'].append(cut(E*near,near[...,0]>.03,88))
+# his brother on the rise: only where he changes the picture
+bd=ast.literal_eval(open(d+'M.txt').read()); m0,m1=exr('M0')[...,:3],exr('M1')[...,:3]; hh,ww=m0.shape[:2]; X0=round(bd[0]*w0); Y0=round((1-bd[3])*h0); gg=g[Y0:Y0+hh,X0:X0+ww]; a0,a1=grade(m0*gg*1.0),grade(m1*gg*1.0); df=cv2.GaussianBlur(np.abs(a1-a0).max(2),(0,0),1.6); al=np.clip((df-.022)/.05,0,1)
+n,lab,st,_=cv2.connectedComponentsWithStats((al>.05).astype(np.uint8)); big=1+int(np.argmax(st[1:,4])); al=np.where(cv2.dilate((lab==big).astype(np.uint8),np.ones((5,5)))>0,al,0); im=np.dstack([a1,al]); s=lambda q:max(1,round(q*k)); im=cv2.resize(im,(s(ww),s(hh)),interpolation=cv2.INTER_AREA); yx=np.where(im[...,3]>.02); x0,x1,y0,y1=yx[1].min(),yx[1].max()+1,yx[0].min(),yx[0].max()+1; o['mate']=dict(x=int(round(X0*k)+x0),y=int(round(Y0*k)+y0),w=int(x1-x0),h=int(y1-y0),d=webp(im[y0:y1,x0:x1],88)); print('mate',o['mate']['w'],o['mate']['h'])
+# the torn scarf, frame by frame
+bd=ast.literal_eval(open(d+'ribbon.txt').read()); fs=sorted(f_[:-4] for f_ in os.listdir(d) if f_.startswith('rib') and f_.endswith('.exr')); R=[]; q0=exr(fs[0]); kr=k*w0*(bd[1]-bd[0])/q0.shape[1]; CK=min(1,float(os.environ.get('CLOTH','.6'))/kr); 
+for f_ in fs:
+    q=exr(f_); a=np.clip(q[...,3:],0,1); c=grade(np.where(a>.004,q[...,:3]/np.maximum(a,.004),0)*.72); R.append(cv2.resize(np.dstack([c*a,a]),None,fx=CK,fy=CK,interpolation=cv2.INTER_AREA))
+any_=np.max([q[...,3] for q in R],0)>.02; ys,xs=np.where(any_); x0,x1,y0,y1=xs.min(),xs.max()+1,ys.min(),ys.max()+1; fw,fh=int(x1-x0)+2,int(y1-y0)+2; cols=8; S=np.zeros((fh*((len(R)+cols-1)//cols),fw*cols,4),np.float32)
+for i,q in enumerate(R): q=q[y0:y1,x0:x1]; cy,cx=i//cols*fh,i%cols*fw; S[cy:cy+q.shape[0],cx:cx+q.shape[1]]=q
+S[...,:3]=np.where(S[...,3:]>.004,S[...,:3]/np.maximum(S[...,3:],.004),0); q=kr/CK; o['cloth']=dict(x=round(bd[0]*W+x0*q,1),y=round((1-bd[3])*H+y0*q,1),k=round(q,3),w=fw,h=fh,n=len(R),cols=cols,d=webp(S,82))
 open(out,'w').write("// The still parts of the home screen picture (see title.js). Made by trailer/title_shot.py and trailer/title_pack.py; don't edit by hand.\nwindow.G = window.G || {};\nG.titleArt = "+json.dumps(o,separators=(',',':'))+';\n')
-print(W,H,lx,o['box'],eyes,{a:len(b)//1024 for a,b in o.items() if isinstance(b,str)},len(o['map']['d'])//1024)
+sz=lambda v:len(v)//1024 if isinstance(v,str) else {a:sz(b) for a,b in v.items() if isinstance(b,(str,dict))} if isinstance(v,dict) else [sz(q) for q in v]; print(W,H,{a:sz(v) for a,v in o.items() if not isinstance(v,int)},os.path.getsize(out)//1024,'KB'); print({n:[o[n][t] for t in 'xywh'] for n in('head','sword','P','mate','cloth')})
