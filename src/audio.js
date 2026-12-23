@@ -117,6 +117,7 @@
     gun_pulsar_beat: 0.03, gun_hailstorm: 0.06, gun_hailstorm_bounce: 0.06, gun_breacher: 0.12,
     gun_longbow_ready: 0.2, gun_hailstorm_blast: 0.06, shoot_carbine: 0.05, shoot_scatter: 0.06,
     shoot_needle: 0.045, shoot_lobber: 0.06, shoot_rail: 0.06,
+    gun_riveter: 0.045, gun_riveter_pop: 0.02, gun_haulline: 0.15, gun_haulline_hit: 0.06, gun_coldsnap_freeze: 0.06, gun_coldsnap_crack: 0.05,
     hit: 0.05, pickup: 0.06, kill: 0.05, explode: 0.06, block: 0.05, melee_cut: 0.05, menu_move: 0.03,
     dash2: 0.08, overclock: 0.05, grab: 0.05, revive_tick: 0.1, land: 0.08, hz_warn: 0.12, breakable: 0.05, hz_press: 0.1, hz_press_warn: 0.15,
     bm_pods_burst: 0.12, bm_pods_throw: 0.1, bm_crates_hit: 0.1, bm_belt_hit: 0.12, bm_presses_hit: 0.1, bm_hook_hit: 0.3, bm_strikes_tick: 0.07, bm_shed_burst: 0.12, bm_whip: 0.2,
@@ -124,12 +125,12 @@
   // How many copies of one sound may sound at once (default 4).
   const PER_NAME = { hit: 2, pickup: 2, kill: 3, explode: 3, elite_kill: 2, breakable: 3, gun_hailstorm_bounce: 2,
     gun_hailstorm_blast: 3, melee_cut: 2, dash2: 2, block: 2,
-    hz_press: 2, hz_press_warn: 2, bm_crates_hit: 2, bm_belt_hit: 2, bm_presses_hit: 2, bm_pods_burst: 2, bm_pods_throw: 2, bm_strikes_tick: 2, bm_shed_burst: 2 };
+    hz_press: 2, hz_press_warn: 2, gun_riveter_pop: 3, gun_haulline_hit: 2, gun_coldsnap_freeze: 2, gun_coldsnap_crack: 2, bm_crates_hit: 2, bm_belt_hit: 2, bm_presses_hit: 2, bm_pods_burst: 2, bm_pods_throw: 2, bm_strikes_tick: 2, bm_shed_burst: 2 };
   const MUSIC_BUS = 0.45;     // music sits a few dB under the guns
   const SOFT_TOTAL = 14;     // past this many events, C sounds are dropped
   const HARD_TOTAL = 22;     // past this many, B sounds are dropped too (A and U always play)
   // Keep-alive sounds handle their own repeats.
-  const SUSTAINED = new Set(['gun_lumen', 'gun_longbow_draw', 'lowhp', 'eshot', 'bm_beam_on', 'bm_burrow_travel']);
+  const SUSTAINED = new Set(['gun_lumen', 'gun_coldsnap', 'gun_longbow_draw', 'lowhp', 'eshot', 'bm_beam_on', 'bm_burrow_travel']);
 
   // Importance groups (see "The mix" above). Anything not listed: hz_* → A, gun_/shoot_/vault → B, else C.
   const GROUP = Object.create(null);
@@ -146,7 +147,8 @@
     return 'C';
   }
   // Sounds whose loudness should wear down when repeated fast.
-  const TIRES = (name) => name.startsWith('gun_') || name.startsWith('shoot_') || name === 'hit' || name === 'pickup' || name === 'kill' || name === 'explode';
+  const TIRES = (name) => (name.startsWith('gun_') && name !== 'gun_riveter_pop') ||   // a row of rivet pops stays even
+    name.startsWith('shoot_') || name === 'hit' || name === 'pickup' || name === 'kill' || name === 'explode';
 
   // Music ducking under big moments: name → [music level 0..1, seconds held before it recovers].
   const DUCK = {
@@ -163,28 +165,30 @@
   // momentary loudness, then scale toward a target per category). 1 = as designed.
   // BEGIN TRIM
   const TRIM = {
-    alt: 1.64, block: 1.108, bm_beam: 1.189, bm_beam_on: 0.708, bm_beam_warn: 0.556, bm_bell_go: 1.679,
-    bm_bell_ring: 0.785, bm_bell_warn: 0.473, bm_belt: 1.778, bm_belt_hit: 4.416, bm_belt_warn: 0.861,
+    alt: 1.659, block: 1.095, bm_beam: 1.189, bm_beam_on: 0.708, bm_beam_warn: 0.556, bm_bell_go: 1.679,
+    bm_bell_ring: 0.785, bm_bell_warn: 0.473, bm_belt: 1.738, bm_belt_hit: 4.467, bm_belt_warn: 0.861,
     bm_burrow_rise: 0.892, bm_burrow_sink: 0.813, bm_burrow_travel: 0.474, bm_burrow_warn: 0.955, bm_crates: 1.259,
-    bm_crates_hit: 1.288, bm_crates_warn: 0.684, bm_hands: 1.135, bm_hands_warn: 2.089, bm_hook: 0.724,
-    bm_hook_hit: 1.059, bm_hook_warn: 0.794, bm_magnet: 0.881, bm_magnet_warn: 0.422, bm_pods_burst: 1.175,
+    bm_crates_hit: 1.303, bm_crates_warn: 0.684, bm_hands: 1.135, bm_hands_warn: 2.089, bm_hook: 0.724,
+    bm_hook_hit: 1.059, bm_hook_warn: 0.794, bm_magnet: 0.881, bm_magnet_warn: 0.422, bm_pods_burst: 1.162,
     bm_pods_throw: 1.603, bm_presses: 0.832, bm_presses_hit: 1.047, bm_presses_warn: 0.684, bm_refract: 1.135,
-    bm_refract_warn: 0.767, bm_replay: 1.174, bm_replay_warn: 0.617, bm_roots: 1.906, bm_roots_warn: 0.473,
-    bm_shed_burst: 2.113, bm_shed_hang: 0.556, bm_shed_peel: 1.905, bm_strangle: 1.023, bm_strangle_warn: 0.661,
-    bm_strikes_tick: 1.496, bm_strikes_warn: 0.437, bm_whip: 1.531, bm_whip_warn: 0.668, boss: 0.676, boss_die: 0.785,
-    breakable: 1.072, buy: 0.902, chest: 0.989, clear: 0.716, dash: 3.469, dash2: 1.23, death: 0.653, deny: 0.933,
+    bm_refract_warn: 0.767, bm_replay: 1.174, bm_replay_warn: 0.617, bm_roots: 1.973, bm_roots_warn: 0.468,
+    bm_shed_burst: 2.089, bm_shed_hang: 0.556, bm_shed_peel: 1.927, bm_strangle: 1.023, bm_strangle_warn: 0.661,
+    bm_strikes_tick: 1.496, bm_strikes_warn: 0.437, bm_whip: 1.531, bm_whip_warn: 0.668, boss: 0.676, boss_die: 0.794,
+    breakable: 1.048, buy: 0.902, chest: 0.978, clear: 0.716, dash: 3.313, dash2: 1.216, death: 0.653, deny: 0.933,
     door: 0.912, downed: 1.288, elite_kill: 0.569, explode: 0.758, fault: 0.892, flow_lost: 1.349, flow_up: 1.012,
-    gadget: 1.496, grab: 1.463, gun_breacher: 1.109, gun_breacher_pump: 1.109, gun_carbine: 2.065,
-    gun_hailstorm: 1.26, gun_hailstorm_blast: 0.803, gun_hailstorm_bounce: 1.26, gun_hailstorm_reload: 1.26,
-    gun_longbow: 0.966, gun_longbow_draw: 0.966, gun_longbow_perfect: 0.966, gun_longbow_ready: 1.023,
-    gun_lumen: 0.602, gun_pulsar: 1.496, gun_pulsar_beat: 1.496, gun_stormcoil: 5.56, gun_swap: 1.202,
-    gun_torrent: 0.923, gun_twinfang: 3.589, heal: 1.047, hit: 1.758, hurt: 1.245, hz_bell: 0.776,
-    hz_bell_warn: 0.617, hz_conduit: 1.059, hz_conduit_warn: 1.513, hz_glassplate: 1.397, hz_glassplate_warn: 5.472,
-    hz_maelstrom: 0.891, hz_maelstrom_pull: 0.989, hz_maelstrom_warn: 1.122, hz_press: 0.841, hz_press_warn: 0.556,
-    hz_prism: 0.776, hz_prism_warn: 0.653, hz_sporepod: 1.259, hz_sporepod_warn: 0.923, hz_warn: 1.135, item: 0.822,
-    kill: 0.923, land: 1.023, melee: 2.161, melee_cut: 1.717, menu_move: 2.345, menu_ok: 0.576, overclock: 1.585,
-    overheat: 1.549, phase: 0.794, pickup: 1.348, portal: 0.933, revive: 1.012, revive_tick: 1.604, rupture: 0.803,
-    shoot_carbine: 2.065, shoot_lobber: 1.841, shoot_needle: 4.417, shoot_rail: 1.55, shoot_scatter: 2.723,
+    gadget: 1.496, grab: 1.463, gun_breacher: 1.047, gun_breacher_pump: 1.047, gun_carbine: 2.065,
+    gun_coldsnap: 1.084, gun_coldsnap_crack: 1.084, gun_coldsnap_freeze: 1.084, gun_hailstorm: 1.275,
+    gun_hailstorm_blast: 0.803, gun_hailstorm_bounce: 1.275, gun_hailstorm_reload: 1.275, gun_haulline: 1.928,
+    gun_haulline_hit: 1.928, gun_longbow: 0.934, gun_longbow_draw: 0.934, gun_longbow_perfect: 0.934,
+    gun_longbow_ready: 1.084, gun_lumen: 0.602, gun_pulsar: 1.514, gun_pulsar_beat: 1.514, gun_riveter: 1.64,
+    gun_riveter_pop: 1.64, gun_stormcoil: 5.755, gun_swap: 1.161, gun_torrent: 0.923, gun_twinfang: 3.507,
+    heal: 1.047, hit: 1.738, hurt: 1.259, hz_bell: 0.776, hz_bell_warn: 0.617, hz_conduit: 1.059,
+    hz_conduit_warn: 1.513, hz_glassplate: 1.365, hz_glassplate_warn: 4.499, hz_maelstrom: 0.881,
+    hz_maelstrom_pull: 0.989, hz_maelstrom_warn: 1.122, hz_press: 0.841, hz_press_warn: 0.556, hz_prism: 0.776,
+    hz_prism_warn: 0.653, hz_sporepod: 1.274, hz_sporepod_warn: 0.923, hz_warn: 1.135, item: 0.822, kill: 0.944,
+    land: 1.023, melee: 2.161, melee_cut: 1.659, menu_move: 2.4, menu_ok: 0.569, overclock: 1.585, overheat: 1.531,
+    phase: 0.794, pickup: 1.302, portal: 0.933, revive: 1.012, revive_tick: 1.604, rupture: 0.785,
+    shoot_carbine: 2.065, shoot_lobber: 1.928, shoot_needle: 4.417, shoot_rail: 1.447, shoot_scatter: 2.754,
     vault: 1.216, vault_hurdle: 1.216, vault_roll: 0.912, vault_slide: 1.274, win: 1.289, windup: 0.484,
   };
   // END TRIM
@@ -726,6 +730,68 @@
         keep(s.g.gain, t, lvl * trim, 0.25, 0.0001, 0.08, 0.12);
         keep(d.lp.frequency, t, 300 + Math.min(150, d.rate * 8), 0.25, 250, 0.2, 0.3);
       });
+    },
+
+
+    // ---- the Cold Shift guns ------------------------------------------------
+    // Rivet Driver (id riveter): each rivet goes in with a short pneumatic piston "thunk": a low pitched puff
+    // (a falling sine, no air noise), a dry soft click and a low body. Never twice the same.
+    gun_riveter() {
+      const f = rnd(150, 175);
+      tone({ type: 'sine', f: f * 1.6, f1: f * 0.7, dur: 0.06, vol: 0.12, a: 0.001 });
+      tone({ type: 'triangle', f: f * 0.6, f1: f * 0.4, dur: 0.07, vol: 0.06, a: 0.001, filter: 'lowpass', ff: 500 });
+      click(0.004, rnd(800, 1000), rnd(0.08, 0.11), 0.014);
+    },
+    // Let go: the rivets go off in the order they went in. arg.i = place in the row (0..7): each one a soft round
+    // pop one step higher on the current chord, so a quick row is a short rising roll, not a rattle.
+    gun_riveter_pop(arg) {
+      const i = Math.max(0, Math.min(7, (arg && typeof arg === 'object' && arg.i != null ? arg.i : typeof arg === 'number' ? arg : 0) | 0));
+      const ch = keyChord(130), f = ch[i % 3] * (i >= 6 ? 4 : i >= 3 ? 2 : 1) * 0.5;
+      tone({ type: 'sine', f: f * 1.25, f1: f, dur: 0.11, vol: 0.12, a: 0.002 });
+      tone({ type: 'triangle', f, dur: 0.09, vol: 0.04, a: 0.002, filter: 'lowpass', ff: 700 });
+      thump(0, 95 + i * 6, 0.12 - i * 0.008, 0.09);
+    },
+    // Haul Line: one call per swing. The cable drum pays out (three soft dry clicks), the loaded hook goes by
+    // with a deep, dark swoop (a low sine rising and falling; no air noise, it repeats too often for that).
+    gun_haulline(arg) {
+      const w = clamp(arg && typeof arg === 'object' && arg.dur ? +arg.dur : 0.5, 0.3, 1);
+      for (let i = 0; i < 3; i++) click(i * 0.05, 650 - i * 60, 0.07, 0.018);
+      tone({ type: 'sine', f: 55, f1: 82, dur: w * 0.55, vol: 0.14, a: w * 0.25 });
+      tone({ at: w * 0.5, type: 'sine', f: 82, f1: 52, dur: w * 0.5, vol: 0.11, a: 0.02 });
+    },
+    gun_haulline_hit() {                           // the steel hook connects: a heavy, dull thud
+      thump(0, rnd(95, 110), 0.24, 0.16);
+      knock({ f: rnd(160, 190), dur: 0.12, vol: 0.09, grit: 0.35 });
+    },
+    // Cold Snap: kept alive while blowing (call every frame, like gun_lumen). A soft low hum with slow movement:
+    // two sines a fifth apart drifting against a lowpassed triangle, breathing slowly. No air, no noise at all.
+    gun_coldsnap(arg) {
+      const key = 'gun_coldsnap:' + (playerId(arg) != null ? playerId(arg) : '');
+      sustain(key, 0.14, 0.45, (s2) => {
+        const f0 = 110;
+        const a = osc('sine', f0, s2), b = osc('sine', f0 * 1.5, s2), tri = osc('triangle', f0 / 2, s2);
+        const lp = biquad('lowpass', 420, 0.7), ag = gainNode(0.7), bg = gainNode(0.3), tg = gainNode(0.5);
+        const drift = osc('sine', 0.35, s2), dg = gainNode(14);                     // slow movement: a few cents of drift
+        drift.connect(dg); dg.connect(a.detune); dg.connect(b.detune);
+        const br = osc('sine', 0.8, s2), brg = gainNode(0.25), body = gainNode(0.75);  // and a slow breath in the level
+        br.connect(brg); brg.connect(body.gain);
+        a.connect(ag); b.connect(bg); tri.connect(lp); lp.connect(tg);
+        ag.connect(body); bg.connect(body); tg.connect(body); body.connect(s2.g);
+        s2.d = { lp };
+        tone({ type: 'sine', f: 70, f1: f0, dur: 0.15, vol: 0.05, a: 0.03 });       // it comes on softly
+      }, (s2, t) => {
+        keep(s2.d.lp.frequency, t, 420 + 80 * Math.sin(t * 0.7), 0.14, 300, 0.2, 0.2);
+        keep(s2.g.gain, t, 0.11 * trim, 0.14, 0.0001, 0.05, 0.08);
+      });
+    },
+    gun_coldsnap_freeze() {                        // a target freezes solid: a low settling "fwmp" and a soft dry knock (ice, not glass)
+      tone({ type: 'sine', f: 180, f1: 110, dur: 0.16, vol: 0.17, a: 0.006 });
+      knock({ at: 0.03, f: 260, dur: 0.1, vol: 0.1, grit: 0.2 });
+    },
+    gun_coldsnap_crack() {                         // a frozen target cracks: a dry, soft crunch and a low knock
+      knock({ f: rnd(210, 250), dur: 0.11, vol: 0.2, grit: 0.45 });
+      click(0.005, 1100, 0.14, 0.02);
+      thump(0.01, 120, 0.26, 0.1);
     },
 
     // ---- impacts & combat ----------------------------------------------------

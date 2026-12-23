@@ -578,9 +578,11 @@ function rollTraits(id, grade, who) {
   for (let i = 0; i < n; i++) traits.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
   return traits;
 }
+// Some guns belong to a place (`from` on the gun): they turn up there and in the places after it in this loop, not before.
+function reached(from, floor) { if (!from) return true; const r = (run && run.route) || [], a = r.indexOf(from); return a >= 0 && r.indexOf(floor) >= a; }
 function rollWeapon(floor, opts = {}) {
-  const ids = openIds('weapon', WEAPONS).filter(i => i !== opts.not && !(opts.avoid || []).includes(i));
-  const id = opts.id || choice(ids) || 'carbine';
+  const ids = openIds('weapon', WEAPONS).filter(i => i !== opts.not && !(opts.avoid || []).includes(i) && reached(WEAPONS[i].from, floor));
+  const own = ids.filter(i => WEAPONS[i].from === floor && floor), id = opts.id || (own.length && Math.random() < 0.5 ? choice(own) : choice(ids)) || 'carbine';       // a place that has guns of its own shows them often
   const grade = opts.grade || clamp(1 + Math.round(TIER[floor] || 0) + (Math.random() < 0.35 ? 1 : 0) - (Math.random() < 0.3 ? 1 : 0), 1, 4);
   const alts = openIds('alt', G.ALTS); const alt = alts.length ? choice(alts) : null;
   const traits = rollTraits(id, grade, opts.who);
@@ -987,17 +989,19 @@ function spawnBoss() {
 }
 function updEnemy(e, dt) {
   if (e.spawnT > 0) { e.spawnT -= dt; return; }
-  e.t += dt; if (e.flash > 0) e.flash -= dt;
+  if (e.flash > 0) e.flash -= dt;
+  let edt = dt; if (G.enemyDt) { const v = safe(() => G.enemyDt(e, dt)); if (v >= 0 && v <= dt) edt = v; }   // weapons.js: the Cold Snap slows and freezes a monster's own time
+  e.t += edt;
   // A crowd takes turns: past a handful of monsters each one attacks less often, so more bodies never means a wall of attacks.
   const crowd = enemies.reduce((n, o) => n + (o.dead || o.isBoss || o.spawnT > 0 ? 0 : 1), 0), calm = players.length > 1 ? 5 : 4;
   const rate = run.diff.rate * (e.elite ? 1.25 : 1) * (!e.isBoss && crowd > calm ? Math.pow(calm / crowd, 0.85) : 1);
-  safe(() => e.def.update(e, dt, rate));
+  safe(() => e.def.update(e, edt, rate));
   const wu = e.state === 'wind'; if (wu && !e._wuS && !e.isBoss && players.some(p => dist(p, e) < 700)) sfx('windup', e.wind || 0.6); e._wuS = wu;   // a heavy attack winding up
   if (e.dead) return;
   e.hitWall = false;
   const sp = Math.hypot(e.vx, e.vy); if (sp > 1400) { e.vx *= 1400 / sp; e.vy *= 1400 / sp; }
   const ex0 = e.x, ey0 = e.y;
-  e.x += e.vx * dt; e.y += e.vy * dt;
+  e.x += e.vx * edt; e.y += e.vy * edt;
   if (!isFinite(e.x) || !isFinite(e.y)) { e.x = G.W / 2; e.y = G.H / 2; e.vx = e.vy = 0; }
   for (const r of room.walls) if (circRect(e, r)) e.hitWall = true;
   const nx = clamp(e.x, T + e.r, G.W - T - e.r), ny = clamp(e.y, T + e.r, G.H - T - e.r);
