@@ -12,6 +12,9 @@
  * Stage 2 (wins 3-5)  bring Mom home     Tally is the one still holding the day shut
  * Stage 3 (wins 6+)   mend more Mondays endless victory laps
  *
+ * The Cold Shift (place 3) opens after the first win, between the Glass Expanse and the Undertow. It holds no ship part.
+ * A "floor" in this file is the PLACE (0 wreck, 1 glass, 2 undertow, 3 cold shift); floorNoOf() gives the number players see.
+ *
  *   G.story.event(name, info)            run events; decides whether anyone talks
  *   G.story.update(dt) / draw(ctx, t)    in-run radio panel, bottom-left
  *   G.story.objective(info)              short current goal (<= 48 characters)
@@ -61,28 +64,33 @@
   const sfx = (n) => { try { if (G.sfx) G.sfx(n); } catch (e) { warn(e); } };
 
   // ---------------------------------------------------------------- goal
-  const BOSS = ['Thornmother', 'Leviathan', 'Recurrent'];
+  const BOSS = ['Thornmother', 'Leviathan', 'Recurrent', 'Foreman'];
   const PARTS = [
     ['Seed Heart', 'Root Coil', 'Green Lung'],
     ['Star Lens', 'Mirror Sail', 'Sun Rudder'],
     ['Hour Key', 'Quiet Engine', 'Last Bolt'],
   ];
   const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-  // Every finished loop has beaten all three guardians, so wins are a floor for each count.
+  // The Cold Shift: built (its boss and rooms exist), then open for this save (after the first win).
+  const coldOpen = () => !!(G.BOSSES && G.BOSSES[3] && G.rooms && G.rooms.places > 3 && (wins() > 0 || (G.run && G.run.floor === 3)));
+  const placeOrder = () => (coldOpen() ? [0, 1, 3, 2] : [0, 1, 2]);
+  const floorNoOf = (place) => placeOrder().indexOf(place) + 1 || 1;
+  // Every finished loop has beaten all three guardians that hold parts, so wins are a floor for each count.
   function partsOf(f) { return Math.min(3, Math.max(Number(st().parts[f]) || 0, wins())); }
   function haveParts() { return partsOf(0) + partsOf(1) + partsOf(2); }
   const stage = (w) => (w < 3 ? 1 : w < 6 ? 2 : 3);
 
   function objective(info) {
     info = info || {};
-    const f = Math.max(0, Math.min(2, Number(info.floor) || 0));
+    const f = Math.max(0, Math.min(3, Number(info.floor) || 0));
     const w = info.depth == null ? wins() : Number(info.depth) || 0;
     const s = stage(w);
     if (info.bossDown) {
       if (f === 2) return s === 1 ? 'Last guardian down. Get back to Tarry' : 'Guardian down. Get back to the ship';
-      return s === 1 ? 'Part secured. Take the way down' : 'Way is clear. Keep going down';
+      return s === 1 && f < 3 ? 'Part secured. Take the way down' : 'Way is clear. Keep going down';
     }
     if (s === 1) {
+      if (f === 3) return 'No parts on this floor. Get past the Foreman';
       const n = partsOf(f);
       return n < 3 ? `Take the ${PARTS[f][n]} from the ${BOSS[f]}` : `Get past the ${BOSS[f]} and keep going`;
     }
@@ -119,6 +127,7 @@
     TALLY: { name: 'TALLY', sub: 'WORKSHOP', col: () => '#a9b8ff' },
     GARDEN: { name: 'THE GARDEN', sub: 'UNKNOWN SOURCE', col: () => '#ff7ab8' },
     MIRROR: { name: 'THE MIRRORS', sub: 'UNKNOWN SOURCE', col: () => '#ffc35a' },
+    FOREMAN: { name: 'THE FOREMAN', sub: 'WORKS OFFICE', col: () => '#dfe3d8' },
     REC: { name: '???', sub: 'BELOW YOU', col: () => '#c77dff' },
     MAN: { name: '', sub: '', col: () => '#e8d3b0' },
     WOMAN: { name: '', sub: '', col: () => '#8fe3b4' },
@@ -136,6 +145,7 @@
   const R = (c, ...d) => ({ c, d, r: 1 });
   const LINES = {
     loop_start: [
+      L((c) => c.four && c.depth >= 1, ['ODILE', "The water's lower than it was. There's a deck showing under the glass, and somebody left the lights on."]),
       L((c) => c.loop === 1 && !c.coop, ['ODILE', "Rope's good. Your brother's up here on the radio with me. Get the parts, and stay out of the flowers."]),
       L((c) => c.loop === 1 && c.coop, ['ODILE', "Line One, Line Two, both clipped on. Before you two start arguing about who's in charge, it's me."]),
       L((c) => c.loop === 2, ['TALLY', 'Welcome back, dear. It is Monday again. I found nearly all of your screws. Wipe your feet.']),
@@ -180,6 +190,17 @@
       L((c) => c.depth < 3, ['ONE', 'Marks all over this wall. In fives.'], ['TWO', 'Is somebody counting us?']),
       L((c) => c.depth >= 3 && c.depth < 6, ['TALLY', 'Say hello to me for me.']),
       R(null, ['TALLY', 'I do not have a time for where you are. It is very late.']),
+    ],
+    floor3: [      // the Cold Shift; the first line also teaches the presses
+      L(null, ['TWO', "It's snowing. Odile, it's snowing, and we're indoors, so how is it, where's it coming from?"], ['ODILE', 'The roof fell in. Stay off the marked squares. Something in there is still stamping.']),
+      L(null, ['ONE', 'The belts are all running.'], ['TALLY', 'It is a repair hall. It ran out of ship, so the machines have been repairing each other.']),
+      L((c) => c.depth < 3, ['ONE', "There's a job sheet on the wall. One ship, nine parts missing."], ['ODILE', "Huh. That's my list."]),
+      L((c) => c.depth >= 3 && c.depth < 6, ['ODILE', "Your mother's one floor down. Don't let that crane give you a job."]),
+      L((c) => c.depth >= 6, ['ODILE', "Different Monday, same crane. Don't sign anything."]),
+      L((c) => c.coop, ['TWO', 'Can I make one snowball?'], ['ONE', 'No.'], ['TWO', 'I already made it.']),
+      R(null, ['TALLY', 'It is nine below in there. I gave you the winter oil.']),
+      R(null, ['ODILE', 'Repair hall. Stay off the marked squares.']),
+      R(null, ['TALLY', 'If a belt is going your way, use it.']),
     ],
     room_treasure: [
       L(null, ['TALLY', 'The ship is full of spare mods. That one has no catch, so take it.']),
@@ -229,6 +250,13 @@
       R((c) => c.depth < 6, ['REC', 'You may not have the day. I am still using it.']),
       R((c) => c.depth < 6, ['REC', 'Stay back, please. You will make me lose count.']),
     ],
+    boss_intro3: [
+      L((c) => c.depth < 3, ['FOREMAN', 'WHO IS FIXING THE SHIP?'], ['ONE', 'We are.'], ['FOREMAN', 'THEN YOU WORK HERE.']),
+      L((c) => c.depth >= 3, ['FOREMAN', 'WHERE IS THE SHIP?'], ['ONE', 'It left. It flew.'], ['FOREMAN', 'IT DID NOT SIGN OUT.']),
+      L(null, ['TALLY', 'That is the works boss. He was told that the shift ends when the ship is fixed.']),
+      R(null, ['FOREMAN', 'YOUR BREAK IS OVER.']),
+      R(null, ['FOREMAN', 'YOU LEFT WITHOUT CLOCKING OUT.']),
+    ],
     boss_phase0: [
       R(null, ['GARDEN', 'EAT YOUR GREENS.']),
       L(null, ['GARDEN', 'SECOND COURSE.']),
@@ -247,6 +275,12 @@
       R(null, ['REC', 'One more minute.']),
       R(null, ['REC', 'I will not put it down.']),
     ],
+    boss_phase3: [
+      R(null, ['FOREMAN', 'WE ARE BEHIND SCHEDULE.']),
+      L(null, ['TWO', "Can we quit? How do we quit?"]),
+      R(null, ['FOREMAN', 'OVERTIME.']),
+      R(null, ['TALLY', 'When he turns on the magnet, look for the gap and stand in it.']),
+    ],
     boss_down0: [
       L(null, ['ODILE', "That's one guardian. There's a hatch under the roots. Next part's at the bottom of it."]),
       L(null, ['TWO', "Odile, there's a table down here, and it's all set. It's set for, hang on, 406. That's Tarry. That's exactly Tarry."], ['ODILE', 'Keep moving.']),
@@ -254,15 +288,22 @@
       R(null, ['ODILE', "One down. Hatch is open."]),
     ],
     boss_down1: [
-      L(null, ['TWO', 'The sun went out! It just, like somebody found the switch!'], ['ODILE', 'Two down. One left. Check your knots.']),
-      R(null, ['TALLY', 'The mirrors are off. It will be dark from here.']),
-      R(null, ['ODILE', 'Two down. One left.']),
+      L(null, ['TWO', 'The sun went out! It just, like somebody found the switch!'], ['ODILE', 'Two down. {togo} Check your knots.']),
+      R((c) => !c.four, ['TALLY', 'The mirrors are off. It will be dark from here.']),
+      R((c) => c.four, ['TALLY', 'The mirrors are off. It gets cold from here.']),
+      R(null, ['ODILE', 'Two down. {togo}']),
     ],
     boss_down2: [
       R((c) => c.depth < 3, ['ODILE', "You did it. Hold on tight. We're pulling you up."]),
       R((c) => c.depth < 3, ['ODILE', "That's the last one. Hold on to the rope."]),
       R((c) => c.depth >= 3 && c.depth < 6, ['REC', 'Oh. That is a little lighter. Thank you, boys.']),
       R((c) => c.depth >= 6, ['TALLY', 'That is one more of me who can rest. Hold on, I am pulling you up.']),
+    ],
+    boss_down3: [
+      L(null, ['FOREMAN', 'IS IT DONE?'], ['ODILE', "It's done. Go home."], ['FOREMAN', 'GOOD. I WILL JUST SWEEP UP.']),
+      L(null, ['TALLY', 'He asked me whether you did good work. I said yes.']),
+      R(null, ['ODILE', 'Three down. One left.']),
+      R(null, ['TALLY', 'He has clocked out. You may go down.']),
     ],
     first_kill: [
       L((c) => c.loop === 1, ['TALLY', 'Those gold bits are echoes, which are loose seconds. Pick them up. The Mod Shop takes them.']),
@@ -361,9 +402,27 @@
       text: "On the first night we needed somebody to go down the shaft, and the town had no one to spare. So I asked each person for one spare part and one good minute. I was given a kettle, a bicycle, half a piano, and the time Harlan fell off the chapel. It was too much for one boy, so I built two, four minutes apart. They began arguing at once. That is how I knew they both worked." },
     { id: 'u8', f: 2, gate: 1, title: 'The List', speaker: 'Odile Penn, winch boss', face: 'ODILE',
       text: "Patch the hull, done. Fuel, done. Find Harlan, done, twice. Bring Tally. She won't come. Says somebody has to hold the door until we're all through, and she's the one with the grip. Asked what I tell the boys. \"Tell them breakfast is in the oven,\" she said. I said we'd come back for her. She said, \"I am good at waiting.\" One thing left on the list. Go back for Tally." },
+    // The Cold Shift (place 3). Added last so that the older notes keep their numbers.
+    { id: 'c1', f: 3, title: 'House Rules', speaker: 'Odile Penn, winch boss', face: 'ODILE',
+      text: "The water dropped and left us a repair hall. Rules. The presses drop on a beat. Count it out loud, I don't care how it sounds. Don't stand on a belt to think. If something in there hands you a broom, put it down. Rafi kept his. He swept for six hours, and now he wants me to come and look at the floor." },
+    { id: 'c2', f: 3, title: 'Back in Ten Minutes', speaker: 'Harlan Voss, salvage crew', face: 'MAN',
+      text: "There's a break room. I found it by the smell of coffee, which was frozen solid, but I've got a nose, ask anybody. Forty-one coat hooks, and a sign on the door: BACK IN TEN MINUTES. Now, my own record for a ten-minute break is four hours. There was a horse involved. But I came back! And I'd have put the lid on the coffee." },
+    { id: 'c3', f: 3, title: 'Fourteen Donors', speaker: 'Ines Quill, plant doctor', face: 'WOMAN',
+      text: "Harlan says these machines are broken. Each one has been repaired about two hundred times! The hall ran out of ship, so they started on each other, with whatever was nearest. I opened up a small one and found parts from 14 different machines and a soup ladle. It walks on four legs because there were four of something. As engineering it's dreadful. I drew it from six sides. I'm going back for the ladle." },
+    { id: 'c4', f: 3, title: 'Job Sheet', speaker: 'The Foreman, stamped in tin', face: 'FOREMAN',
+      text: "SHIFT 1. ONE SHIP, NINE PARTS MISSING. SENT FOR PARTS.\nSHIFT 2. NO PARTS. SWEPT.\nSHIFT 800. NO PARTS. SWEPT.\nSHIFT 9,116. ROOF CAME DOWN. SWEPT UP THE ROOF.\nSHIFT 9,117. SNOW. SWEPT. MORE SNOW.\nSHIFT 9,118. CREW ASKED WHEN THE SHIFT ENDS. TOLD THEM WHEN THE JOB IS DONE. CREW IS NOW ONE BELT." },
+    { id: 'c5', f: 3, title: 'Suggestion Box', speaker: 'Rafi Oye, engineer', face: 'MAN',
+      text: "They have a SUGGESTION BOX! I put in eleven! One, heaters. Two, a belt that goes back the other way. Nine is a hat for the crane, and I did a drawing! I came back after lunch and every single one was stamped RECEIVED! Odile says the press stamps everything, and it got my sandwich too. Okay, but eleven! In one lunch! The mayor still hasn't answered me about the toilets!" },
+    { id: 'c6', f: 3, title: 'Notice Regarding Snow', speaker: 'Mayor Sol Addy', face: 'MAN',
+      text: "NOTICE. Snow has been observed coming up out of the hole. Snow is not scheduled. It shall go back down. Residents shall not build figures of it upon the chapel steps, and shall in particular not build the Mayor. This notice is posted at both ends of the hole. By order, Mayor Sol Addy.\n\nTALLY, added below: the boys have apologized. It was a good likeness." },
+    { id: 'c7', f: 3, title: 'The Next Foreman', speaker: 'Tally, old machine', face: 'TALLY',
+      text: "I called the works boss on the radio. He is a crane. I asked who is allowed to send him home. He said the next foreman, when the next foreman comes. I asked who sends for the next foreman. He said that is the next foreman's job. I could hear him sweeping while we talked, so I said it sounded very clean. He asked if I was looking for work." },
+    { id: 'c8', f: 3, gate: 2, title: 'Time Cards', speaker: 'One, first line', face: 'ONE',
+      text: "There's a rack of time cards by the door. Forty-one of them, and I know every name. Quill. Oye. The mayor has a card with no hours on it. The last one is Voss. He clocked out for a ten-minute break and never clocked back in. I took it up to Harlan. He read it twice and said it doesn't sound like him. My brother had to leave the room." },
   ];
   const LOG_BY_ID = {};
   LOGS.forEach((l, i) => { l.n = i + 1; LOG_BY_ID[l.id] = l; });
+  const logsNow = () => (coldOpen() ? LOGS : LOGS.filter((l) => l.f < 3 || st().logs[l.id]));      // notes nobody can reach yet are not counted
   const pub = (l) => ({ id: l.id, title: l.title, speaker: l.speaker, text: l.text });
 
   let offerRun = null, offered = new Set();
@@ -386,7 +445,7 @@
     const n = LOGS.filter((l) => s.logs[l.id]).length;
     if (n === 1) say('log_first', {}, { gap: 0 });
     else if (n === 12) say('log_half', {}, { gap: 0 });
-    else if (n === LOGS.length) say('log_all', {}, { gap: 0 });
+    else if (n === logsNow().length) say('log_all', {}, { gap: 0 });
   }
 
   // ---------------------------------------------------------------- bestiary
@@ -398,19 +457,23 @@
     { id: 'prism', text: "One of Rafi's mirror posts, still on guard. It is slow to turn. Keep circling and its shots will not catch up with you." },
     { id: 'shardcaster', text: "A loose pane from the mirror field. It throws two curved fans that close like scissors. Go through the middle." },
     { id: 'cinderwisp', text: "A spark left over from a very hot takeoff. It drops small clusters behind it. They look harmless and then they burst." },
+    { id: 'rivetback', f: 3, text: "It was built to rivet plates, and it can no longer tell a plate from a floor. It plants its feet and stitches a line of rivets straight out. Step to the side, and stay off the rivets until they fade." },
+    { id: 'stamper', f: 3, text: "A small press on springs. It marks a circle and lands on it, and then two rings spread out. Leave the circle first. The second ring has its gaps in the same places, so stay where the first one missed you." },
+    { id: 'spooler', f: 3, text: "It was built to lay cable, and it still takes pride in it. It pegs one end down, rolls away, and pulls the cable tight. Do not be standing on the cable when it does. After that the pieces drift off to both sides." },
     { id: 'lurewisp', text: "It copies what it sees, a little late. Its orbs follow you. Turn sharply and they will lose you." },
     { id: 'gyre', text: "A knot of old time. It fires two spirals that turn opposite ways, and then it rests. Shoot it while it rests." },
     { id: 'riptide', text: "A piece of the black water that would not wait for 6:12. It charges three times in a row and then it is tired. The second charge is the one that catches people." },
     { id: 'boss0', boss: 0, text: "THE KITCHEN. She was planted to feed a ship full of people, and told that no one should go hungry. Then they all got off. She is worried sick. She is sitting on the ship's green parts because they are still warm." },
     { id: 'boss1', boss: 1, text: "THE MIRRORS. Nine thousand panes, built to push one ship into the sky. They did it. They were never switched off, so they are still chasing light, and I put a great many lights on you boys." },
+    { id: 'boss3', f: 3, boss: 3, text: "THE WORKS BOSS. He was told that the shift ends when the ship is fixed. He sent for nine parts, and no one answered. He is a fair boss and he keeps a very clean floor. He believes you are the new hires, so expect him to be strict." },
     { id: 'boss2', boss: 2, text: '"THAT WHICH WAS ALWAYS HERE." I do not know what this is. It lives at the very end of the shaft, and it counts. It knows how you move. It does not want to let go of Monday.',
       text2: "THIS ONE IS ME. Odile asked me to hold the day shut so the town could get out. I held it for ten thousand years, and I forgot how to stop. I know every move you have, because I built them. Be gentle, please. If that does not work, be thorough." },
   ];
   const foeDef = (f) => (f.boss != null ? (G.BOSSES || [])[f.boss] : (G.ENEMIES || {})[f.id]);
   function bestiary() {
-    const list = FOES.slice(), known = new Set(FOES.map((f) => f.id));
+    const list = FOES.filter((f) => f.f !== 3 || (coldOpen() && foeDef(f))), known = new Set(FOES.map((f) => f.id));
     const extra = Object.keys(G.ENEMIES || {}).filter((k) => !known.has(k)).map((k) => ({ id: k, text: 'I have not written this one up yet. Harlan left a note that says "big, rude, avoid".' }));
-    list.splice(10, 0, ...extra);
+    list.splice(list.findIndex((f) => f.boss != null), 0, ...extra);
     return list;
   }
 
@@ -419,6 +482,7 @@
     { c: (c) => c.quit, t: ['You let go of the rope. Odile pretends not to notice.', 'You went up early. Tally had left the light on.', 'A short one today.'] },
     { c: (c) => c.boss === 0, t: ['The garden is glad you stayed for lunch.', 'She had already set your place.'] },
     { c: (c) => c.boss === 1, t: ['It chases light. You are covered in lights.', 'The Leviathan went back to looking for the sun.'] },
+    { c: (c) => c.boss === 3, t: ['He has put you down as on a break.', 'The Foreman swept you up. He was very thorough.'] },
     { c: (c) => c.boss === 2 && c.depth < 3, t: ['It makes a small, neat mark on the wall.', 'It knew you would dodge left.'] },
     { c: (c) => c.boss === 2 && c.depth >= 3, t: ['"Sorry, dear," she says. "I am still holding."', 'Mom knows how you move. Mom built you.'] },
     { c: (c) => c.loop === 1, t: ['You wake up on a workbench in Tarry. It is Monday.'] },
@@ -426,6 +490,7 @@
     { c: (c) => !c.coop, t: ['Two says he would have dodged that. Two was sitting down.', "Your brother saved you a seat. It's the wobbly one."] },
     { c: (c) => c.floor === 0, t: ['Something green is already nesting in your old chest plate.', 'A flower turns around to see what the noise was.'] },
     { c: (c) => c.floor === 1, t: ['The glass will keep the sound of you swearing.', 'You were nearly halfway. You were also on fire.'] },
+    { c: (c) => c.floor === 3, t: ['You have been stamped. It says RECEIVED.', 'Something in the repair hall is already wearing your left arm.'] },
     { c: (c) => c.floor === 2, t: ['You were close enough to hear it counting.', 'The black water puts you back where it found you.'] },
     { c: null, t: ['Tally has found most of your screws.', 'The clock in the square says 6:12.', 'Tally kept your vestige. The echoes are gone.',
       'Back up the rope for repairs.', "You'll remember where that one was standing.",
@@ -444,6 +509,7 @@
       loop: Number(info.loop != null ? info.loop : run.loop) || Number(G.save && G.save.loops) || 1,
       depth: Number(info.depth != null ? info.depth : run.depth != null ? run.depth : wins()) || 0,
       coop: !!(info.coop != null ? info.coop : run.coop), floor: Number(info.floor != null ? info.floor : run.floor) || 0,
+      four: Array.isArray(run.route) && run.route.includes(3),      // this loop goes through the Cold Shift
     };
   }
   function pickLine(key, c) {
@@ -458,7 +524,7 @@
   }
   function fill(text, info, c) {
     const p = info && info.p, id = p && typeof p === 'object' ? p.id : p;
-    const v = { loop: c.loop, depth: c.depth, day: DAYS[c.depth % 7], have: haveParts(), Have: (n => n[0].toUpperCase() + n.slice(1))(['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'][haveParts()] || String(haveParts())), who: id === 1 ? 'Line Two' : 'Line One' };
+    const v = { togo: c.four ? 'Two left.' : 'One left.', loop: c.loop, depth: c.depth, day: DAYS[c.depth % 7], have: haveParts(), Have: (n => n[0].toUpperCase() + n.slice(1))(['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'][haveParts()] || String(haveParts())), who: id === 1 ? 'Line Two' : 'Line One' };
     return text.replace(/\{(\w+)\}/g, (m, k) => (v[k] == null ? m : v[k]));
   }
   const bossOn = () => !!(G.run && G.run.boss && !G.run.boss.dead);
@@ -487,7 +553,7 @@
 
   function event(name, info) {
     info = info || {};
-    const f = Math.max(0, Math.min(2, Number(info.floor != null ? info.floor : (G.run && G.run.floor)) || 0));
+    const f = Math.max(0, Math.min(3, Number(info.floor != null ? info.floor : (G.run && G.run.floor)) || 0));
     switch (name) {
       case 'loop_start': hush(); radio.last = {}; say('loop_start', info, { pri: 1, gap: 0, delay: 1.6 }); break;
       case 'floor':
@@ -513,12 +579,12 @@
     }
   }
   function bossDown(f, info) {
-    const s = st(), before = partsOf(f), w = ctxOf(info).depth;
+    const s = st(), before = PARTS[f] ? partsOf(f) : 0, w = ctxOf(info).depth;
     radio.q.length = 0;
     // a reloaded save can beat the same guardian twice in one loop: that still counts as one part
     const key = (G.run && G.run.id != null ? G.run.id : 'x') + ':' + f;
     if (!Array.isArray(s.got)) s.got = [];
-    if (stage(w) === 1 && before < 3 && !(G.run && G.run.id != null && s.got.includes(key))) {
+    if (PARTS[f] && stage(w) === 1 && before < 3 && !(G.run && G.run.id != null && s.got.includes(key))) {
       s.got = s.got.concat(key).slice(-40);
       s.parts[f] = before + 1;
       persist();
@@ -573,7 +639,7 @@
   const FONT = '"Rajdhani", "Segoe UI", system-ui, sans-serif';
   const C = { p1: '#7ff7ff', p2: '#9dff7a', gold: '#ffd36b', danger: '#ff4f7b', violet: '#b48cff', white: '#eef6ff', text: '#d6e4f0', dim: '#8ea3b8', faint: '#5b6c80', glass: 'rgba(6,10,16,0.82)' };
   const FLOOR = [
-    { name: 'THE VERDANT WRECK', col: '#4dffa6' }, { name: 'THE GLASS EXPANSE', col: '#ffc35a' }, { name: 'THE UNDERTOW', col: '#b48cff' },
+    { name: 'THE VERDANT WRECK', col: '#4dffa6' }, { name: 'THE GLASS EXPANSE', col: '#ffc35a' }, { name: 'THE UNDERTOW', col: '#b48cff' }, { name: 'THE COLD SHIFT', col: '#e8f3f5' },
   ];
   const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
   const ease = (x) => 1 - Math.pow(1 - clamp(x), 3);
@@ -787,6 +853,14 @@
         ctx.beginPath(); ctx.moveTo(px, py - 6); ctx.lineTo(px + 5, py); ctx.lineTo(px, py + 6); ctx.lineTo(px - 5, py); ctx.closePath();
         ctx.fillStyle = A(col, b); ctx.fill(); ctx.stroke();
       }
+    } else if (id === 'FOREMAN') {
+      // a crane seen from the shop floor: rail, trolley, cab with one lamp, hook
+      ctx.fillStyle = mid; ctx.fillRect(-26, -44, 52, 5); ctx.strokeRect(-26, -44, 52, 5);
+      ctx.translate(Math.sin(t * 0.7) * 3, 0);
+      ctx.fillStyle = dark; ctx.fillRect(-9, -41, 18, 6); ctx.strokeRect(-9, -41, 18, 6);
+      ctx.beginPath(); ctx.moveTo(-15, -35); ctx.lineTo(15, -35); ctx.lineTo(18, -19); ctx.lineTo(-18, -19); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = A('#ffcf8a', 0.55 + 0.4 * talk * Math.abs(Math.sin(t * 11))); ctx.fillRect(-11, -30, 22, 6);
+      ctx.beginPath(); ctx.moveTo(0, -19); ctx.lineTo(0, -12); ctx.moveTo(0, -12); ctx.arc(0, -7, 5, -Math.PI / 2, Math.PI * 0.8); ctx.stroke();
     } else if (id === 'NOTE') {
       ctx.translate(0, -24); ctx.rotate(-0.08);
       ctx.fillStyle = A(col, 0.85); ctx.fillRect(-13, -17, 26, 34);
@@ -1047,7 +1121,7 @@
   // workshop look (shared with the menus through G.ui, with a plain fallback for every piece)
   // ================================================================
   const W = { white: '#fff7ea', text: '#f1e5d3', dim: '#cdbda5', faint: '#a3968a', amber: '#ffb547', dark: '#17120e', ink: '#2b1d10', ink2: '#6b5338' };
-  const STEEL_ACC = ['#8fdc9c', '#ffc35a', '#cbb0ff', '#ff8a6a'], INK_ACC = ['#1c6b42', '#94530a', '#5f3c9e', '#a8321f'];      // floors 1-3, creatures: on steel, on paper
+  const STEEL_ACC = ['#8fdc9c', '#ffc35a', '#cbb0ff', '#dfe6e4', '#ff8a6a'], INK_ACC = ['#1c6b42', '#94530a', '#5f3c9e', '#46565b', '#a8321f'];      // places 0-3, creatures: on steel, on paper
   function shop(name, ...a) {
     const f = G.ui && G.ui[name];
     if (typeof f !== 'function') return false;
@@ -1112,7 +1186,7 @@
     portrait(ctx, full.face || 'NOTE', x + 28, y + 24, 60, 0.4, 0);
     txt(ctx, fit(ctx, log.title, w - 200, 26, 700, 0.5), x + 106, y + 52, 26, W.ink, 'left', 700, 0.5);
     txt(ctx, fit(ctx, log.speaker, w - 140, 14, 600), x + 106, y + 75, 14, ink, 'left', 700, 0.5);
-    if (full.n) txt(ctx, `NOTE ${full.n} / ${LOGS.length}`, x + w - 24, y + 30, 12, W.ink2, 'right', 700, 2);
+    if (full.n) txt(ctx, `NOTE ${full.n} / ${logsNow().length}`, x + w - 24, y + 30, 12, W.ink2, 'right', 700, 2);
     ctx.fillStyle = A(ink, 0.45); ctx.fillRect(x + 28, y + 98, w - 56, 1.5);
     typed(ctx, lines, 1e9, x + 30, y + 126, 25, 18, W.ink, 600);
     { const kw = keyWords(); txt(ctx, (kw.ok === 'ENTER' ? 'F or Enter' : kw.ok === 'A' ? 'A or X' : 'Cross or Square') + ' to close', x + w / 2, y + h - 18, 13, W.ink2, 'center', 700, 1); }
@@ -2020,21 +2094,24 @@
   // ================================================================
   // archive: found notes and the bestiary
   // ================================================================
-  const TABS = ['F1', 'F2', 'F3', 'BESTIARY'];
+  // one tab per floor in the order they are met, then the creatures (FOE); the Cold Shift gets its tab once it is open
+  const FOE = 4, tabList = () => placeOrder().map((p, i) => ({ n: 'F' + (i + 1), p })).concat({ n: 'BESTIARY', p: FOE });
+  const placeAt = (tab) => (tabList()[tab] || tabList()[0]).p;
   const cx = { tab: 0, sel: 0, mx: -1, my: -1, t: 0, rows: [], tabs: [], back: null };
   function entries(tab) {
     const s = st();
-    if (tab < 3) return LOGS.filter((l) => l.f === tab).map((l) => ({ kind: 'log', open: !!s.logs[l.id], title: l.title, item: l }));
+    const p = placeAt(tab);
+    if (p !== FOE) return LOGS.filter((l) => l.f === p).map((l) => ({ kind: 'log', open: !!s.logs[l.id], title: l.title, item: l }));
     return bestiary().map((f) => ({ kind: 'foe', open: !!s.foes[f.id], title: (foeDef(f) || {}).name || f.id, item: f }));
   }
   const inR = (r, x, y) => r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
-  function setTab(n) { cx.tab = (n + 4) % 4; cx.sel = 0; sfx('menu_move'); }
+  function setTab(n) { const k = tabList().length; cx.tab = (n + k) % k; cx.sel = 0; sfx('menu_move'); }
   const codex = {
     done: false,
     open: guard(() => {
       codex.done = false; cx.t = 0; cx.mx = cx.my = -1;
       const s = st();
-      cx.tab = Math.max(0, [0, 1, 2].findIndex((f) => LOGS.some((l) => l.f === f && s.logs[l.id])));
+      cx.tab = Math.max(0, placeOrder().findIndex((f) => LOGS.some((l) => l.f === f && s.logs[l.id])));
       cx.sel = Math.max(0, entries(cx.tab).findIndex((e) => e.open));
     }),
     update: guard((dt, i) => {
@@ -2055,30 +2132,31 @@
     }),
     draw: guard((ctx, t) => {
       t = Number(t) || 0;
-      const list = entries(cx.tab), acc = STEEL_ACC[cx.tab], ink = INK_ACC[cx.tab];
+      const list = entries(cx.tab), tabs = tabList(), place = placeAt(cx.tab), acc = STEEL_ACC[place], ink = INK_ACC[place];
       cx.sel = Math.max(0, Math.min(cx.sel, list.length - 1));
       ctx.save();
       wall(ctx, t, { lampX: 480 });
-      const s = st(), nl = LOGS.filter((l) => s.logs[l.id]).length, foes = bestiary(), nf = foes.filter((f) => s.foes[f.id]).length;
+      const s = st(), logs = logsNow(), nl = logs.filter((l) => s.logs[l.id]).length, foes = bestiary(), nf = foes.filter((f) => s.foes[f.id]).length;
       txt(ctx, 'ARCHIVE', 40, 58, 34, W.white, 'left', 700, 6);
       txt(ctx, "MOM'S PARTS CATALOG  //  NOTES AND CREATURES", 42, 80, 12, W.dim, 'left', 600, 2.5);
       box(ctx, 742, 30, 186, 52, 7); ctx.fillStyle = 'rgba(28,21,16,0.88)'; ctx.fill(); ctx.strokeStyle = W.dark; ctx.lineWidth = 1.5; ctx.stroke();
-      txt(ctx, `${nl} / ${LOGS.length} NOTES`, 918, 51, 15, W.amber, 'right', 700, 2);
-      txt(ctx, `${nf} / ${foes.length} CREATURES`, 918, 73, 15, STEEL_ACC[3], 'right', 700, 2);
+      txt(ctx, `${nl} / ${logs.length} NOTES`, 918, 51, 15, W.amber, 'right', 700, 2);
+      txt(ctx, `${nf} / ${foes.length} CREATURES`, 918, 73, 15, STEEL_ACC[FOE], 'right', 700, 2);
       // tabs
       cx.tabs = [];
-      TABS.forEach((n, i) => {
-        const w = i === 3 ? 122 : 66, x = 40 + i * 74, y = 98, on = i === cx.tab, col = STEEL_ACC[i];
+      const step = tabs.length > 4 ? 57 : 74;
+      tabs.forEach(({ n, p }, i) => {
+        const w = p === FOE ? (tabs.length > 4 ? 116 : 122) : step - 8, x = 40 + i * step, y = 98, on = i === cx.tab, col = STEEL_ACC[p];
         box(ctx, x, y, w, 30, 6);      // index tabs: the open one is paper
         ctx.fillStyle = on ? '#f5e8cb' : 'rgba(40,34,30,0.95)'; ctx.fill(); ctx.strokeStyle = on ? W.dark : A(col, 0.45); ctx.lineWidth = on ? 1.6 : 1; ctx.stroke();
-        if (on) { ctx.fillStyle = INK_ACC[i]; ctx.fillRect(x + 8, y + 25, w - 16, 2.5); }
+        if (on) { ctx.fillStyle = INK_ACC[p]; ctx.fillRect(x + 8, y + 25, w - 16, 2.5); }
         txt(ctx, n, x + w / 2, y + 20, 14, on ? W.ink : col, 'center', 700, 2);
         cx.tabs.push({ x, y, w, h: 30 });
       });
       // list
       const LX = 40, LY = 138, LW = 344, LH = 448;
       plate(ctx, LX, LY, LW, LH, acc);
-      txt(ctx, cx.tab < 3 ? FLOOR[cx.tab].name : 'CREATURES', LX + 18, LY + 25, 13, acc, 'left', 700, 2.5);
+      txt(ctx, place !== FOE ? FLOOR[place].name : 'CREATURES', LX + 18, LY + 25, 13, acc, 'left', 700, 2.5);
       const avail = LH - 48, rh = Math.min(46, avail / list.length);
       cx.rows = list.map((e, i) => {
         const y = LY + 38 + i * rh, on = i === cx.sel, r = { x: LX + 10, y, w: LW - 20, h: rh - 4 };
@@ -2120,7 +2198,7 @@
   }
   function logPane(ctx, e, x, y, w, acc, t) {
     const l = e.item;
-    if (!e.open) { lockedPane(ctx, x, y, w, 'NOT FOUND YET', l.gate && wins() < l.gate ? `This one turns up on Floor ${l.f + 1} after you've beaten the Recurrent.` : `Somebody dropped this on Floor ${l.f + 1}. Look in quiet rooms.`); return; }
+    if (!e.open) { lockedPane(ctx, x, y, w, 'NOT FOUND YET', l.gate && wins() < l.gate ? `This one turns up on Floor ${floorNoOf(l.f)} after you've beaten the Recurrent${l.gate > 1 ? ' twice' : ''}.` : `Somebody dropped this on Floor ${floorNoOf(l.f)}. Look in quiet rooms.`); return; }
     portrait(ctx, l.face || 'NOTE', x + 26, y + 26, 72, t, 0.35);
     const tl = wrap(ctx, l.title, w - 140, 27, 700).slice(0, 2);
     tl.forEach((s, i) => txt(ctx, s, x + 116, y + 54 + i * 28, 27, W.ink, 'left', 700, 0.4));

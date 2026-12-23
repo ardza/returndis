@@ -69,7 +69,7 @@
     { id: 'part_of_the_furniture', cat: 'explore', icon: 'gear', name: 'Part of the Furniture', desc: 'Start your fifth loop.', stat: 'loops', goal: 5, give: ['character:13'] },
     { id: 'old_hand', cat: 'explore', icon: 'wrench', name: 'Old Hand', desc: 'Start your eighth loop.', stat: 'loops', goal: 8, give: ['graft:thornskin'] },
     { id: 'going_down', cat: 'explore', icon: 'depth', name: 'Going Down', desc: 'Reach floor 2.', stat: 'floorTop', goal: 2, once: true, give: ['character:6'] },
-    { id: 'the_deep_end', cat: 'explore', icon: 'wave', name: 'The Deep End', desc: 'Reach the drowned halls of floor 3.', stat: 'floorTop', goal: 3, once: true, give: ['character:16'] },
+    { id: 'the_deep_end', cat: 'explore', icon: 'wave', name: 'The Deep End', desc: 'Reach the drowned halls of the last floor.', stat: 'floorTop', goal: 3, once: true, give: ['character:16'] },
     { id: 'cartographer', cat: 'explore', icon: 'map', name: 'Cartographer', desc: 'Clear 60 combat rooms.', stat: 'rooms', goal: 60, give: ['alt:tesla_snare'] },
     { id: 'grand_tour', cat: 'explore', icon: 'map', name: 'Grand Tour', desc: 'Clear 150 combat rooms.', stat: 'rooms', goal: 150, give: ['graft:coinmaw'] },
     { id: 'no_stone_unturned', cat: 'explore', icon: 'flag', name: 'No Stone Unturned', desc: 'Clear every combat room on a floor.', stat: 'sweep', goal: 1, give: ['character:5'] },
@@ -86,7 +86,7 @@
     { id: 'big_spender', cat: 'money', icon: 'coin', name: 'Big Spender', desc: 'Spend 6,000 echoes in total.', stat: 'spent', goal: 6000, give: ['character:14'] },
     // ---- mastery
     { id: 'fully_loaded', cat: 'mastery', icon: 'stack', name: 'Fully Loaded', desc: 'Carry 12 mods at once.', stat: 'mods', goal: 12, give: ['graft:leechroot'] },
-    { id: 'loopbreaker', cat: 'mastery', icon: 'loopbreak', name: 'Loopbreaker', desc: 'Escape: beat all three floors in one loop.', stat: 'depth', goal: 1, give: ['character:12'] },
+    { id: 'loopbreaker', cat: 'mastery', icon: 'loopbreak', name: 'Loopbreaker', desc: 'Escape: beat every floor in one loop.', stat: 'depth', goal: 1, give: ['character:12'] },
     { id: 'deeper_still', cat: 'mastery', icon: 'depth', name: 'Deeper Still', desc: 'Escape again at depth 2.', stat: 'depth', goal: 2, once: true, give: ['character:11'] },
     { id: 'time_trial', cat: 'mastery', icon: 'timer', name: 'Time Trial', desc: `Escape in under ${FAST_WIN} minutes.`, stat: 'winFast', goal: 1, give: ['character:10'] },
     { id: 'held_together', cat: 'mastery', icon: 'glitch', name: 'Held Together by Bugs', desc: 'Escape while carrying 6 or more glitched mods.', stat: 'winGlitched', goal: 1, give: ['character:8'] },
@@ -102,6 +102,15 @@
   ];
   // Core sets G.altHit once it can tell alt-fire kills apart; without it this one could never be earned, so it is left out.
   if (G.altHit !== undefined) LIST.splice(LIST.findIndex((f) => f.id === 'big_game'), 0, { id: 'other_barrel', cat: 'combat', icon: 'burst', name: 'The Other Barrel', desc: 'Defeat 100 enemies with alt-fires.', stat: 'altKills', goal: 100, give: ['relic:alt_recycler'] });
+  // The Cold Shift (place 3) counts only once it is built: without its boss and rooms these could never be earned, so they are left out.
+  const COLD_SAFE = 5;
+  if (G.BOSSES && G.BOSSES[3] && G.rooms && G.rooms.places > 3) {
+    LIST.splice(LIST.findIndex((f) => f.id === 'short_meeting'), 0, { id: 'quitting_time', cat: 'bosses', icon: 'wrench', name: 'Quitting Time', desc: () => `Defeat ${boss(3, 'the Foreman').replace(/^The /, 'the ')} in the Cold Shift.`, stat: 'boss3', goal: 1, give: [] });
+    LIST.splice(LIST.findIndex((f) => f.id === 'the_deep_end') + 1, 0,
+      { id: 'clocking_in', cat: 'explore', icon: 'flag', name: 'Clocking In', desc: 'Reach the Cold Shift, which opens after your first escape.', stat: 'cold', goal: 1, give: [] });
+    LIST.splice(LIST.findIndex((f) => f.id === 'hard_to_hit') + 1, 0,
+      { id: 'safety_record', cat: 'combat', icon: 'shield', name: 'Safety Record', desc: `Clear ${COLD_SAFE} combat rooms in the Cold Shift without being hit.`, stat: 'coldClean', goal: COLD_SAFE, give: [] });
+  }
   const byId = {}, byStat = {}, catOf = {};
   for (const [id, name, col] of CATS) catOf[id] = { id, name, col };
   for (const f of LIST) { byId[f.id] = f; (byStat[f.stat] = byStat[f.stat] || []).push(f); }
@@ -236,7 +245,7 @@
       if (i.type !== 'combat') return;
       const m = mem();
       add(s, 'rooms');
-      if (i.noHit) { add(s, 'clean'); m.row++; raise(s, 'cleanRow', m.row); } else m.row = 0;
+      if (i.noHit) { add(s, 'clean'); if (i.floor === 3) add(s, 'coldClean'); m.row++; raise(s, 'cleanRow', m.row); } else m.row = 0;
       if (num(i.time, 999) < FAST_ROOM) add(s, 'quick');
       if (co()) add(s, 'coopRooms');
       if ((G.players || []).some((p) => !p.downed && p.hp > 0 && p.hp <= 10)) add(s, 'photo');
@@ -244,13 +253,13 @@
       if (rooms.length && rooms.every((r) => r.cleared)) add(s, 'sweep');
     },
     boss_down(s, i) {
-      if (i.floor === 0 || i.floor === 1) add(s, 'boss' + i.floor);
+      if (i.floor === 0 || i.floor === 1 || i.floor === 3) add(s, 'boss' + i.floor);
       if (i.noHit) add(s, 'bossClean');
       if (num(i.time, 999) < FAST_BOSS) add(s, 'bossFast');
     },
     loop_start(s) { raise(s, 'loops', num(G.save && G.save.loops) || num(s.n.loops) + 1);   // core has already counted this loop
     },
-    floor(s, i) { raise(s, 'floorTop', num(i.floor) + 1); },
+    floor(s, i) { if (i.floor === 3) add(s, 'cold'); else raise(s, 'floorTop', num(i.floor) + 1); },      // i.floor is the place: 3 is the Cold Shift, which comes before the Undertow (2)
     win(s, i) {
       raise(s, 'depth', Math.max(1, num(i.depth, 1)));
       if (num(i.time, 1e9) < FAST_WIN * 60) add(s, 'winFast');

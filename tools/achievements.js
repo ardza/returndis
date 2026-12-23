@@ -45,6 +45,7 @@ const { chromium } = require('playwright');
     step('photo_finish', () => { d.players[0].hp = 8; room(); d.players[0].hp = 100; });
     step('weed_killer', () => E('boss_down', { floor: 0, noHit: false, time: 900 })); step('short_meeting', () => E('boss_down', { floor: 0, noHit: false, time: L.boss - 1 }), () => E('boss_down', { floor: 0, noHit: false, time: L.boss + 1 }));
     step('going_down', () => E('floor', { floor: 1 }), () => E('floor', { floor: 0 })); step('the_deep_end', () => E('floor', { floor: 2 })); step('handle_with_care', () => E('boss_down', { floor: 1, noHit: false, time: 900 })); step('flawless', () => E('boss_down', { floor: 2, noHit: true, time: 900 }));
+    if (G.feats.list.some(f => f.id === 'clocking_in')) { step('clocking_in', () => E('floor', { floor: 3 })); step('quitting_time', () => E('boss_down', { floor: 3, noHit: false, time: 900 })); count('safety_record', () => room({ noHit: true, floor: 3 })); }
     step('style_points', () => E('vault', { style: 'slide' }), () => { E('vault', { style: 'roll' }); E('vault', { style: 'hurdle' }); E('vault', { style: 'roll' }); }); count('up_and_over', () => E('vault', { style: 'roll' }));
     step('in_the_zone', () => E('flow', { level: 5 }), () => E('flow', { level: 4 }));
     step('perfect_vent', () => E('overclock', { player: 0 })); count('red_line', () => E('overclock', { player: 0 }));
