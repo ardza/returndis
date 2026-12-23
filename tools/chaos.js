@@ -258,7 +258,15 @@ function setup([seed, coop, verbose]) {
       const p = D.players[0], rm = D.room;               // the worst moments: in a doorway, mid-vault, just hurt, on the portal
       if (p && (p.x < 6 || p.y < 6 || p.x > G.W - 6 || p.y > G.H - 6 || p.vault || p.hurtT > 0.8 || rm.portal && rm.portal.t > 1 && Math.hypot(p.x - rm.portal.x, p.y - rm.portal.y) < 40) && chance(0.05 * C.wild)) act(of(['pauseResume', 'quitAndContinue', 'save', 'quitAndLoad', 'menuMash', 'locker', 'otherGame']));
     } else {
-      if (C.scrT > 0.6 && chance(0.12)) { const g = { title: 'go', terminal: chance(0.6) ? 'begin' : 'continue', pause: 'resume' }[S.screen]; if (g && chance(0.5)) choose(g); else { const k = of(['Enter', 'Enter', 'Escape', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'KeyF', 'Space', 'KeyQ']); note('menu ' + S.screen + ' ' + k); tap(k); } }
+      if (S.screen === 'bench' && S.bench && C.scrT > 1 && C.steps % 6 === 0) {        // couch play: sit down, wander to Ready, press it (while the random keys below keep interfering)
+        for (const P of live()) for (let i = 0; i < 16; i++) btn(P, i, 0);
+        if (C.steps % 12 === 0) for (const dev of [...live().map(P => P.index), 'kbm', 'kb2']) {
+          const y = S.bench.bays.find(x => x.dev === dev), full = S.bench.bays.every(x => x.dev != null && !x.lost); if (y ? y.ready : full) continue;
+          const ok = !y || y.sel === y.items.length - 1, P = live().find(q => q.index === dev);
+          if (P) btn(P, ok ? 0 : 13, 1); else if (dev === 'kbm') tap(ok ? 'Space' : 'KeyS'); else if (!y) tap('KeyL'); else tap(ok ? 'Enter' : 'ArrowDown');
+        }
+      }
+      if (C.scrT > 0.6 && chance(S.screen === 'bench' ? 0.01 : 0.12)) { const g = { title: 'go', terminal: chance(0.6) ? 'begin' : 'continue', pause: 'resume' }[S.screen]; if (g && chance(0.5)) choose(g); else { const k = of(['Enter', 'Enter', 'Escape', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'KeyF', 'Space', 'KeyQ']); note('menu ' + S.screen + ' ' + k); tap(k); } }
       if (C.scrT > 25 && C.steps % 30 === 0) { const k = C.steps % 60 ? 'Escape' : 'Enter'; note('way out ' + S.screen + ' ' + k); tap(k); }
     }
     helper();

@@ -22,3 +22,13 @@ Warnings as everywhere: warm outline of exactly the area that will hurt, at leas
 **Boss: THE FOREMAN.** An overhead crane-built works boss who will not let the shift end. His own moves, not a copy of the other three.
 
 **Rules.** Everything original. Quiet screen, few words. No horns, no hiss or static, no wind bed, metal low, dull and short. Old ids never change; new ids are lowercase words and then never change either.
+
+## Boss moves
+
+THE FOREMAN's move labels (`bm_<label>_warn` while the warning shows, `bm_<label>` when it strikes):
+- `hook`: the crane swings its wrecking hook back and forth along a marked lane; a heavy pendulum, two or three passes.
+- `crates`: crates are let down onto marked squares near each player; each lands with a thud and bursts four ways.
+- `belt`: lanes of loose bolts run across the room like a conveyor, in groups with gaps; the lanes are marked first. In phases 2 and 3 he also throws a small aimed handful now and then while the belts run.
+- `magnet`: the magnet switches on and scrap on a marked ring round him is pulled in towards him, with one clear gap.
+- `presses` (last phase): a row of marked squares slams one after another, marching towards the players like a press line.
+- Shared: `fans` (aimed volleys, phase 1) and `summon` (calls up one Stamper, phase 2).

@@ -1,11 +1,12 @@
-// Pictures of the three bosses in the real game at 2x: entrance, each of its own moves (warning, then the move),
+// Pictures of the bosses in the real game at 2x: entrance, each of its own moves (warning, then the move),
 // each phase change, and death.
-// usage: node tools/boss-shots.js [out.png]     (default shots/bosses.png)
+// usage: node tools/boss-shots.js [out.png] [places, e.g. 3 or 0,1,2,3]     (default shots/bosses.png, every boss)
 // Runs the real game headless with requestAnimationFrame stopped and steps it by hand; the players can't be hurt.
 const path = require('path');
 const fs = require('fs');
 const { chromium } = require('playwright');
 const out = path.resolve(process.argv[2] || path.join(__dirname, '../shots/bosses.png'));
+const only = process.argv[3] ? process.argv[3].split(',').map(Number) : null;
 (async () => {
   const b = await chromium.launch();
   const p = await b.newPage({ viewport: { width: 960, height: 640 }, deviceScaleFactor: 2 });
@@ -13,14 +14,14 @@ const out = path.resolve(process.argv[2] || path.join(__dirname, '../shots/bosse
   p.on('pageerror', (e) => errs.push(e.message));
   await p.goto('file://' + path.join(__dirname, '../index.html'), { waitUntil: 'domcontentloaded' });
   await p.waitForTimeout(600);
-  const url = await p.evaluate(() => {
+  const url = await p.evaluate((only) => {
     window.requestAnimationFrame = () => 0;
     const d = G._dbg, dt = 1 / 60, cv = document.getElementById('game');
     if (G.light) G.light.software = false;            // headless Chromium has no graphics card; draw at 2x anyway
     const CW = 380, CH = 320;                              // close crop in view pixels
-    const names = ['THE THORNMOTHER', 'GLASS LEVIATHAN', 'THE RECURRENT'];
+    const names = ['THE THORNMOTHER', 'GLASS LEVIATHAN', 'THE RECURRENT', 'THE FOREMAN'];
     const rows = [];
-    for (let f = 0; f < 3; f++) {
+    for (const f of only || [0, 1, 2, 3].filter((i) => G.BOSSES[i])) {
       d.S.screen = 'play'; d.S.coop = false; d.newRun(); if (f) d.startFloor(f);
       const rm = [...d.run.map.rooms.values()].find((r) => r.type === 'boss');
       d.enterRoom(rm, 's');
@@ -84,7 +85,7 @@ const out = path.resolve(process.argv[2] || path.join(__dirname, '../shots/bosse
       run(1.0);
       snap('entrance');
       moves(30);
-      const th = boss().def === G.BOSSES[2] ? [0.66, 0.33] : [0.5];
+      const th = boss().def === G.BOSSES[2] || boss().def === G.BOSSES[3] ? [0.66, 0.33] : [0.5];
       th.forEach((t, k) => {
         const e = boss(); e.hp = e.maxHp * t - 1;
         run(0.9);
@@ -118,7 +119,7 @@ const out = path.resolve(process.argv[2] || path.join(__dirname, '../shots/bosse
       y0 += Math.ceil(r.cells.length / PER) * (SH + LH);
     }
     return sh.toDataURL('image/png');
-  });
+  }, only);
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, Buffer.from(url.split(',')[1], 'base64'));
   console.log('wrote', out);

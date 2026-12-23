@@ -1811,10 +1811,11 @@
   // gyroscope, their lanterns light and its tentacles flare; while firing they spin hard. ---
   const GYRE_TEN = { n: 4, seg: 0.32, stiff: 6, wig: 0.35, wigP: 0.2, freq: 3, curlP: -0.15, floor: 3 };
   const GYRE_M = { shell: '#b39a7e', band: '#6d5578', ring: '#a98448', ten: '#6a4f7a', lamp: '#ffb03a' };
-  // A boss's minion waits while its boss rings the bell or replays, so those moves stand alone.
+  // A boss's minion waits while its boss rings the bell, replays, or pulls scrap in or runs the press line, so those moves stand alone.
+  const HUSH = new Set(['bell', 'replay', 'magnet', 'presses']);
   function bossHush(e) {
     if (!e.minion) return false;
-    for (const b of G.enemies || []) if (b.isBoss && !b.dead && b.cur && (b.cur.label === 'bell' || b.cur.label === 'replay')) return true;
+    for (const b of G.enemies || []) if (b.isBoss && !b.dead && b.cur && HUSH.has(b.cur.label)) return true;
     return false;
   }
   const GYRE_BEAT = 0.95, GYRE_GAP = 0.55;
@@ -2084,14 +2085,644 @@
     },
   };
 
+  // ==================================================================
+  // PLACE 3 — THE COLD SHIFT  (3/4-view machines; place index 3)
+  // A frozen repair hall where the machines were never told to stop. Broken
+  // repair machines that move like animals: bone-white enamel, slate steel,
+  // rust and black oil, worn hazard paint. Their shots stay warm.
+  // ==================================================================
+  const COLD = {
+    bone: '#d2ccbd', enamel: '#bdb5a3', slate: '#4e585c', slateD: '#30383b', steel: '#7c878b', rust: '#86492a',
+    oil: '#201e1e', paint: '#b8913a', frost: '#e4eef0', cable: '#3a3430', brass: '#9a7a44', lamp: '#e8eef0',
+  };
+  // A warm glow where a machine runs hot (wind-ups).
+  function ventGlow(ctx, x, y, R, k, col) {
+    if (k <= 0.02) return;
+    halo(ctx, col, x, y, R * (1 + 0.6 * k), 0.35 + 0.55 * k);
+  }
+
+  // --- Rivetback: a low beetle of a riveting machine. It roams at mid range; to attack it plants
+  // its six legs, flings its wing-plates open over a glowing rivet drum, and stitches a straight
+  // seam of hot rivets across the floor (the seam is marked first). The rivets stay in the floor
+  // for a moment, so a seam also closes that line for a second. ---
+  const RIV_M = { shell: COLD.enamel, plate: COLD.bone, belly: COLD.slateD, leg: COLD.steel, joint: COLD.rust, nozzle: COLD.slate, drum: COLD.brass, paint: COLD.paint };
+  function rivetThink(e, dt, rate) {
+    if (e.state === 'walk') {
+      keepRange(e, dt, 250, 55, 45 * e.sd);
+      if (e.hitWall) e.sd = -e.sd;
+      e.face = lerpAng(e.face, aimAt(e), Math.min(1, dt * 3));
+      e.cd -= dt;
+      if (e.cd <= 0 && !notYet(e, 'cd', 0.4)) {
+        // plant and aim a seam that runs through the target and on past it (a block stops it)
+        const a = aimAt(e);
+        e.state = 'wind';
+        e.wind = e.st = 0.95 / Math.min(rate, 1.3);
+        e.face = a;
+        e.sx = e.x;
+        e.sy = e.y;
+        const n = e.elite ? 2 : 1;
+        e.seams = [];
+        for (let i = 0; i < n; i++) {
+          const sa = a + (n > 1 ? (i - 0.5) * 0.36 : 0);
+          e.seams.push({ a: sa, L: Math.max(e.r + 40, rayLen(e.x, e.y, sa, 540, 12)), d: e.r + 6, next: e.r + 20 });
+        }
+      }
+    } else if (e.state === 'wind') {
+      brake(e, dt, 12);
+      e.st -= dt;
+      if (e.st <= 0) {
+        e.state = 'stitch';
+        kick(e, 0.8);
+      }
+    } else if (e.state === 'stitch') {
+      brake(e, dt, 12);
+      let busy = false;
+      for (const s of e.seams) {
+        if (s.d >= s.L) continue;
+        busy = true;
+        s.d = Math.min(s.L, s.d + 600 * dt);
+        const c = Math.cos(s.a), sn = Math.sin(s.a);
+        flash1(e.sx + c * s.d, e.sy + sn * s.d, 11, C.amber, dt); // the stitching head
+        while (s.next <= s.d) {
+          const x = e.sx + c * s.next, y = e.sy + sn * s.next;
+          // the rivets left behind sit in the floor for a moment (never right on top of a robot)
+          if (nearestPlayerDist(x, y) > 26 && roomE(1)) {
+            const u = G.eShot(x, y, s.a, 0, 8, C.amber, { life: 1.25 + s.next / 1400, dmg: 22 });
+            if (u) u.s = 0;
+          }
+          s.next += 30;
+          kick(e, 0.3);
+        }
+      }
+      if (!busy) {
+        e.state = 'rest';
+        e.st = 0.75;
+      }
+    } else {
+      brake(e, dt, 8);
+      e.st -= dt;
+      if (e.st <= 0) {
+        e.state = 'walk';
+        e.cd = rnd(1.9, 2.5) / rate;
+      }
+    }
+  }
+  G.ENEMIES.rivetback = {
+    name: 'Rivetback', hp: 80, r: 15, speed: 55, color: C.amber, bc: C.amber, echo: 5,
+    init(e) {
+      e.state = 'walk';
+      e.cd = rnd(1.2, 2.2);
+      e.sd = e.seed % 2 < 1 ? 1 : -1;
+      e.face = 0;
+      e.seams = [];
+      A(e);
+    },
+    update(e, dt, rate) {
+      const an = A(e);
+      rivetThink(e, dt, rate);
+      an.antT = e.state === 'wind' ? 1 : 0;
+      an.auxT = e.state === 'stitch' ? 1 : 0;
+      an.drum = (an.drum || 0) + dt * (0.6 + 9 * an.ant + 14 * an.aux);
+      const locked = e.state !== 'walk';
+      animate(e, dt, { face: locked ? e.face : undefined, turn: locked ? 12 : 4, stride: e.r * 1.4, antRate: 10, auxRate: 12, sref: 400 });
+    },
+    bodyZ(e) {
+      const an = A(e);
+      return e.r * (0.62 - 0.3 * an.ant + 0.03 * Math.sin(an.gait * TAU * 2));
+    },
+    draw(ctx, e) {
+      const an = A(e), r = e.r, bz = G.ENEMIES.rivetback.bodyZ(e);
+      if (e.state === 'wind') {
+        const k = clamp(1 - e.st / e.wind, 0, 1);
+        for (const s of e.seams) drawLane(ctx, e.sx, e.sy, e.sx + Math.cos(s.a) * s.L, e.sy + Math.sin(s.a) * s.L, k, C.amber, 26, an.t);
+      }
+      grown(ctx, e, 1.25, () => G.ENEMIES.rivetback.drawBody(ctx, e, bz));
+      if (e.state === 'wind' && e.st < 0.12) flare(ctx, e.x + Math.cos(an.face) * r * 1.6, e.y + Math.sin(an.face) * r - bz * 1.25, r * 1.1, 1 - e.st / 0.12, C.amber);
+      e.artH = r * (1.6 + 1.4 * an.ant) * 1.25;
+    },
+    drawBody(ctx, e, bz) {
+      const an = A(e), r = e.r, pl = an.ant, st = an.aux;
+      const MS = mat(RIV_M.shell), MP = mat(RIV_M.plate), MBl = mat(RIV_M.belly), ML = mat(RIV_M.leg), MJ = mat(RIV_M.joint), MN = mat(RIV_M.nozzle), MD = mat(RIV_M.drum), MPt = mat(RIV_M.paint);
+      shadow(ctx, e, r * 1.45, 0);
+      chargeRing(ctx, e, r * 1.2, pl, C.amber, an.t);
+      const jt = tremble(e, pl, 1.1);
+      ctx.save();
+      ctx.translate(jt.x, jt.y);
+      rig(ctx, e, an.face);
+      // six legs: a quick insect trot; planted wide and flat for the stitch
+      const md = an.mv - an.face, mv = clamp(an.spd / 50, 0, 1) * (1 - pl);
+      const LEGS = [[0.45, 0.95, 0], [0.0, 0.1, 1], [-0.45, -0.8, 0]];
+      for (const s of [-1, 1]) {
+        for (const [hx, fx0, ph0] of LEGS) {
+          const ph = an.gait * TAU + (ph0 ^ (s > 0 ? 1 : 0)) * Math.PI;
+          const sw = Math.sin(ph) * r * 0.3 * mv;
+          const spread = 1 + 0.35 * pl;
+          const fx = fx0 * r * spread + Math.cos(md) * sw, fy = s * r * (1.15 + 0.15 * pl) * spread + Math.sin(md) * sw;
+          const hip = L(hx * r, s * r * 0.55, bz * 0.9);
+          const foot = L(fx, fy, Math.max(0, Math.cos(ph)) * r * 0.3 * mv);
+          const knee = ik(hip, foot, r * 0.62, r * 0.7);
+          tube([hip, knee, foot], [r * 0.17, r * 0.13, r * 0.07], ML);
+          ell(knee, r * 0.11, r * 0.11, r * 0.11, 0, 0, MJ, { bias: 1 });
+          if (pl > 0.3) ell(foot, r * 0.09, r * 0.12, r * 0.05, an.face, 0, MJ); // planted feet clamp down
+        }
+      }
+      // belly and the long low shell
+      ell(L(0, 0, bz - r * 0.12), r * 1.0, r * 0.66, r * 0.22, an.face, 0, MBl, { bias: -1 });
+      ell(L(-0.05 * r, 0, bz), r * 1.05, r * 0.78, r * 0.36, an.face, 0, MS);
+      // a band of worn hazard paint across the front edge
+      poly([L(0.55 * r, -0.62 * r, bz + r * 0.12), L(0.82 * r, -0.36 * r, bz + r * 0.14), L(0.82 * r, 0.36 * r, bz + r * 0.14), L(0.55 * r, 0.62 * r, bz + r * 0.12), L(0.4 * r, 0.5 * r, bz + r * 0.3), L(0.4 * r, -0.5 * r, bz + r * 0.3)], MPt, 0.5, 1.2);
+      // the rivet drum on its back: it spins up and glows as it loads
+      const hot = clamp(pl * 1.2 + st, 0, 1);
+      const D0 = L(-0.25 * r, 0, bz + r * 0.32);
+      ell(D0, r * 0.38, r * 0.46, r * 0.26, an.face, 0, hot > 0.3 ? mat(C.amber) : MD, hot > 0.3 ? { glow: C.amber, bias: 0.5 } : { bias: 0.5 });
+      for (let k = 0; k < 6; k++) {
+        const a = an.drum + (k * TAU) / 6;
+        ell(add3(D0, L(Math.cos(a) * 0.3, Math.sin(a) * 0.36, 0.2), r), r * 0.07, r * 0.07, r * 0.05, 0, 0, hot > 0.3 ? mat(C.pale) : MP, { bias: 1.2 });
+      }
+      // the wing-plates: shut over the drum, flung up and open to plant
+      const open = clamp(pl * 1.15 + st * 0.6, 0, 1);
+      for (const s of [-1, 1]) {
+        const hinge = L(0.3 * r, s * 0.08 * r, bz + r * 0.36);
+        const tail = L(-0.95 * r, s * 0.08 * r, bz + r * 0.3);
+        const ou = s * (0.72 + 0.45 * open) * r, oz = r * (0.04 + 0.75 * open);
+        const mid = L(-0.25 * r, ou * 1.05, bz + r * 0.34 + oz);
+        const tip = L(-0.85 * r, ou * 0.8, bz + r * 0.28 + oz * 0.85);
+        poly([hinge, mid, tip, tail], MP, 1.5, 1.5);
+        for (let k = 1; k < 4; k++) ell(lin(mid, tip, 1 - k / 4, k / 4), r * 0.05, r * 0.05, r * 0.04, 0, 0, MS, { bias: 2 }); // rivet heads
+      }
+      // the riveting nozzle at the front: lifts and points down the seam
+      const nz = bz + r * (0.1 + 0.18 * pl);
+      const N0 = L(0.75 * r, 0, nz), N1 = L((1.25 + 0.2 * pl - 0.25 * an.rec) * r, 0, nz + r * 0.1 * pl);
+      tube([N0, N1], [r * 0.3, r * 0.2], MN, 1);
+      ell(N1, r * 0.13, r * 0.13, r * 0.13, 0, 0, hot > 0.2 ? mat(C.amber) : MJ, hot > 0.2 ? { glow: C.amber, bias: 2 } : { bias: 2 });
+      // two sensor lamps on stalks (no face)
+      for (const s of [-1, 1]) {
+        const b0 = L(0.62 * r, s * 0.3 * r, bz + r * 0.25), b1 = L((0.95 + 0.1 * pl) * r, s * 0.5 * r, bz + r * (0.55 + 0.3 * pl));
+        tube([b0, b1], [r * 0.06, r * 0.04], MN);
+        eye(b1, r * (0.09 + 0.03 * pl), L(0.6, s * 0.5, 0.6), pl > 0.2 ? C.amber : COLD.lamp, 1);
+      }
+      paint(ctx);
+      ctx.restore();
+      ventGlow(ctx, e.x - Math.cos(an.face) * r * 0.3, e.y - Math.sin(an.face) * r * 0.18 - bz - r * 0.4, r * 0.9, hot, C.amber);
+    },
+  };
+
+  // --- Stamper: a hopping press, like a heavy steel frog. It travels in hops. To attack it
+  // squashes down on its springs (the gauge on its brow climbs), a landing spot is marked, and it
+  // leaps there and slams: the spot hurts, then two rings go out one after the other with the
+  // same wide gaps. Stand in a gap and both pass; dash blindly through the first and the
+  // second is right behind it. While in the air it can't be hit. ---
+  const STAMP_M = { head: COLD.slate, face: COLD.oil, body: COLD.enamel, leg: COLD.steel, piston: '#a9b2b4', joint: COLD.rust, paint: COLD.paint, dial: COLD.bone };
+  const STAMP_R = 50; // radius of the marked landing spot
+  function stampRing(e) {
+    const groups = e.elite ? 5 : 4, per = 3, step = 0.19;
+    if (!roomE(groups * per)) return;
+    for (let g = 0; g < groups; g++) {
+      for (let i = 0; i < per; i++) G.eShot(e.x, e.y, e.g0 + (g * TAU) / groups + (i - (per - 1) / 2) * step, 175, 8, C.orange, { dmg: 21 });
+    }
+  }
+  function stampThink(e, dt, rate) {
+    if (e.state === 'hop') {
+      // hops: in the air for most of each beat, still on the ground between them
+      e.hopT = (e.hopT || 0) + dt;
+      const P = 0.62, k = (e.hopT % P) / P;
+      const air = k < 0.7;
+      if (air) {
+        keepRange(e, dt, 230, 95, 70 * e.sd);
+        if (e.hitWall) e.sd = -e.sd;
+      } else brake(e, dt, 14);
+      e.hz = air ? Math.sin((k / 0.7) * Math.PI) : 0;
+      if (Math.hypot(e.vx, e.vy) > 20) e.face = lerpAng(e.face, Math.atan2(e.vy, e.vx), Math.min(1, dt * 6));
+      e.cd -= dt;
+      if (e.cd <= 0 && !air && !notYet(e, 'cd', 0.3)) {
+        // squash down and pick the spot: where the target stands, never past a long leap
+        const t = G.target(e), a = aimAt(e, t), d = Math.min(distTo(e, t), 380);
+        let p = inside(e.x + Math.cos(a) * d, e.y + Math.sin(a) * d, STAMP_R * 0.6);
+        if (G.inObstacle(p.x, p.y, 20)) p = pointNear(p.x, p.y, 90, 90, 24, 0);
+        e.tx = p.x;
+        e.ty = p.y;
+        e.face = a;
+        e.state = 'wind';
+        e.wind = e.st = 0.9 / Math.min(rate, 1.3);
+        e.hz = 0;
+      }
+    } else if (e.state === 'wind') {
+      brake(e, dt, 14);
+      e.st -= dt;
+      if (e.st <= 0) {
+        e.state = 'air';
+        e.st = e.air = 0.6;
+        e.ox = e.x;
+        e.oy = e.y;
+        e.r0 = e.r;
+        e.r = 3; // up in the air: out of reach
+        kick(e, 1.2);
+      }
+    } else if (e.state === 'air') {
+      e.st -= dt;
+      const k = clamp(1 - e.st / e.air, 0, 1);
+      // fly the arc (the position is set directly, so a belt underneath can't carry it)
+      e.vx = 0;
+      e.vy = 0;
+      e.x = lerp(e.ox, e.tx, k);
+      e.y = lerp(e.oy, e.ty, k);
+      e.hz = Math.sin(k * Math.PI) * 1.6;
+      if (e.st <= 0) {
+        e.x = e.tx;
+        e.y = e.ty;
+        e.r = e.r0 || 17;
+        e.hz = 0;
+        // the slam: the marked spot hurts for an instant, then the first ring
+        flash1(e.x, e.y, 22, C.orange, 1 / 60);
+        for (let i = 0; i < 7; i++) flash1(e.x + Math.cos((i * TAU) / 7) * 30, e.y + Math.sin((i * TAU) / 7) * 30, 18, C.orange, 1 / 60);
+        e.g0 = Math.random() * TAU;
+        stampRing(e);
+        e.ring2 = 0.34;
+        G.particles(e.x, e.y, 18, COLD.frost, 200, 0.5, 3);
+        G.shake(4);
+        kick(e, 1.4);
+        e.state = 'rest';
+        e.st = 0.95;
+      }
+    } else {
+      brake(e, dt, 10);
+      e.hz = 0;
+      if (e.ring2 > 0) {
+        e.ring2 -= dt;
+        if (e.ring2 <= 0) {
+          stampRing(e); // the second ring, through the same gaps
+          kick(e, 0.9);
+        }
+      }
+      e.st -= dt;
+      if (e.st <= 0) {
+        e.state = 'hop';
+        e.hopT = 0;
+        e.cd = rnd(1.7, 2.4) / rate;
+      }
+    }
+  }
+  G.ENEMIES.stamper = {
+    name: 'Stamper', hp: 95, r: 17, speed: 95, color: C.orange, bc: C.orange, echo: 5,
+    init(e) {
+      e.state = 'hop';
+      e.cd = rnd(1.4, 2.4);
+      e.sd = e.seed % 2 < 1 ? 1 : -1;
+      e.face = 0;
+      e.hz = 0;
+      e.hopT = Math.random();
+      A(e);
+    },
+    update(e, dt, rate) {
+      const an = A(e);
+      stampThink(e, dt, rate);
+      an.antT = e.state === 'wind' ? 1 : 0;
+      an.auxT = e.state === 'air' ? 1 : 0;
+      an.hz = lerp(an.hz || 0, e.hz || 0, Math.min(1, dt * 30));
+      an.land = Math.max(0, (an.land || 0) - dt * 4);
+      if ((e.hz || 0) < 0.05 && (an.hz0 || 0) > 0.2) an.land = 1; // touched down: the springs give
+      an.hz0 = e.hz || 0;
+      animate(e, dt, { face: e.face, turn: e.state === 'hop' ? 8 : 14, stride: e.r * 2, antRate: 10, auxRate: 14, sref: 500 });
+    },
+    lift(e) {
+      const an = A(e);
+      return (an.hz || 0) * (e.r0 && e.state === 'air' ? e.r0 : e.r) * (e.state === 'air' ? 2.6 : 1.1);
+    },
+    draw(ctx, e) {
+      const an = A(e), r = e.r0 && e.state === 'air' ? e.r0 : e.r;
+      if (e.state === 'wind' || e.state === 'air') {
+        // the marked landing spot: an outline at once, filling in until it lands
+        const k = e.state === 'wind' ? 0.6 * clamp(1 - e.st / e.wind, 0, 1) : 0.6 + 0.4 * clamp(1 - e.st / e.air, 0, 1);
+        const pulse = 0.75 + 0.25 * Math.sin(an.t * 18);
+        ctx.save();
+        ctx.fillStyle = G.hexA(C.orange, (0.08 + 0.22 * k) * pulse);
+        ctx.strokeStyle = G.hexA(C.orange, 0.5 + 0.45 * k);
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(e.tx, e.ty, STAMP_R, 0, TAU);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(e.tx, e.ty, STAMP_R * k, 0, TAU);
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        for (let i = 0; i < 4; i++) {
+          // four corner ticks, like a press mark
+          const a = (i * TAU) / 4 + Math.PI / 4, R0 = STAMP_R + 6, R1 = STAMP_R + 16;
+          ctx.beginPath();
+          ctx.moveTo(e.tx + Math.cos(a) * R0, e.ty + Math.sin(a) * R0);
+          ctx.lineTo(e.tx + Math.cos(a) * R1, e.ty + Math.sin(a) * R1);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      const R = { x: e.x, y: e.y, r, an, flash: e.flash, seed: e.seed };
+      grown(ctx, e, 1.25, () => G.ENEMIES.stamper.drawBody(ctx, R, e));
+      e.artH = (r * (2.2 + 0.4 * an.ant) + G.ENEMIES.stamper.lift(e)) * 1.25;
+    },
+    drawBody(ctx, R, e) {
+      const an = A(e), r = R.r, sq = an.ant, air = an.aux, land = an.land || 0;
+      const lift = G.ENEMIES.stamper.lift(e);
+      const MH = mat(STAMP_M.head), MF = mat(STAMP_M.face), MB = mat(STAMP_M.body), ML = mat(STAMP_M.leg), MPs = mat(STAMP_M.piston), MJ = mat(STAMP_M.joint), MPt = mat(STAMP_M.paint), MDl = mat(STAMP_M.dial);
+      shadow(ctx, R, r * 1.4, lift);
+      chargeRing(ctx, R, r * 1.25, sq, C.orange, an.t);
+      const jt = tremble(e, sq, 1.4);
+      ctx.save();
+      ctx.translate(jt.x, jt.y);
+      rig(ctx, R, an.face);
+      // body height: squashed flat to wind up, the springs give on landing, lifted in a hop
+      const bz = r * (0.78 - 0.45 * sq - 0.25 * land) + lift;
+      for (const s of [-1, 1]) {
+        // two big hind legs folded like a frog's
+        // in the air the hind legs kick out long behind it; on the ground they fold, knees high
+        const hip = L(-0.5 * r, s * 0.62 * r, bz + r * 0.15);
+        const foot = L((-0.2 - 1.1 * air) * r, s * (1.05 + 0.25 * sq - 0.3 * air) * r, Math.max(0, bz - r * (0.95 - 0.5 * air)));
+        const knee = ik(hip, foot, r * 0.8, r * 0.8);
+        knee.x -= Math.cos(an.face) * r * 0.35 * (1 - air);
+        knee.y -= Math.sin(an.face) * r * 0.35 * (1 - air);
+        tube([hip, knee, foot], [r * 0.34, r * 0.22, r * 0.12], ML);
+        ell(knee, r * 0.15, r * 0.15, r * 0.15, 0, 0, MJ, { bias: 1 });
+        ell(foot, r * 0.26, r * 0.16, r * 0.07, an.face, 0, MF);
+        // and two short front props
+        const fh = L(0.45 * r, s * 0.5 * r, bz + r * 0.05);
+        const ff = L((0.75 + 0.35 * air) * r, s * (0.75 + 0.15 * sq) * r, Math.max(0, bz - r * (0.85 - 0.3 * air)));
+        tube([fh, ik(fh, ff, r * 0.5, r * 0.55), ff], [r * 0.16, r * 0.12, r * 0.08], ML);
+      }
+      // the press head underneath: a heavy steel block with a hazard-striped front
+      const hz = Math.max(r * 0.18, bz - r * 0.35);
+      const ax = L(1, 0, 0), ay = L(0, 1, 0), az = L(0, 0, 1);
+      box(L(0, 0, hz), ax, ay, az, r * 0.72, r * 0.72, r * 0.22, MH, 0, 1.6);
+      poly([L(0.74 * r, -0.7 * r, hz - r * 0.2), L(0.74 * r, 0.7 * r, hz - r * 0.2), L(0.74 * r, 0.7 * r, hz - r * 0.02), L(0.74 * r, -0.7 * r, hz - r * 0.02)], MPt, 0.8, 1);
+      // the housing on top, and its piston column that rises as the springs load
+      box(L(-0.05 * r, 0, bz + r * 0.28), ax, ay, az, r * 0.6, r * 0.55, r * 0.3, MB, 0.5, 1.6);
+      const ph = r * (0.25 + 0.75 * sq - 0.2 * land);
+      const C0 = L(-0.1 * r, 0, bz + r * 0.55), C1 = L(-0.1 * r, 0, bz + r * 0.6 + ph);
+      tube([C0, C1], [r * 0.32, r * 0.3], MPs, 0.5);
+      ell(C1, r * 0.22, r * 0.22, r * 0.12, 0, 0, sq > 0.3 ? mat(C.orange) : MH, sq > 0.3 ? { glow: C.orange, bias: 1 } : { bias: 1 });
+      // a pressure gauge on its brow: the needle climbs into the red as it winds up
+      const G0 = L(0.45 * r, 0, bz + r * 0.62);
+      ell(G0, r * 0.2, r * 0.26, r * 0.26, an.face, 0.5, MDl, { bias: 1 });
+      const gx = SX(G0), gy = SY(G0), ga = -2.4 + 2.6 * clamp(sq * 1.1 + air * 0.5, 0, 1) + Math.sin(an.t * 30) * 0.05 * sq;
+      custom(DEP(G0) + r * 2, (g) => {
+        g.strokeStyle = G.hexA(C.orange, 0.9);
+        g.lineWidth = 2;
+        g.beginPath();
+        g.arc(gx, gy, r * 0.2, -0.5, 0.2);
+        g.stroke();
+        g.strokeStyle = '#2a1a14';
+        g.lineWidth = 1.6;
+        g.beginPath();
+        g.moveTo(gx, gy);
+        g.lineTo(gx + Math.cos(ga) * r * 0.2, gy + Math.sin(ga) * r * 0.2);
+        g.stroke();
+      });
+      // a work lamp on its front corner (not a face)
+      eye(L(0.62 * r, 0.32 * r, bz + r * 0.5), r * (0.1 + 0.04 * sq), L(0.8, 0.3, 0.5), sq > 0.2 ? C.orange : COLD.lamp, 1);
+      paint(ctx);
+      ctx.restore();
+      ventGlow(ctx, R.x, R.y - bz + r * 0.1, r * 1.0, sq, C.orange);
+    },
+  };
+
+  // --- Spooler: a runaway cable reel that rolls fast in curves, with a balancing boom behind it
+  // like a tail. To attack it clamps the loose end of its wire to the floor, rolls a wide half
+  // circle round its target paying out wire, then digs in and winds the wire tight (the line is
+  // marked): it snaps tight, and the wire breaks into a row of beads that drift apart. ---
+  const SPOOL_M = { flange: COLD.bone, drum: COLD.slate, cable: COLD.cable, hub: COLD.rust, boom: COLD.steel, paint: COLD.paint };
+  const SPOOL_TAIL = { n: 4, seg: 0.34, stiff: 7, wig: 0.25, wigP: 0.08, freq: 3, curlP: -0.12, floor: 4 };
+  // Rolling: the heading turns toward the goal (round blocks) at a limited rate.
+  function spoolRoll(e, dt, tx, ty, speed) {
+    const w = G.rooms && G.rooms.way && G.rooms.way(e, tx, ty);
+    if (w) { tx = w.x; ty = w.y; }
+    const want = Math.atan2(ty - e.y, tx - e.x);
+    if (e.hd == null) e.hd = want;
+    const d = ((((want - e.hd + Math.PI) % TAU) + TAU) % TAU) - Math.PI;
+    const turn = clamp(d, -3.2 * dt, 3.2 * dt);
+    e.hd += turn;
+    e.turn = lerp(e.turn || 0, turn / Math.max(dt, 1e-3), Math.min(1, dt * 6));
+    if (e.hitWall) e.hd += Math.PI * 0.6 * (e.sd || 1);
+    const sp = speed * clamp(Math.hypot(tx - e.x, ty - e.y) / 60, 0.35, 1);
+    const k = Math.min(1, dt * 5);
+    e.vx = lerp(e.vx, Math.cos(e.hd) * sp, k);
+    e.vy = lerp(e.vy, Math.sin(e.hd) * sp, k);
+  }
+  function spoolThink(e, dt, rate) {
+    const t = G.target(e);
+    if (e.state === 'roll') {
+      // circle the target at a distance, turning smoothly (it rolls; it can't stop on a coin)
+      e.orb = (e.orb || 0) + dt * 0.5 * e.sd;
+      const g = inside(t.x + Math.cos(e.orb) * 250, t.y + Math.sin(e.orb) * 210, e.r + 30);
+      spoolRoll(e, dt, g.x, g.y, pace(e, dt, 150));
+      if (e.hitWall) e.sd = -e.sd;
+      e.cd -= dt;
+      if (e.cd <= 0 && !notYet(e, 'cd', 0.4)) {
+        // clamp the wire end here and roll half way round the target, paying out wire
+        e.state = 'lay';
+        e.ax = e.x;
+        e.ay = e.y;
+        e.cx = t.x;
+        e.cy = t.y;
+        e.a0 = Math.atan2(e.y - t.y, e.x - t.x);
+        e.R0 = clamp(distTo(e, t), 150, 300);
+        e.dir = Math.random() < 0.5 ? 1 : -1;
+        e.u = 0;
+        e.st = 3.2;
+        kick(e, 0.8);
+      }
+    } else if (e.state === 'lay') {
+      e.st -= dt;
+      e.u = Math.min(1, e.u + (240 * dt) / (Math.PI * e.R0));
+      const a = e.a0 + e.dir * Math.PI * e.u * 0.92, R = e.R0 * (1 + 0.1 * Math.sin(e.u * Math.PI));
+      const p = inside(e.cx + Math.cos(a) * R, e.cy + Math.sin(a) * R, e.r + 8);
+      spoolRoll(e, dt, p.x, p.y, 260);
+      if ((e.u >= 1 && Math.hypot(p.x - e.x, p.y - e.y) < 30) || e.st <= 0 || (e.hitWall && e.u > 0.3)) {
+        // dig in; the wire runs from the clamp to here (a block cuts it short)
+        e.state = 'wind';
+        e.wind = e.st = 0.85 / Math.min(rate, 1.3);
+        e.wa = Math.atan2(e.y - e.ay, e.x - e.ax);
+        const full = Math.hypot(e.x - e.ax, e.y - e.ay);
+        e.wl = Math.min(full, rayLen(e.ax, e.ay, e.wa, full, 10) + 10);
+      }
+    } else if (e.state === 'wind') {
+      brake(e, dt, 14);
+      e.st -= dt;
+      if (e.st <= 0) {
+        e.state = 'snap';
+        e.st = 0.18;
+        G.shake(3);
+        kick(e, 1.3);
+      }
+    } else if (e.state === 'snap') {
+      brake(e, dt, 14);
+      rayShots(e.ax, e.ay, e.wa, 0, e.wl, 16, 7, C.gold, dt); // the taut wire hurts along its length for an instant
+      e.st -= dt;
+      if (e.st <= 0) {
+        // then it breaks into beads that drift apart to both sides
+        const n = clamp(Math.round(e.wl / 75), 2, e.elite ? 9 : 7);
+        if (roomE(n)) {
+          for (let i = 0; i < n; i++) {
+            const d = ((i + 0.5) / n) * e.wl, s = i % 2 ? 1 : -1;
+            G.eShot(e.ax + Math.cos(e.wa) * d, e.ay + Math.sin(e.wa) * d, e.wa + (s * Math.PI) / 2, e.elite ? 135 : 118, 8, C.gold, { dmg: 21, life: 4 });
+          }
+        }
+        e.state = 'rest';
+        e.st = 0.7;
+      }
+    } else {
+      brake(e, dt, 6);
+      e.st -= dt;
+      if (e.st <= 0) {
+        e.state = 'roll';
+        e.cd = rnd(1.8, 2.5) / rate;
+      }
+    }
+  }
+  G.ENEMIES.spooler = {
+    name: 'Spooler', hp: 70, r: 15, speed: 150, color: C.gold, bc: C.gold, echo: 5,
+    init(e) {
+      e.state = 'roll';
+      e.cd = rnd(1.4, 2.4);
+      e.sd = e.seed % 2 < 1 ? 1 : -1;
+      e.orb = Math.random() * TAU;
+      e.face = 0;
+      A(e);
+    },
+    update(e, dt, rate) {
+      const an = A(e);
+      spoolThink(e, dt, rate);
+      an.antT = e.state === 'wind' ? 1 : 0;
+      an.auxT = e.state === 'lay' ? 1 : 0;
+      const sp = Math.hypot(e.vx, e.vy);
+      // the wheel turns with the ground it covers; it winds backwards hard while tightening
+      an.roll = (an.roll || 0) + (sp * dt) / (e.r * 1.05) - (e.state === 'wind' ? 14 * dt : 0);
+      an.lean = lerp(an.lean || 0, clamp((e.turn || 0) * 0.12, -0.5, 0.5), Math.min(1, dt * 6));
+      animate(e, dt, { face: e.hd != null ? e.hd : undefined, turn: 10, stride: e.r * 2, antRate: 10, auxRate: 8, sref: 400 });
+      // the balancing boom trails behind like a tail
+      const p = wpt(e, -0.7 * e.r, 0, e.r * 1.1);
+      chain(e, 0, SPOOL_TAIL, p.x, p.y, p.z, an.face + Math.PI - an.lean * 1.5, 0.35 + 0.5 * an.ant, dt, 0, 0.5 + clamp(sp / 150, 0, 1));
+    },
+    draw(ctx, e) {
+      const an = A(e), r = e.r;
+      if (e.state === 'lay' || e.state === 'wind' || e.state === 'snap') {
+        // the wire: slack while it is laid out, marked and drawn tight during the wind-up
+        const k = e.state === 'wind' ? clamp(1 - e.st / e.wind, 0, 1) : e.state === 'snap' ? 1 : 0;
+        const laying = e.state === 'lay';
+        const ex = laying ? e.x : e.ax + Math.cos(e.wa) * e.wl, ey = laying ? e.y : e.ay + Math.sin(e.wa) * e.wl;
+        ctx.save();
+        ctx.lineCap = 'round';
+        if (!laying) {
+          // exactly where the wire will cut
+          const pulse = 0.75 + 0.25 * Math.sin(an.t * 18);
+          ctx.strokeStyle = G.hexA(C.gold, (0.1 + 0.18 * k) * pulse);
+          ctx.lineWidth = 30;
+          ctx.beginPath();
+          ctx.moveTo(e.ax, e.ay);
+          ctx.lineTo(ex, ey);
+          ctx.stroke();
+          ctx.setLineDash([14, 10]);
+          ctx.lineDashOffset = -an.t * 60;
+          ctx.strokeStyle = G.hexA(C.gold, 0.45 + 0.5 * k);
+          ctx.lineWidth = 2 + 3 * k;
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        // the cable itself, sagging until it is wound tight
+        const sag = (1 - k) * Math.min(60, Math.hypot(ex - e.ax, ey - e.ay) * 0.12) + Math.sin(an.t * 40) * 2 * k;
+        const zy = laying ? e.y - r * 1.3 : ey;
+        ctx.strokeStyle = '#1a1614';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(e.ax, e.ay - 8);
+        ctx.quadraticCurveTo((e.ax + ex) / 2, (e.ay + zy) / 2 + sag, ex, zy);
+        ctx.stroke();
+        ctx.strokeStyle = k > 0.05 ? G.hexA(C.gold, 0.5 + 0.5 * k) : '#7a6a56';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        // the clamp peg in the floor
+        ctx.fillStyle = '#1c2224';
+        ctx.beginPath();
+        ctx.ellipse(e.ax, e.ay, 9, 5, 0, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = COLD.paint;
+        ctx.fillRect(e.ax - 3, e.ay - 14, 6, 10);
+        ctx.strokeStyle = '#141010';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(e.ax - 3, e.ay - 14, 6, 10);
+        ctx.restore();
+      }
+      grown(ctx, e, 1.25, () => G.ENEMIES.spooler.drawBody(ctx, e));
+      if (e.state === 'wind' && e.st < 0.12) flare(ctx, e.x, e.y - r * 1.4, r * 1.2, 1 - e.st / 0.12, C.gold);
+      e.artH = r * 2.6 * 1.25;
+    },
+    drawBody(ctx, e) {
+      const an = A(e), r = e.r, dig = an.ant;
+      const MFl = mat(SPOOL_M.flange), MDr = mat(SPOOL_M.drum), MC = mat(SPOOL_M.cable), MHb = mat(SPOOL_M.hub), MBm = mat(SPOOL_M.boom), MPt = mat(SPOOL_M.paint);
+      shadow(ctx, e, r * 1.2, 0);
+      chargeRing(ctx, e, r * 1.2, dig, C.gold, an.t);
+      const jt = tremble(e, dig, 1.2);
+      ctx.save();
+      ctx.translate(jt.x, jt.y);
+      rig(ctx, e, an.face);
+      const W = r * 1.05; // wheel radius
+      const pitch = -0.25 * dig; // digs in: rocks back on its heels
+      const hub = L(-0.1 * r * dig, an.lean * r * 0.5, W + Math.abs(Math.sin(an.roll * 2)) * r * 0.03);
+      // tail boom with a little counterweight
+      const c = an.ch[0];
+      if (c) {
+        const pts = c.map(off);
+        tube(pts, taper(pts.length, r * 0.14, r * 0.08), MBm);
+        ell(pts[pts.length - 1], r * 0.22, r * 0.22, r * 0.2, 0, 0, MPt, { bias: 1 });
+      }
+      // two flanges with turning spokes, and the wound drum between them
+      for (const s of [-1, 1]) {
+        const fc = add3(hub, L(0, 1, 0), s * r * 0.5);
+        ell(fc, W, r * 0.1, W, an.face, pitch, MFl, { bias: s * 0.5 });
+        const sp = [];
+        for (let k = 0; k < 5; k++) {
+          const a = an.roll + (k * TAU) / 5;
+          const p = add3(fc, L(Math.cos(a), s * 0.12, Math.sin(a)), W * 0.8);
+          sp.push([SX(p), SY(p)]);
+        }
+        const fx = SX(fc), fy = SY(fc);
+        custom(DEP(fc) + 0.6 + s * 0.5, (g) => {
+          g.strokeStyle = 'rgba(40,34,30,0.75)';
+          g.lineWidth = 2;
+          g.beginPath();
+          for (const [x, y] of sp) { g.moveTo(fx, fy); g.lineTo(x, y); }
+          g.stroke();
+        });
+      }
+      ell(hub, W * 0.72, r * 0.42, W * 0.72, an.face, pitch, MC);
+      for (let k = 0; k < 3; k++) {
+        // wound cable bands, turning with the drum
+        const a = an.roll + k * 2.1;
+        ell(add3(hub, L(Math.cos(a), 0, Math.sin(a)), W * 0.55), r * 0.14, r * 0.4, r * 0.14, an.face, a, MDr, { bias: 0.3 });
+      }
+      for (const s of [-1, 1]) ell(add3(hub, L(0, 1, 0), s * r * 0.62), r * 0.22, r * 0.1, r * 0.22, an.face, 0, dig > 0.3 ? mat(C.gold) : MHb, dig > 0.3 ? { glow: C.gold, bias: 1 } : { bias: 1 });
+      // the wire guide at the front: a beak-like arm with an eyelet, raised to wind in
+      const G0 = add3(hub, L(0.4, 0, 0.6), r * 0.7), G1 = add3(G0, L(0.9, 0, -0.2 + 0.7 * dig), r * 0.75);
+      tube([G0, G1], [r * 0.12, r * 0.08], MBm, 1);
+      ell(G1, r * 0.1, r * 0.1, r * 0.1, 0, 0, dig > 0.2 ? mat(C.gold) : MHb, dig > 0.2 ? { glow: C.gold, bias: 2 } : { bias: 2 });
+      eye(add3(G0, L(0.4, 0, 0.5), r * 0.25), r * (0.08 + 0.03 * dig), L(0.7, 0, 0.6), dig > 0.2 ? C.gold : COLD.lamp, 1);
+      paint(ctx);
+      ctx.restore();
+      if (dig > 0.05) {
+        // sparks where it digs in
+        const k = (an.t * 9) % 1;
+        halo(ctx, C.gold, e.x - Math.cos(an.face) * r * 0.6, e.y - Math.sin(an.face) * r * 0.35, r * (0.5 + 0.5 * k), dig * (1 - k));
+      }
+    },
+  };
+
   // ------------------------------------------------------------------
   // Spawn pools: [[type, weight], ...] per floor
   // ------------------------------------------------------------------
   // At most this many of a kind in one wave (core's makeWaves reads it): one Gyre already fills a screen.
-  G.WAVE_MAX = { gyre: 1 };
+  G.WAVE_MAX = { gyre: 1, spooler: 2, stamper: 3 };
   G.POOLS[0] = [['sporeling', 4], ['thornspire', 3], ['bloomer', 3], ['lunger', 3]];
   G.POOLS[1] = [['shardcaster', 3], ['cinderwisp', 3], ['prism', 2], ['lunger', 2], ['bloomer', 1], ['sporeling', 1]];
   G.POOLS[2] = [['lurewisp', 3], ['gyre', 3], ['riptide', 3], ['shardcaster', 2], ['prism', 2], ['cinderwisp', 1]];
+  // The Cold Shift: its own three machines, with lungers (vermin in the warm vents) and the odd prism sentinel.
+  G.POOLS[3] = [['rivetback', 3], ['stamper', 3], ['spooler', 3], ['lunger', 2], ['prism', 2]];
 
   // ==================================================================
   // BOSS FRAMEWORK
@@ -3496,6 +4127,8 @@
         if (inWedge(q, x, y)) c += q.faint ? 0.5 : 1;
       } else if (q.k === 'lines') {
         for (let i = 1; i < q.pts.length; i++) if (segDist(x, y, q.pts[i - 1][0], q.pts[i - 1][1], q.pts[i][0], q.pts[i][1]) < q.w + 12) c += 1;
+      } else if (q.k === 'square') {
+        if (Math.abs(x - q.x) < q.h + 14 && Math.abs(y - q.y) < q.h + 14) c += 1;
       } else if (q.k === 'circ') {
         if (Math.hypot(x - q.x, y - q.y) < q.R + 14) c += 1;
       } else if (q.k === 'ring') {
@@ -3519,7 +4152,8 @@
       const col = q.col || C.pale;
       const p = clamp(q.p == null ? 1 : q.p, 0, 1);
       const pulse = 0.5 + 0.5 * Math.sin(t * 18);
-      if (q.k === 'wedge') {
+      if (COLD_SIG[q.k]) COLD_SIG[q.k](ctx, q, b, p, t, col);
+      else if (q.k === 'wedge') {
         const a1 = q.a0 + q.span, ccw = q.span < 0;
         ctx.beginPath();
         ctx.arc(q.x, q.y, q.r1, q.a0, a1, ccw);
@@ -4590,6 +5224,579 @@
       drawSummonFx(ctx, b, P.glow);
       drawPhaseFx(ctx, b, P.glow);
       b.artH = z0 + r * (2.5 + 0.9 * w);
+    },
+  };
+
+  // ==================================================================
+  // BOSS 3 — THE FOREMAN (place 3, the Cold Shift)
+  // The hall's old works crane, lowered down from the roof rails on its own
+  // cable: tracked chassis, a cab with one cold work lamp, a lattice boom with
+  // a wrecking hook, a counterweight with worn hazard stripes. Nobody told him
+  // the shift was over, so he keeps everyone working. Wind-up: the boom lifts,
+  // the lamp turns warm and the tracks dig in. Phase 2 (OVERTIME): a warning
+  // beacon spins on the cab. Phase 3: the cab glass is cracked, sparks fly.
+  // ==================================================================
+
+  // Wrecking hook: a heavy ball on the hook swings back and forth like a pendulum along a marked
+  // lane through the players. Step out of the lane. Later phases throw a few bolts off each end.
+  // Options: passes, half, R, wind, period, fling, col.
+  const hookM = (o) => Object.assign(hookF(o), { label: 'hook' });
+  function hookF(o) {
+    return (b, dt, s, rate) => {
+      lock(b, dt);
+      if (s.ph == null) {
+        s.ph = 'wind';
+        s.pt = 0;
+        s.k = 0;
+        s.wind = windOf(o, rate);
+        const c = playersCenter(), a = Math.atan2(c.y - b.y, c.x - b.x) + Math.PI / 2 + rnd(-0.35, 0.35);
+        const A0 = inside(c.x - Math.cos(a) * o.half, c.y - Math.sin(a) * o.half, o.R + 10), B0 = inside(c.x + Math.cos(a) * o.half, c.y + Math.sin(a) * o.half, o.R + 10);
+        s.ax = A0.x; s.ay = A0.y; s.bx = B0.x; s.by = B0.y;
+      }
+      s.pt += dt;
+      const lane = [[s.ax, s.ay], [s.bx, s.by]];
+      if (s.ph === 'wind') {
+        b.windUp = true;
+        A(b).auxT = 1;
+        sig(b, { k: 'lines', pts: lane, w: o.R + 8, p: s.pt / s.wind, col: o.col });
+        sig(b, { k: 'hookball', x: s.ax, y: s.ay, R: o.R, col: o.col, ghost: 1 });
+        if (s.pt >= s.wind) {
+          s.ph = 'go';
+          s.pt = 0;
+          G.shake(4);
+          kick(b, 1.0);
+        }
+        return false;
+      }
+      A(b).auxT = 0.6;
+      const per = o.period / Math.sqrt(rate), u = s.pt / per;
+      if (u >= s.k + 1) {
+        // one pass done: the hook stops at the end of the lane
+        s.k++;
+        const ex = s.k % 2 ? s.bx : s.ax, ey = s.k % 2 ? s.by : s.ay;
+        if (o.fling) for (const p of livePlayers()) if (room(o.fling)) G.fan(ex, ey, Math.atan2(p.y - ey, p.x - ex), o.fling, 0.22, 170, 8, o.col);
+        G.shake(2);
+        if (s.k >= o.passes) return true;
+      }
+      const f = u - Math.floor(u), e = (1 - Math.cos(Math.PI * f)) / 2, t = Math.floor(u) % 2 ? 1 - e : e;
+      const x = lerp(s.ax, s.bx, t), y = lerp(s.ay, s.by, t);
+      flash1(x, y, o.R, o.col, dt);
+      sig(b, { k: 'lines', pts: lane, w: o.R + 8, p: 1, col: o.col, on: 1 });
+      sig(b, { k: 'hookball', x, y, R: o.R, col: o.col });
+      return false;
+    };
+  }
+
+  // Crates: crates are let down onto marked squares close to each player; each lands with a thud
+  // (the square hurts for an instant) and bursts four ways. Options: n, gap, fall, half, burst, speed, r, col.
+  const crates = (o) => Object.assign(cratesF(o), { label: 'crates' });
+  function cratesF(o) {
+    return (b, dt, s, rate) => {
+      if (s.ph == null) {
+        s.ph = 'wind';
+        s.wind = o.fall + 0.2; // until the first crate lands
+        s.dn = 0; // crates let down so far
+        s.i = 0; // crates landed after the first (the sound hook counts these)
+        s.f = 0.2;
+        s.list = [];
+        const np = livePlayers().length;
+        s.n = np > 1 ? Math.ceil(o.n * 0.7) * np : o.n;
+      }
+      A(b).auxT = 0.7;
+      s.f -= dt;
+      if (s.dn < s.n && s.f <= 0) {
+        s.f += o.gap / rate / Math.sqrt(livePlayers().length);
+        const ps = livePlayers(), p = ps[s.dn % ps.length];
+        let q = null;
+        for (let i = 0; i < 12 && !q; i++) {
+          const a = Math.random() * TAU, d = rnd(10, 70);
+          const c = inside(p.x + Math.cos(a) * d, p.y + Math.sin(a) * d, o.half + 6);
+          if (!G.inObstacle(c.x, c.y, o.half * 0.8)) q = c;
+        }
+        if (q) s.list.push({ x: q.x, y: q.y, t: 0 });
+        s.dn++;
+        kick(b, 0.4);
+      }
+      const fall = o.fall / Math.sqrt(rate);
+      let busy = s.dn < s.n;
+      for (const c of s.list) {
+        if (c.done) continue;
+        busy = true;
+        c.t += dt;
+        const k = clamp(c.t / fall, 0, 1);
+        b.windUp = b.windUp || s.ph === 'wind';
+        sig(b, { k: 'square', x: c.x, y: c.y, h: o.half, p: k, col: o.col });
+        sig(b, { k: 'crate', x: c.x, y: c.y, h: o.half * 0.8, z: (1 - k) * (1 - k) * 420, col: o.col });
+        if (k >= 1) {
+          c.done = true;
+          if (s.ph === 'wind') s.ph = 'go';
+          else s.i++;
+          // the square hurts for an instant (a grid of one-frame shots), then bursts
+          for (let gx = -1; gx <= 1; gx++) for (let gy = -1; gy <= 1; gy++) flash1(c.x + gx * o.half * 0.62, c.y + gy * o.half * 0.62, o.half * 0.45, o.col, 1 / 60);
+          if (room(o.burst)) for (let j = 0; j < o.burst; j++) G.eShot(c.x, c.y, Math.PI / 4 + (j * TAU) / o.burst, o.speed, o.r, o.col);
+          G.particles(c.x, c.y, 16, COLD.frost, 200, 0.5, 3);
+          G.shake(3);
+        }
+      }
+      return !busy;
+    };
+  }
+
+  // Belt: lanes of loose bolts run across the room like conveyors, in groups with gaps.
+  // The lanes are marked first. Options: lanes, wind, dur, speed, groupN, spacing, groupGap, r, col,
+  // fan (aimed handfuls while the belts run: every, n, step, speed, r, col).
+  const belt = (o) => Object.assign(beltF(o), { label: 'belt' });
+  function beltF(o) {
+    return (b, dt, s, rate) => {
+      if (s.ph == null) {
+        s.ph = 'wind';
+        s.pt = 0;
+        s.i = 0;
+        s.wind = windOf(o, rate);
+        const c = playersCenter(), hor = Math.random() < 0.5, sh = rnd(-40, 40);
+        s.lanes = [];
+        for (let i = 0; i < o.lanes; i++) {
+          const off = (i - (o.lanes - 1) / 2) * 150 + sh, dir = i % 2 ? -1 : 1;
+          if (hor) {
+            const y = clamp(c.y + off, G.T + 30, G.H - G.T - 30);
+            s.lanes.push({ x0: dir > 0 ? G.T + 14 : G.W - G.T - 14, y0: y, a: dir > 0 ? 0 : Math.PI, len: G.W - 2 * G.T - 28, f: 0.1 + i * 0.25, n: 0 });
+          } else {
+            const x = clamp(c.x + off, G.T + 30, G.W - G.T - 30);
+            s.lanes.push({ x0: x, y0: dir > 0 ? G.T + 14 : G.H - G.T - 14, a: dir > 0 ? Math.PI / 2 : -Math.PI / 2, len: G.H - 2 * G.T - 28, f: 0.1 + i * 0.25, n: 0 });
+          }
+        }
+      }
+      s.pt += dt;
+      const pts = (ln) => [[ln.x0, ln.y0], [ln.x0 + Math.cos(ln.a) * ln.len, ln.y0 + Math.sin(ln.a) * ln.len]];
+      if (s.ph === 'wind') {
+        b.windUp = true;
+        A(b).auxT = 0.8;
+        for (const ln of s.lanes) sig(b, { k: 'lines', pts: pts(ln), w: o.r + 10, p: s.pt / s.wind, col: o.col, belt: ln.a });
+        if (s.pt >= s.wind) {
+          s.ph = 'go';
+          s.pt = 0;
+          kick(b, 0.9);
+        }
+        return false;
+      }
+      A(b).auxT = 0.3;
+      if (o.fan && s.pt <= o.dur) {
+        // while the belts run he throws a handful of bolts at each player now and then
+        s.ff = (s.ff == null ? 0.4 : s.ff) - dt;
+        if (s.ff <= 0) {
+          s.ff += o.fan.every / rate;
+          for (const p of livePlayers()) if (room(o.fan.n)) G.fan(b.x, b.y, Math.atan2(p.y - b.y, p.x - b.x), o.fan.n, o.fan.step, o.fan.speed, o.fan.r, o.fan.col);
+          kick(b, 0.4);
+        }
+      }
+      const sp = o.speed;
+      for (const ln of s.lanes) {
+        sig(b, { k: 'lines', pts: pts(ln), w: o.r + 10, p: 1, col: o.col, on: 1, belt: ln.a });
+        if (s.pt > o.dur) continue;
+        ln.f -= dt;
+        if (ln.f <= 0) {
+          ln.n++;
+          const endOfGroup = ln.n % o.groupN === 0;
+          ln.f += (endOfGroup ? o.groupGap : o.spacing) / sp;
+          if (room(1)) G.eShot(ln.x0, ln.y0, ln.a, sp, o.r, o.col, { life: ln.len / sp + 0.3 });
+          if (ln.n % o.groupN === 1) s.i++;
+        }
+      }
+      return s.pt > o.dur;
+    };
+  }
+
+  // Magnet: the magnet on the hook switches on and scrap on a marked ring round him is pulled in
+  // towards him, with one wide gap that is the way out. With rings: 2 a second ring follows
+  // just behind the first, through the same gap. Options: R, n, gw, wind, speed, r, col, rings.
+  const magnet = (o) => Object.assign(magnetF(o), { label: 'magnet' });
+  function magnetF(o) {
+    return (b, dt, s, rate) => {
+      lock(b, dt);
+      // first let the shots already in the air clear a little (up to 1.2 s), so the ring stands alone
+      if (s.ph == null && (s.wt = (s.wt || 0) + dt) < 1.2 && G.ebul.filter((u) => !u.kin && onView(u.x, u.y, 0)).length > 14) return false;
+      if (s.ph == null) {
+        s.ph = 'wind';
+        s.pt = 0;
+        s.wind = windOf(o, rate);
+        const c = playersCenter();
+        s.ga = Math.atan2(c.y - b.y, c.x - b.x) + rnd(-0.6, 0.6);
+        s.cx = b.x;
+        s.cy = b.y;
+        const rings = o.rings || 1;
+        for (let k = 0; k < rings; k++) {
+          const R = o.R + k * 70, n = o.n + k * 4;
+          for (let i = 0; i < n; i++) {
+            const a = s.ga + o.gw / 2 + ((i + 0.5) * (TAU - o.gw)) / n;
+            const x = b.x + Math.cos(a) * R, y = b.y + Math.sin(a) * R;
+            if (x < G.T + 8 || x > G.W - G.T - 8 || y < G.T + 8 || y > G.H - G.T - 8 || G.inObstacle(x, y, 4) || nearestPlayerDist(x, y) < 50 || !room(1)) continue;
+            G.eShot(x, y, a + Math.PI, o.speed, o.r, o.col, { delay: s.wind, life: (R - b.r * 0.8) / (o.speed * ((G.run && G.run.diff && G.run.diff.bspd) || 1)) });
+          }
+        }
+      }
+      s.pt += dt;
+      if (s.ph === 'wind') {
+        b.windUp = true;
+        A(b).auxT = 1;
+        sig(b, { k: 'ring', x: s.cx, y: s.cy, R: o.R, R1: b.r * 1.3, ga: s.ga, gw: o.gw, p: s.pt / s.wind, col: o.col });
+        if (s.pt >= s.wind) {
+          s.ph = 'go';
+          s.pt = 0;
+          G.shake(3);
+          kick(b, 1.1);
+        }
+        return false;
+      }
+      A(b).auxT = 1;
+      sig(b, { k: 'ring', x: s.cx, y: s.cy, R: Math.max(b.r * 1.3, o.R - s.pt * o.speed), R1: b.r * 1.3, ga: s.ga, gw: o.gw, p: 1, col: o.col, on: 1 });
+      return s.pt > (o.R + 70 * ((o.rings || 1) - 1)) / o.speed;
+    };
+  }
+
+  // Press line (last phase): a row of marked squares slams one after another, marching from him
+  // towards each player. Each square fills in until its own slam, so the beat can be read; a blind
+  // dash along the row lands in the next square. Options: count, step, half, iv, wind, spread, side, speed, r, col.
+  const presses = (o) => Object.assign(pressesF(o), { label: 'presses' });
+  function pressesF(o) {
+    return (b, dt, s, rate) => {
+      lock(b, dt);
+      if (s.ph == null) {
+        s.ph = 'wind';
+        s.pt = 0;
+        s.i = 0;
+        s.wind = windOf(o, rate);
+        const iv = o.iv / Math.min(rate, 1.3);
+        s.sq = [];
+        const ps = livePlayers(), dirs = [];
+        if (ps.length > 1) for (const p of ps) dirs.push(Math.atan2(p.y - b.y, p.x - b.x));
+        else {
+          const a = aimAt(b, ps[0] || playersCenter());
+          dirs.push(a);
+          if (o.spread) dirs.push(a + o.spread * (Math.random() < 0.5 ? 1 : -1));
+        }
+        for (const a of dirs) {
+          for (let j = 0; j < o.count; j++) {
+            const d = b.r + 80 + j * o.step, x = b.x + Math.cos(a) * d, y = b.y + Math.sin(a) * d;
+            if (x < G.T + o.half || x > G.W - G.T - o.half || y < G.T + o.half || y > G.H - G.T - o.half) break;
+            if (G.inObstacle(x, y, o.half * 0.6)) continue;
+            s.sq.push({ x, y, a, j, at: s.wind + j * iv });
+          }
+        }
+        s.end = s.wind + o.count * iv + 0.25;
+      }
+      s.pt += dt;
+      if (s.ph === 'wind') {
+        b.windUp = true;
+        if (s.pt >= s.wind) {
+          s.ph = 'go';
+          kick(b, 1.2);
+        }
+      }
+      A(b).auxT = 1;
+      for (const q of s.sq) {
+        if (q.done) continue;
+        sig(b, { k: 'square', x: q.x, y: q.y, h: o.half, p: clamp(s.pt / q.at, 0, 1), col: o.col });
+        if (s.pt >= q.at) {
+          q.done = true;
+          if (q.j > 0 && q.j > (s.lastJ == null ? -1 : s.lastJ)) s.i++;
+          s.lastJ = Math.max(s.lastJ == null ? -1 : s.lastJ, q.j);
+          for (let gx = -1; gx <= 1; gx++) for (let gy = -1; gy <= 1; gy++) flash1(q.x + gx * o.half * 0.62, q.y + gy * o.half * 0.62, o.half * 0.45, o.col, 1 / 60);
+          if (o.side && room(2)) for (const sd of [-1, 1]) G.eShot(q.x, q.y, q.a + (sd * Math.PI) / 2, o.speed, o.r, o.col);
+          G.particles(q.x, q.y, 10, COLD.frost, 180, 0.4, 3);
+          G.shake(2.5);
+        }
+      }
+      return s.pt >= s.end;
+    };
+  }
+
+  // The Foreman's own warning shapes, drawn by drawSig: marked squares, falling crates, the hook.
+  const COLD_SIG = {
+    square(ctx, q, b, p, t, col) {
+      const h = q.h, pulse = 0.75 + 0.25 * Math.sin(t * 18);
+      ctx.fillStyle = G.hexA(col, (0.06 + 0.22 * p) * pulse);
+      ctx.fillRect(q.x - h * p, q.y - h * p, 2 * h * p, 2 * h * p);
+      ctx.strokeStyle = G.hexA(col, 0.45 + 0.5 * p);
+      ctx.lineWidth = 2 + 2 * p;
+      ctx.strokeRect(q.x - h, q.y - h, 2 * h, 2 * h);
+      // hazard corners
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        ctx.moveTo(q.x + sx * (h + 8), q.y + sy * (h - 6));
+        ctx.lineTo(q.x + sx * (h + 8), q.y + sy * (h + 8));
+        ctx.lineTo(q.x + sx * (h - 6), q.y + sy * (h + 8));
+      }
+      ctx.stroke();
+    },
+    crate(ctx, q) {
+      // a crate coming down on its sling: the shadow sharpens as it nears the floor
+      const k = clamp(1 - q.z / 420, 0, 1), h = q.h;
+      ctx.fillStyle = `rgba(0,0,0,${(0.15 + 0.3 * k).toFixed(3)})`;
+      ctx.fillRect(q.x - h * (0.6 + 0.4 * k), q.y - h * (0.35 + 0.25 * k), 2 * h * (0.6 + 0.4 * k), 2 * h * (0.35 + 0.25 * k));
+      const y = q.y - q.z - h * 0.6;
+      ctx.strokeStyle = 'rgba(30,26,24,0.9)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(q.x - h * 0.7, y - h * 0.6);
+      ctx.lineTo(q.x, y - h * 1.6 - 40);
+      ctx.lineTo(q.x + h * 0.7, y - h * 0.6);
+      ctx.moveTo(q.x, y - h * 1.6 - 40);
+      ctx.lineTo(q.x, y - h * 1.6 - 400);
+      ctx.stroke();
+      ctx.fillStyle = '#6a5236';
+      ctx.fillRect(q.x - h, y - h * 0.6, 2 * h, h * 1.2);
+      ctx.fillStyle = '#7e6444';
+      ctx.fillRect(q.x - h, y - h * 1.0, 2 * h, h * 0.4);
+      ctx.strokeStyle = '#2a1e14';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(q.x - h, y - h * 1.0, 2 * h, h * 1.6);
+      ctx.beginPath();
+      ctx.moveTo(q.x - h, y - h * 0.6);
+      ctx.lineTo(q.x + h, y + h * 0.6);
+      ctx.moveTo(q.x + h, y - h * 0.6);
+      ctx.lineTo(q.x - h, y + h * 0.6);
+      ctx.stroke();
+    },
+    hookball(ctx, q, b) {
+      // the hook's cable from the boom tip, and a heavy ball under the hook
+      const T = FORE.tip(b), tx = T.x, ty = b.y + (T.y - b.y) * VY - T.z; // the boom tip, as the body draws it
+      const by = q.y - q.R * 0.9;
+      ctx.globalAlpha = q.ghost ? 0.55 : 1;
+      ctx.strokeStyle = '#1a1614';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(q.x, by - q.R);
+      ctx.stroke();
+      ctx.strokeStyle = '#7a7470';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.beginPath();
+      ctx.ellipse(q.x, q.y + 2, q.R, q.R * 0.5, 0, 0, TAU);
+      ctx.fill();
+      const g = ctx.createRadialGradient(q.x - q.R * 0.35, by - q.R * 0.35, 1, q.x, by, q.R);
+      g.addColorStop(0, '#8a9296');
+      g.addColorStop(0.55, '#4a5256');
+      g.addColorStop(1, '#1e2224');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(q.x, by, q.R, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = G.hexA(q.col, q.ghost ? 0.5 : 0.9);
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.strokeStyle = '#2a2420';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(q.x, by - q.R - 6, 7, Math.PI * 0.1, Math.PI * 1.1);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    },
+  };
+
+  const FORE_COL = [
+    { cab: '#b0893a', deck: '#4e585c', track: '#24221f', wheel: '#6c7478', boom: '#a8823a', weight: '#3e474a', glass: '#1c2a2e', lamp: COLD.lamp, glow: C.amber },
+    { cab: '#b5853a', deck: '#4e585c', track: '#24221f', wheel: '#6c7478', boom: '#a8823a', weight: '#3e474a', glass: '#1c2a2e', lamp: C.amber, glow: C.orange },
+    { cab: '#a87a3a', deck: '#485054', track: '#22201d', wheel: '#626a6e', boom: '#9c7836', weight: '#3a4245', glass: '#2a2a26', lamp: C.ember, glow: C.ember },
+  ];
+  const FORE_HOOK = { n: 5, seg: 0.28, stiff: 5, wig: 0.05, wigP: 0.05, freq: 1.5, curlP: -0.3, floor: 6 };
+  const FORE = {
+    thresholds: [0.66, 0.33],
+    speed: 62,
+    pause: 0.45,
+    phaseCol: [C.amber, C.orange, C.ember],
+    phaseCol2: [C.gold, C.gold, C.gold],
+    phaseText: ['', 'OVERTIME', 'NOBODY CLOCKS OUT'],
+    shotMul: 2.2,
+    dieT: 3.0,
+    enter(b) {
+      G.particles(b.x, b.y, 30, COLD.frost, 240, 0.9, 3);
+      G.shake(6);
+    },
+    anim(b, dt) {
+      const an = b.an;
+      // the hook hangs from the boom tip on its cable when it isn't swinging
+      const tip = FORE.tip(b);
+      chain(b, 0, FORE_HOOK, tip.x, tip.y, tip.z, an.face, -1.45, dt, 0, 0.4 + 0.6 * clamp(an.spd / 60, 0, 1));
+      an.trk = (an.trk || 0) + (an.spd * dt) / (b.r * 0.3);
+      an.beacon = (an.beacon || 0) + dt * (b.phase >= 1 ? 4 + 2 * b.phase : 0);
+      an.puff = (an.puff || 0) + dt * (0.8 + 2 * an.ant);
+    },
+    SLEW: 0.6,
+    // boom elevation and the world point of its tip
+    elev(b) {
+      const an = A(b), dk = dieK(b);
+      return 0.2 + 0.35 * an.ant + 0.06 * Math.sin(an.t * 0.8) - 0.7 * dk * dk;
+    },
+    tip(b) {
+      // the boom is slewed a little to his right of where he faces, so it reads from above
+      const r = b.r, e = FORE.elev(b), len = r * 2.7, yo = FORE.SLEW;
+      return wpt(b, r * 0.15 + Math.cos(e) * len * Math.cos(yo), Math.cos(e) * len * Math.sin(yo), r * 1.25 + Math.sin(e) * len + FORE.lift(b));
+    },
+    lift(b) {
+      // entrance: lowered from the roof on his cable
+      const k = introK(b);
+      return (1 - easeBack(clamp(k * 1.05, 0, 1))) * 420;
+    },
+    phases: [
+      [
+        hookM({ passes: 2, half: 360, R: 24, wind: 1.0, period: 1.25, fling: 3, col: C.amber }),
+        crates({ n: 3, gap: 0.45, fall: 0.95, half: 46, burst: 6, speed: 180, r: 9, col: C.orange }),
+        belt({ lanes: 2, wind: 0.95, dur: 3.4, speed: 190, groupN: 4, spacing: 32, groupGap: 150, r: 8, col: C.amber, fan: { every: 1.5, n: 2, step: 0.3, speed: 180, r: 8, col: C.gold } }),
+        fans({ count: 4, n: 6, step: 0.18, speed: 185, r: 8, col: C.amber, gap: 0.5 }),
+      ],
+      [
+        hookM({ passes: 3, half: 380, R: 26, wind: 0.95, period: 1.15, fling: 4, col: C.amber }),
+        magnet({ R: 420, n: 28, gw: 0.75, wind: 1.0, speed: 190, r: 9, col: C.orange, rings: 2 }),
+        belt({ lanes: 3, wind: 0.9, dur: 3.6, speed: 200, groupN: 4, spacing: 32, groupGap: 150, r: 8, col: C.amber, fan: { every: 1.05, n: 5, step: 0.2, speed: 190, r: 8, col: C.gold } }),
+        summon({ types: ['stamper'], n: 1, cap: 1, capCoop: 1, col: C.orange }),
+        crates({ n: 4, gap: 0.4, fall: 0.9, half: 46, burst: 7, speed: 185, r: 9, col: C.orange }),
+      ],
+      [
+        presses({ count: 7, step: 92, half: 42, iv: 0.22, wind: 0.95, spread: 0.55, side: 1, speed: 165, r: 8, col: C.ember }),
+        hookM({ passes: 3, half: 380, R: 26, wind: 0.9, period: 1.1, fling: 4, col: C.amber }),
+        magnet({ R: 420, n: 28, gw: 0.72, wind: 0.95, speed: 195, r: 9, col: C.orange, rings: 2 }),
+        crates({ n: 4, gap: 0.38, fall: 0.85, half: 46, burst: 8, speed: 190, r: 9, col: C.ember }),
+        belt({ lanes: 3, wind: 0.85, dur: 3.4, speed: 205, groupN: 4, spacing: 32, groupGap: 150, r: 8, col: C.amber, fan: { every: 0.95, n: 5, step: 0.2, speed: 200, r: 8, col: C.gold } }),
+      ],
+    ],
+  };
+  G.BOSSES[3] = {
+    name: 'THE FOREMAN', title: 'Nobody Clocks Out', hp: 8800, r: 52,
+    color: C.amber, bc: C.orange,
+    init(b) { bossInit(b); },
+    update(b, dt, rate) { bossUpdate(b, dt, rate, FORE); },
+    draw(ctx, b) {
+      const an = A(b), r = b.r, ph = Math.min(b.phase || 0, 2), P = FORE_COL[ph];
+      const MCab = mat(P.cab), MDk = mat(P.deck), MTr = mat(P.track), MWh = mat(P.wheel), MBm = mat(P.boom), MWt = mat(P.weight), MGl = mat(P.glass), MPt = mat(COLD.paint), MRs = mat(COLD.rust);
+      const w = b.cur ? (b.windUp ? 1 : 0.4) : an.ant, dk = dieK(b), lift = FORE.lift(b);
+      drawBossTele(ctx, b);
+      shadow(ctx, b, r * 1.7 * (1 - Math.min(0.5, lift / 900)), lift * 0.3);
+      chargeRing(ctx, b, r * 1.5, b.windUp ? 1 : an.ant * 0.8, P.glow, an.t);
+      const jt = tremble(b, Math.max(w * 0.5, dk * 0.8), 1.6);
+      ctx.save();
+      ctx.translate(jt.x, jt.y - 0);
+      ctx.globalAlpha *= 1 - clamp((dk - 0.85) / 0.15, 0, 1);
+      rig(ctx, b, an.face);
+      // tracks follow the way he drives; the deck turns to face the players
+      const dm = an.mv - an.face;
+      const tx = L(Math.cos(dm), Math.sin(dm), 0), ty = L(-Math.sin(dm), Math.cos(dm), 0), up = L(0, 0, 1);
+      for (const s of [-1, 1]) {
+        const c = add3(L(0, 0, r * 0.32 + lift), ty, s * r * 0.72);
+        box(c, tx, ty, up, r * 0.95, r * 0.26, r * 0.3, MTr, 0, 1.6);
+        // road wheels on the outer face, turning as he drives
+        for (let k = 0; k < 4; k++) {
+          const p = add3(add3(c, tx, r * (-0.66 + k * 0.44)), ty, s * r * 0.28);
+          ell(p, r * 0.16, r * 0.05, r * 0.16, an.face + dm, 0, MWh, { bias: 1 });
+        }
+        // tread cleats scroll along the top
+        const cl = [];
+        for (let k = 0; k < 7; k++) {
+          const f = ((k / 7 + an.trk * 0.02) % 1) * 2 - 1;
+          const p = add3(add3(c, tx, f * r * 0.9), up, r * 0.3);
+          const q0 = add3(p, ty, -r * 0.24), q1 = add3(p, ty, r * 0.24);
+          cl.push([SX(q0), SY(q0), SX(q1), SY(q1)]);
+        }
+        custom(DEP(c) + r * 0.4, (g) => {
+          g.strokeStyle = 'rgba(90,96,98,0.8)';
+          g.lineWidth = 2;
+          g.beginPath();
+          for (const [a0, a1, b0, b1] of cl) { g.moveTo(a0, a1); g.lineTo(b0, b1); }
+          g.stroke();
+        });
+      }
+      const ax = L(1, 0, 0), ay = L(0, 1, 0);
+      // deck, turntable and counterweight with hazard stripes
+      box(L(0, 0, r * 0.72 + lift), ax, ay, up, r * 0.78, r * 0.62, r * 0.12, MDk, 0, 1.6);
+      ell(L(0, 0, r * 0.86 + lift), r * 0.55, r * 0.55, r * 0.08, an.face, 0, MWt);
+      box(L(-0.72 * r, 0, r * 1.12 + lift), ax, ay, up, r * 0.22, r * 0.58, r * 0.28, MWt, 0, 1.6);
+      for (let k = -2; k <= 2; k++) {
+        const z0 = r * 1.0 + lift, x0 = -0.95 * r;
+        poly([L(x0, (k * 0.22 - 0.06) * r, z0), L(x0, (k * 0.22 + 0.06) * r, z0), L(x0, (k * 0.22 + 0.14) * r, z0 + r * 0.24), L(x0, (k * 0.22 + 0.02) * r, z0 + r * 0.24)], MPt, 0.6, 0);
+      }
+      // the cab, its window and the work lamp
+      const cabC = L(-0.05 * r, -0.28 * r, r * 1.25 + lift);
+      box(cabC, ax, ay, up, r * 0.42, r * 0.34, r * 0.36, MCab, 0, 1.6);
+      const wz = r * 1.32 + lift;
+      poly([L(0.43 * r, -0.55 * r, wz - r * 0.12), L(0.43 * r, -0.03 * r, wz - r * 0.12), L(0.43 * r, -0.05 * r, wz + r * 0.2), L(0.43 * r, -0.53 * r, wz + r * 0.2)], MGl, 0.8, 1.2);
+      if (ph >= 2) {
+        const c0 = L(0.44 * r, -0.3 * r, wz + 0.05 * r), sx0 = SX(c0), sy0 = SY(c0);
+        custom(DEP(c0) + 2, (g) => {
+          g.strokeStyle = 'rgba(230,236,238,0.7)';
+          g.lineWidth = 1;
+          g.beginPath();
+          for (let k = 0; k < 5; k++) { const a = k * 1.3 + 0.4; g.moveTo(sx0, sy0); g.lineTo(sx0 + Math.cos(a) * r * 0.22, sy0 + Math.sin(a) * r * 0.13); }
+          g.stroke();
+        });
+      }
+      const lampP = L(0.46 * r, -0.28 * r, r * 1.66 + lift);
+      const lampC = w > 0.5 ? P.glow : P.lamp;
+      // a square floodlight in a dark housing, not an eye: a flat lit pane on a bracket
+      const lampOn = !(dk > 0.5 && Math.sin(an.t * 30) > 0);
+      box(L(0.4 * r, -0.28 * r, r * 1.66 + lift), ax, ay, up, r * 0.07, r * 0.17, r * 0.12, MTr, 0.5, 1.2);
+      poly([L(0.48 * r, -0.42 * r, r * 1.56 + lift), L(0.48 * r, -0.14 * r, r * 1.56 + lift), L(0.48 * r, -0.14 * r, r * 1.76 + lift), L(0.48 * r, -0.42 * r, r * 1.76 + lift)], mat(lampOn ? lampC : '#3a3a3a'), 1, 0);
+      // exhaust stack, puffing
+      const st0 = L(-0.45 * r, 0.42 * r, r * 1.0 + lift), st1 = L(-0.45 * r, 0.42 * r, r * 1.75 + lift);
+      tube([st0, st1], [r * 0.14, r * 0.12], MDk, 0.5);
+      for (let k = 0; k < 3; k++) {
+        const f = (an.puff + k / 3) % 1;
+        ell(add3(st1, L(-0.4, 0.2, 1), r * 0.9 * f), r * (0.1 + 0.25 * f), r * (0.1 + 0.25 * f), r * (0.08 + 0.2 * f), 0, 0, mat('#5a6266'), { bias: 3 + k });
+      }
+      // beacon on the cab roof in the later phases
+      if (ph >= 1) {
+        const bp = L(-0.15 * r, -0.28 * r, r * 1.66 + lift);
+        ell(bp, r * 0.1, r * 0.1, r * 0.12, 0, 0, mat(C.amber), { glow: C.amber, bias: 1 });
+      }
+      // the lattice boom with its sheave, and the hook hanging from it
+            const root = (s) => L(r * 0.15, s * r * 0.2, r * 1.25 + lift);
+      const T = FORE.tip(b), To = off(T);
+      for (const s of [-1, 1]) tube([root(s), add3(To, L(0, 1, 0), s * r * 0.06)], [r * 0.11, r * 0.08], MBm, 1);
+      for (let k = 1; k < 6; k++) {
+        const f0 = k / 6, f1 = (k - 0.5) / 6;
+        const a0 = lin(root(-1), To, 1 - f0, f0), a1 = lin(root(1), To, 1 - f1, f1);
+        tube([a0, a1], [r * 0.04, r * 0.04], MBm, 1.2);
+      }
+      ell(To, r * 0.14, r * 0.08, r * 0.14, an.face, 0, MRs, { bias: 2 });
+      const swinging = b.cur && b.cur.label === 'hook' && b.as && b.as.ph === 'go';
+      const c = an.ch[0];
+      if (c && !swinging) {
+        const pts = c.map(off);
+        custom(DEP(To) + 1, (g) => {
+          g.strokeStyle = '#1a1614';
+          g.lineWidth = 2;
+          g.beginPath();
+          g.moveTo(SX(pts[0]), SY(pts[0]));
+          for (const p of pts) g.lineTo(SX(p), SY(p));
+          g.stroke();
+        });
+        const hk = pts[pts.length - 1];
+        const magOn = b.cur && b.cur.label === 'magnet';
+        ell(hk, r * (magOn ? 0.32 : 0.16), r * (magOn ? 0.32 : 0.16), r * (magOn ? 0.1 : 0.16), an.face, 0, magOn ? mat(P.glow) : MWh, magOn ? { glow: P.glow, bias: 3 } : { bias: 3 });
+      }
+      paint(ctx);
+      ctx.restore();
+      if (w > 0.3) halo(ctx, P.glow, SX(lampP), SY(lampP), r * (0.8 + 0.8 * w), 0.25 + 0.4 * w);
+      if (ph >= 1) {
+        // the beacon's sweeping light
+        const bx = b.x - 0.15 * r * Math.cos(an.face) + 0.28 * r * Math.sin(an.face), byy = b.y - r * 1.66 - lift;
+        halo(ctx, C.amber, bx + Math.cos(an.beacon) * r * 0.6, byy + Math.sin(an.beacon) * r * 0.2, r * 0.9, 0.35 + 0.25 * Math.sin(an.beacon * 2));
+      }
+      if (ph >= 2 && Math.sin(an.t * 7) > 0.85) G.particles(b.x + rnd(-1, 1) * r * 0.6, b.y - r * 0.6 - lift, 2, C.amber, 160, 0.35, 2);
+      if (dk > 0) for (let k = 0; k < 3; k++) halo(ctx, C.ember, b.x + Math.cos(k * 2.1) * r * 0.7, b.y - r * (0.5 + k * 0.4), r * (0.5 + dk), dk * (0.5 + 0.5 * Math.sin(an.t * 20 + k)));
+      if (lift > 1) {
+        // the cable he is lowered on
+        ctx.strokeStyle = 'rgba(20,18,16,0.9)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(b.x, b.y - r * 1.9 - lift);
+        ctx.lineTo(b.x, b.y - r * 1.9 - lift - 900);
+        ctx.stroke();
+      }
+      drawSummonFx(ctx, b, P.glow);
+      drawPhaseFx(ctx, b, P.glow);
+      b.artH = r * 3.2 + lift;
     },
   };
 })();

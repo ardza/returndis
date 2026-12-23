@@ -2,7 +2,7 @@
 // It plays in real time with the game's own frame loop, through two simulated controllers (a DualSense and an Xbox pad),
 // the way a person would: menus with the D-pad and Cross, moving with the left stick, R2 to fire, R1/L2 alt-fire, Cross dash,
 // Square to pick things up, revive and melee, Triangle and the D-pad for gadgets.
-// A quiet helper keeps it moving, so 20 minutes cover all three floors and their bosses: it weakens monsters a little every
+// A quiet helper keeps it moving, so 20 minutes cover every floor and its boss: it weakens monsters a little every
 // second, heals now and then (unless the driver wants deaths), and skips ahead to the boss when a floor takes too long.
 // Everything it does is counted, so the report can say how much was "real" play.
 // It also measures every frame (requestAnimationFrame intervals) and keeps the game's own error list.

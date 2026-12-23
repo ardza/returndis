@@ -1,6 +1,7 @@
 // How hard are the fights really? A player with NO healing and NO extra damage fights normal rooms, with a random gun and the Mods a player
 // would usually have by that floor (3 per floor passed). Add "bare" for the starter gun and nothing else.
-// usage: node tools/fair-fight.js <floor 0|1|2> <skill: ok|weak> <seconds, default 40> <coop 0|1> [bare]
+// The Cold Shift (place 3) comes third in a loop, so its rooms get the gear of the third floor.
+// usage: node tools/fair-fight.js <place 0|1|2|3> <skill: ok|weak> <seconds, default 40> <coop 0|1> [bare]
 // "ok" steps out of the way of bullets and dashes; "weak" reacts slowly and never dashes. Prints health lost per room (100 = one full life).
 const { chromium } = require('playwright');
 const [floor, skill, secs, coop, bare] = [+(process.argv[2] || 0), process.argv[3] || 'ok', +(process.argv[4] || 40), process.argv[5] === '1', process.argv[6] === 'bare'];
@@ -14,8 +15,9 @@ const [floor, skill, secs, coop, bare] = [+(process.argv[2] || 0), process.argv[
     if (!window._tagged) { window._tagged = 1; window._per = {};   // tag each enemy shot with the kind of monster that fired it
       for (const [k, def] of Object.entries(G.ENEMIES)) if (def.update) { const f = def.update; def.update = function (e, ...a) { const n0 = G.ebul.length, r = f.call(this, e, ...a); for (let i = n0; i < G.ebul.length; i++) if (G.ebul[i] && !G.ebul[i].who) G.ebul[i].who = k; return r; }; } }
     d.S.screen = 'play'; d.S.coop = coop; d.newRun(); if (floor) d.startFloor(floor);
-    if (!bare) for (const q of d.players) { const ids = Object.keys(G.RELICS).sort(() => Math.random() - 0.5); for (const id of ids.slice(0, floor * 3)) { q.relics.push(id); G.recalc(q); try { G.RELICS[id].gain && G.RELICS[id].gain(q); } catch {} }
-      if (floor) { const g = Object.keys(G.WEAPONS).filter(k => k !== 'longbow'); q.weapon.id = g[Math.random() * g.length | 0]; q.weapon.grade = 1 + floor; } G.recalc(q); q.shield = 0; }
+    const fp = floor === 3 ? 2 : floor;
+    if (!bare) for (const q of d.players) { const ids = Object.keys(G.RELICS).sort(() => Math.random() - 0.5); for (const id of ids.slice(0, fp * 3)) { q.relics.push(id); G.recalc(q); try { G.RELICS[id].gain && G.RELICS[id].gain(q); } catch {} }
+      if (floor) { const g = Object.keys(G.WEAPONS).filter(k => k !== 'longbow'); q.weapon.id = g[Math.random() * g.length | 0]; q.weapon.grade = 1 + fp; } G.recalc(q); q.shield = 0; }
     const rooms = [...d.run.map.rooms.values()].filter(r => r.type === 'combat'), rm = rooms[Math.random() * rooms.length | 0]; d.enterRoom(rm, 's');
     const types = [...new Set(rm.waves.flat())], n = rm.waves.flat().length, react = skill === 'ok' ? 9 : 24, KP = [['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ShiftLeft'], ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Period']];
     const by = {}, lost = d.players.map(() => 0), cool = d.players.map(() => false), hits = d.players.map(() => 0); let t = 0, peak = 0, peakBy = {};

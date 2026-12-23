@@ -6,6 +6,7 @@ Design decisions are in `CLAUDE.md`; how the files connect is in `src/CONTRACT.m
 ## Where the game stands
 
 Playable from the title screen through three floors and three bosses, to an ending, and back into the next loop.
+After the first escape a fourth place, the Cold Shift (a frozen workshop, boss: the Foreman), opens between floors 2 and 3; see `docs/COLD_SHIFT.md`.
 A bot finishes full loops, solo and co-op, without errors, and the .exe builds and starts on GitHub's Windows machine after every push.
 **No person has played it yet**, with a controller or otherwise, and **nobody has run the .exe on a real PC yet**.
 

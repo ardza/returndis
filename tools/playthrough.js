@@ -1,13 +1,13 @@
-// Automated full-loop playthrough at high speed. usage: node tools/playthrough.js <coop 0|1> <runs> <seconds per run, default 50>
+// Automated full-loop playthrough at high speed. usage: node tools/playthrough.js <coop 0|1> <runs> <seconds per run, default 50> <escapes so far, default 0; 1 or more opens the Cold Shift>
 const { chromium } = require('playwright');
-const coop = process.argv[2] === '1', runs = +(process.argv[3] || 2), limit = +(process.argv[4] || 50) * 1000;
+const coop = process.argv[2] === '1', runs = +(process.argv[3] || 2), limit = +(process.argv[4] || 50) * 1000, wins = +(process.argv[5] || 0);
 (async () => {
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 960, height: 640 } });
   p.on('console', m => { if (m.type() === 'error') console.log('ERR', m.text().slice(0, 600)); }); p.on('pageerror', e => console.log('PAGEERR', e.stack));
   await p.goto('file://' + require('path').join(__dirname, '../index.html'), { waitUntil: 'domcontentloaded' }); await p.waitForTimeout(500);
   await p.evaluate(() => { window.requestAnimationFrame = () => 0; });
   for (let r = 0; r < runs; r++) {
-    await p.evaluate(coop => { const d = G._dbg; d.S.coop = coop; d.newRun(); window.B = { t: 0, plan: null, rooms: 0, maxB: 0, maxE: 0, bad: 0, ms: 0, n: 0, log: [] }; }, coop);
+    await p.evaluate(([coop, wins]) => { const d = G._dbg; d.S.coop = coop; G.save.wins = wins; d.newRun(); window.B = { t: 0, plan: null, rooms: 0, maxB: 0, maxE: 0, bad: 0, ms: 0, n: 0, log: [] }; }, [coop, wins]);
     const t0 = Date.now(); let st;
     while (Date.now() - t0 < limit) {
       st = await p.evaluate(() => {

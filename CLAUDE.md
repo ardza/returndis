@@ -88,7 +88,7 @@ Or open `index.html` in a browser. The tools need Playwright (preinstalled in Cl
 
 | Tool | Checks |
 |---|---|
-| `playthrough.js <coop> <runs>` | Full loops by a bot: crashes, stalls, bad numbers |
+| `playthrough.js <coop> <runs> [seconds] [escapes]` | Full loops by a bot: crashes, stalls, bad numbers. With 1 escape the Cold Shift is included |
 | `aim.js` | Auto-aim, manual override, fire and alt-fire buttons |
 | `saves.js`, `slots.js` | Automatic backup, damaged saves, the three separate games and deleting one |
 | `intro.js` | The studio intro plays, ends on the title, can be skipped, never blocks the game |
@@ -110,9 +110,9 @@ Or open `index.html` in a browser. The tools need Playwright (preinstalled in Cl
 | `perf.js` | Drawing cost per part |
 | `character-sheet.js <folder> [--secrets]` | Makes the parts catalogue (pictures and a PDF); without `--secrets` it gives nothing away |
 | `balance.js`, `unlock-list.js` | Prices, item strength and how fast things unlock over many loops; what unlocks what |
-| `fair-fight.js <floor 0-2> <ok or weak> <seconds> <co-op 0 or 1>` | How much health normal rooms cost a simple dodging bot, with no healing |
+| `fair-fight.js <place 0-3> <ok or weak> <seconds> <co-op 0 or 1>` | How much health normal rooms cost a simple dodging bot, with no healing |
 | `roll-spam.js <place 0-3> <spam, walk, hop or dodge> <rooms or boss> <seconds>` | Holding fire and mashing dash, or hopping over one box, must not be a way to win |
-| `hiding.js <floor 0-2> <tries>` | Standing behind a block is never safe for long: every kind of monster comes round it |
+| `hiding.js <place 0-3> <tries>` | Standing behind a block is never safe for long: every kind of monster comes round it |
 | `screenshots.js [floors]`, `shop-shot.js` | Pictures of real play |
 
 In the browser console, `G._dbg` exposes the game's insides (`newRun`, `startFloor`, `enterRoom`, `step`, `render`, `players`, `run`, `S`, ...).

@@ -3,7 +3,7 @@
 *Every death is a return.*
 
 A top-down 2D twin-stick bullet-hell roguelite with a time loop, for one player or two on the same screen.
-You play sleek robots fighting down through three floors. Every loop reshuffles the rooms, guns and mods.
+You play sleek robots fighting down through three floors. After your first escape, a fourth opens. Every loop reshuffles the rooms, guns and mods.
 It is plain JavaScript and Canvas: no build step, and all art and sound are made in code.
 
 **Play in a browser:** open `index.html`. **Play as a Windows app:** see below.

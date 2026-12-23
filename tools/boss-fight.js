@@ -1,6 +1,7 @@
 // How hard are the bosses? Bots fight a floor's boss with real health and NO healing, carrying the gun and Mods a player
 // would usually have by then (2 Mods + 3 per floor passed; a found gun from floor 2 on, half the time on floor 1).
-// usage: node tools/boss-fight.js <floor 0|1|2> <skill: ok|weak> <seconds of real time, default 45> <coop 0|1>
+// The Cold Shift (place 3) comes third in a loop, so its fights get the gear of the third floor.
+// usage: node tools/boss-fight.js <place 0|1|2|3> <skill: ok|weak> <seconds of real time, default 45> <coop 0|1>
 // "ok" steps out of bullets, avoids dash lanes and dashes when cornered; "weak" reacts about 3x slower and never dashes;
 // "new" is a first-timer: slow like "weak", looks only a third of a second ahead and misses about a third of the bullets.
 // Prints: win rate, fight length, health lost per person, hits per minute, and which boss attacks did the damage.
@@ -17,10 +18,11 @@ const [floor, skill, secs, coop] = [+(process.argv[2] || 0), process.argv[3] || 
   while (Date.now() - t0 < secs * 1000) all.push(await p.evaluate(({ floor, skill, coop }) => {
     const d = G._dbg, dt = 1 / 60;
     d.S.screen = 'play'; d.S.coop = coop; d.newRun(); if (floor) d.startFloor(floor);
+    const fp = floor === 3 ? 2 : floor; // how many floors a player has passed on the way here
     for (const q of d.players) {
       const ids = Object.keys(G.RELICS).sort(() => Math.random() - 0.5);
-      for (const id of ids.slice(0, 2 + floor * 3)) { q.relics.push(id); G.recalc(q); try { G.RELICS[id].gain && G.RELICS[id].gain(q); } catch {} }
-      if (floor || Math.random() < 0.5) { const g = Object.keys(G.WEAPONS).filter((k) => k !== 'bow' && k !== 'longbow'); q.weapon.id = g[Math.random() * g.length | 0]; q.weapon.grade = 1 + floor; }
+      for (const id of ids.slice(0, 2 + fp * 3)) { q.relics.push(id); G.recalc(q); try { G.RELICS[id].gain && G.RELICS[id].gain(q); } catch {} }
+      if (floor || Math.random() < 0.5) { const g = Object.keys(G.WEAPONS).filter((k) => k !== 'bow' && k !== 'longbow'); q.weapon.id = g[Math.random() * g.length | 0]; q.weapon.grade = 1 + fp; }
       G.recalc(q); q.shield = 0; q.hp = q.maxHp;
     }
     const rm = [...d.run.map.rooms.values()].find((r) => r.type === 'boss');
@@ -120,7 +122,7 @@ const [floor, skill, secs, coop] = [+(process.argv[2] || 0), process.argv[3] || 
   const W = all.filter((r) => r.win), Lo = all.filter((r) => !r.win), cause = {};
   for (const r of all) for (const k in r.cause) cause[k] = (cause[k] || 0) + r.cause[k];
   const tot = Object.values(cause).reduce((a, c) => a + c, 0) || 1;
-  const name = ['THORNMOTHER', 'GLASS LEVIATHAN', 'RECURRENT'][floor];
+  const name = ['THORNMOTHER', 'GLASS LEVIATHAN', 'RECURRENT', 'FOREMAN'][floor];
   console.log(`boss ${floor + 1} ${name}, ${skill}${coop ? ' co-op' : ' solo'}: ${all.length} fights, won ${W.length} (${Math.round((W.length / all.length) * 100)}%)` +
     `, win length ${Math.round(med(W.map((r) => r.sec)))} s, loss at ${Math.round(med(Lo.map((r) => r.sec)))} s with boss at ${Math.round(med(Lo.map((r) => r.left)) * 100)}% hp` +
     `, health lost per person ${Math.round(med(all.map((r) => r.lost)))}, hits/min ${(med(all.map((r) => r.hits / r.sec * 60))).toFixed(1)}` +
