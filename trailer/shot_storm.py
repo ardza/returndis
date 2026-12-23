@@ -56,10 +56,16 @@ class Storm(Field):
         if p.a.min() > 0.9: p.a = np.where(p.z > 3e4, 0.0, 1.0).astype(np.float32); p.zf = np.where(p.a > 0.5, p.z, 1e5)
         import cv2; soft = cv2.GaussianBlur(cv2.medianBlur(p.a.astype(np.float32), 5), (0, 0), p.W / 1000); busy = np.clip(cv2.GaussianBlur(np.abs(p.a - soft), (0, 0), p.W / 360) * 9 - 0.25, 0, 1); a2 = p.a * (1 - busy) + soft * busy; col = p.rgb / np.maximum(p.a, 0.05)[..., None]; col = np.stack([cv2.medianBlur(col[..., i].astype(np.float32), 5) for i in range(3)], -1); p.rgb = p.rgb * (1 - busy[..., None]) + col * (a2 * busy)[..., None]; p.a = a2; p.zf = cv2.medianBlur(np.minimum(p.zf, 1e5).astype(np.float32), 5)     # blurred edges are speckled at few samples: smooth only those
         storm_sky(p, self.SUN, t); p.haze((0.030, 0.062, 0.075), 0.0013, self.SUN, (0.42, 0.13, 0.03), floor=0.25, top=50, near=80); self.smoke(p, t); p.shaft(self.pt(), 0.10)
+    def behind(self, p, at, paint):
+        """Paints something that stands at the point `at`. Where the picture is out of focus, whatever is in front hides it with an edge as soft as its own."""
+        import cv2; w = getattr(p, 'soft', None)
+        if w is None or w.max() < 0.05: return paint()
+        z = float(p.proj(at)[2]); see = (p.zf > z).astype(np.float32); who = cv2.GaussianBlur(cv2.dilate((p.zf < 200).astype(np.float32), np.ones((3, 3), np.uint8)), (0, 0), 0.8); see = (see * (1 - w) + cv2.GaussianBlur(np.where(p.zf < 200, 1, see), (0, 0), 7 * p.W / 1080) * w) * (1 - who); old, zf = p.rgb.copy(), p.zf; p.zf = np.where(w > 0.02, 1e5, zf); paint(); p.zf = zf; p.rgb = old + (p.rgb - old) * see[..., None]
     def boom(self, p, *a, glare=True, **k):
         """One flash per blast: the fireballs that follow the first one roll without a glare of their own."""
         g = p.glare; p.glare = g if glare else (lambda *q: None); p.boom(*a, **k); p.glare = g
-    def smoke(self, p, t): p.column((-150, 380, 0), t, 300, 28, 3, heat=0.6); p.column((210, 460, 0), t, 260, 24, 8, heat=0.4)
+    def smoke(self, p, t):
+        for at, h, w, n, heat in (((-150, 380, 0), 300, 28, 3, 0.6), ((210, 460, 0), 260, 24, 8, 0.4)): self.behind(p, at, lambda: p.column(at, t, h, w, n, heat=heat))
 
 
 class Opening(Storm):
@@ -71,7 +77,7 @@ class Opening(Storm):
         a, b = 7.5, 9.0; return t if t >= b else b - (b - a) / 2 + (0 if t <= a else (lambda k: (b - a) * (k ** 3 - k ** 4 / 2))((t - a) / (b - a)))
     def cam(self, t):
         c = V((0, 30 - 26 * (self.step(t) - 8.4), 0)); k = (t - 8.4) / 5; an = -0.50 + 0.72 * k; r = 134 - 33 * sm(max(k, 0) * 0.9); q = clamp((t - 6.2) / 3.2); q = q ** 3 * (10 - 15 * q + 6 * q * q)
-        wide = c + V((math.sin(an) * r, -math.cos(an) * r, 5.5 + 3 * k)); far = c + V((0.5, 0, 25.2 + 5.6 * k)); p, _ = socket_world(self.d); near = p + V((-23, -40, 0.5)); lens = 60 - 20 * q; tight = frame_on(self.S, near, p, 0.20, 0.76, 60); kick = math.exp(-max(0, t - self.BOOM) * 3.2) * (t > self.BOOM)
+        wide = c + V((math.sin(an) * r, -math.cos(an) * r, 5.5 + 3 * k)); far = c + V((0.5, 0, 25.2 + 5.6 * k + 1.6 * seg(t, 11.2, 13.0))); p, _ = socket_world(self.d); near = p + V((-23, -40, 0.5)); lens = 60 - 20 * q; tight = frame_on(self.S, near, p, 0.20, 0.76, 60); kick = math.exp(-max(0, t - self.BOOM) * 3.2) * (t > self.BOOM)
         return near.lerp(wide, q) + self.hand(t, 0.4 + 0.6 * q + 9 * kick), tight.lerp(far, q) + self.hand(t + 5, 0.3 + 0.5 * q + 5 * kick), lens, 2.4 + 0.6 * q, (p + V((2, -2, 0))).lerp(c + V((0, -5, 28)), q), c, q
     def pose(self, t):
         d, e, S = self.d, self.e, self.S; w = self.step(t) - 8.4; y0 = 30; live = 1 - seg(t, 7.4, 8.4); br = 0.014 * math.sin(t * 2.2) * live; gl = seg(t, 11.9, 12.4) + 0.95 * (1 - seg(t, 7.2, 7.9))
@@ -79,8 +85,11 @@ class Opening(Storm):
         a = gait(e, w, (9.8, y0 - 1.5), CAM, 26.0, STEPS, 4 / 6, arm=0.48, elbow=0.5, lean=0.15 - 0.08 * live, look=(-0.05 - 0.55 * gl, 0.10, -0.06 * max(gl, 0))); a['chest'] = (a['chest'][0], a['chest'][1] - br, a['chest'][2]); e.set(body(e, **a))
         for a, bs in ((d, (7.05, 9.5, 12.7)), (e, (7.6, 9.1, 11.95))): a.eye(1.0, 1 - 0.92 * math.exp(-(min(abs(t - b) for b in bs) / 0.05) ** 2)); a.grip('L', 0.6); a.grip('R', 0.65)
         eye, tg, lens, fs, fo, c, q = self.cam(t); S.view(eye, tg, lens, fstop=fs, focus=fo)
-        x, y = self.TOWER; k = max(0, t - self.BOOM - 0.25); self.tower.rotation_quaternion = Euler((0.03 * k * k, -0.075 * k * k, 0)).to_quaternion(); self.tower.location = (x, y, -7.0 * k * k)
+        x, y = self.TOWER; k = max(0, t - self.BOOM - 0.25); self.tower.rotation_quaternion = Euler((0.03 * k * k, -0.075 * k * k, 0)).to_quaternion(); self.tower.location = (x, y, -7.0 * k * k); self.tower_gone(t > self.BOOM + 1.35)
         self.light(c, t, 0.6 + 0.4 * q); self.fire(t, self.BOOM, c + V((70, 160, 80)))
+    def tower_gone(self, gone):
+        """Once the fire hides the tower it has fallen: otherwise its edges shine through the thinning smoke."""
+        for o in [self.tower, *self.tower.children_recursive]: o.hide_render = gone
     def paint(self, p, t):
         x, y = self.TOWER; u = t - self.BOOM; self.air(p, t)
         if u >= 0: self.boom(p, u * 0.85, (x, y - 8, 40), 125, 5, 70, 4.2); self.boom(p, (u - 0.22) * 0.85, (x - 12, y - 14, 105), 95, 6, 50, 4.0, glare=False); self.boom(p, (u - 0.5) * 0.85, (x + 24, y - 20, 10), 120, 7, 50, 4.4, glare=False); p.burst(u, (x, y - 30, 70), 130, 210, 3, w=0.9, life=2.2, g=90, k=1.2)
@@ -108,7 +117,7 @@ class Charge(Storm):
     def cam(self, t):
         """A fast sweep on the sunset side while they stand back to back, then a hard cut to right behind them."""
         g = t - self.GO
-        if g < 0: q = clamp((t - 32.6) / (self.GO - 32.6)); an = lerp(-0.92, 0.50, 0.25 * q + 0.75 * sm(q)); R = 138 - 14 * sm(q * 1.3); return V((math.sin(an) * R, -math.cos(an) * R, 5.5 + 2 * q)) + self.hand(t), V((0, 0, 24.6)) + self.hand(t + 3, 0.7)
+        if g < 0: q = clamp((t - 32.6) / (self.GO - 32.6)); an = lerp(-0.92, 0.50, 0.25 * q + 0.75 * sm(q)); R = 138 - 14 * sm(q * 1.3); return V((math.sin(an) * R, -math.cos(an) * R, 5.5 + 2 * q)) + self.hand(t), V((0, 0, 24.6 + 1.5 * seg(t, 33.35, 34.1))) + self.hand(t + 3, 0.7)      # tilts up a touch: air above Duelist's ears
         c = V((0, self.dist(t), 0)); return c + V((0, -118 + 8 * g, 8 - 2 * g)) + self.hand(t, 3), c + V((0, 30, 27.5 + 1.5 * g)) + self.hand(t + 3, 1.4)
     def extra(self):
         super().extra(); self.tower.hide_render = True; self.bl = robots.sword(self.e.b['handR']); self.bl.rotation_quaternion = Euler((0, 0.2, 0)).to_quaternion() @ Euler((PI / 2, 0, 0)).to_quaternion(); self.bl.location = (2.4, 0, -0.6)

@@ -101,7 +101,7 @@ class Clash(Field):
         self.cl = {}
         for i in range(4):
             for n in 'de':
-                a = getattr(self, n); f0, f1 = round(self.CUT[i] * FPS), round(self.CUT[i + 1] * FPS) - 1; self.cl[i, n] = dress(a.x, f0, f1, lambda f: self.act(f / FPS), wind=(0.5, 2.5, 0.6) if i != 2 else (0.2, 0.7, 0), settle=16)
+                a = getattr(self, n); f0, f1 = round(self.CUT[i] * FPS), round(self.CUT[i + 1] * FPS) - 1; self.cl[i, n] = dress(a.x, f0, f1, lambda f: self.act(min(max(f / FPS, self.CUT[i] + 1e-4), self.CUT[i + 1] - 1e-4)), wind=(0.5, 2.5, 0.6) if i != 2 else (0.2, 0.7, 0), settle=16 if i != 2 else 44)
                 for o in self.cl[i, n]:                   # dress() names its cache file after the robot only: give each hit its own, or the last one wins
                     for m in o.modifiers:
                         if m.type == 'MESH_CACHE': q = m.filepath.replace('.mdd', f'_{i}.mdd'); os.replace(m.filepath, q); m.filepath = q
@@ -130,20 +130,21 @@ class Clash(Field):
             S.view(V((-34 + 6 * q, -58, 10)) + j * (0.4 + 5 * hit(t, 18.42, 7, 70)), V((1, 6, 32)), 32, 0.07, 2.8 if self.real else 0, (0, 4, 30))
         elif i == 2:                                      # close: the bolt in his shoulder takes a hit and holds
             k = hit(t, 18.98, 9, 34); w = seg(t, 18.80, 18.98) ; f = -PI / 2 + 0.55 - 0.35 * seg(t, 19.05, 19.3); d.set(body(d, (0, 0.8 * k, 21), f, (0, 0.15, -0.08 * k), (0.15 - 0.2 * k, 0.18, -0.12 * k), (0.25 - 0.75 * seg(t, 19.06, 19.24), 0.12 + 0.06 * k, -0.06), arms={'L': (0.5, 0.3, 1.2), 'R': (-0.2, 0.35, 0.9)})); e.set(body(e, (60, 90, 21), 0)); p, n = socket_world(d); self.sp = p
-            self.bits[0].location = p + V((-22, -9, 13)) * (1 - w) * 1.0 + n * 1.5 + (V((-10, -20, 9)) * max(0, t - 18.98) * 4); self.bits[0].rotation_quaternion = Euler((t * 14, t * 9, 0)).to_quaternion(); S.view(p + V((-9, -30, 0.5)) + j * (0.12 + 0.7 * abs(k)), p + V((4.5, 0, 3.6)), 44, -0.05, 2.0 if self.real else 0, p)
+            self.bits[0].location = p + V((-22, -9, 13)) * (1 - w) * 1.0 + n * 1.5 + (V((-34, -7, 13)) * max(0, t - 18.98) * 4); self.bits[0].rotation_quaternion = Euler((t * 14, t * 9, 0)).to_quaternion(); S.view(p + V((-9, -30, 0.5)) + j * (0.12 + 0.7 * abs(k)), p + V((4.5, 0, 3.6)), 44, -0.05, 2.0 if self.real else 0, p); S.area('bolt', p + V((-9, -24, 9)), p, 5, 0.75, (1.0, 0.78, 0.5), spread=0.35)          # the bolt must be seen here
         else:                                             # the whole field goes up behind them
             u = (t - 19.4) * 0.42; f = -PI / 2; g = gait(d, u, (-15, 38), f + 0.05, 110, 0.56, 0.2, 0.30, 7, 20.3, 1.1, 0.35, 0.9, 1.3, 0.2, (0, 0, 0), 0.05, 1.7, 0.3); d.set(body(d, **g)); g = gait(e, u, (13, 30), f - 0.06, 110, 0.52, 0.55, 0.30, 7, 20.3, 1.1, 0.42, 0.9, 1.3, 0.2, (-0.3, 0.05, 0), 0.05, 1.7, 0.3); e.set(body(e, **g))
             for k, b in enumerate(self.bits): r = np.random.default_rng(k); a, v = V((r.uniform(-60, 60), 75, r.uniform(15, 45))), V((r.uniform(-45, 45), -230 - 60 * r.uniform(), r.uniform(10, 70))); b.location = a + v * u * 1.2 + V((0, 0, -90)) * u * u; b.rotation_quaternion = Euler((u * r.uniform(5, 14), u * r.uniform(5, 14), k)).to_quaternion(); b.scale = (r.uniform(0.7, 1.8),) * 3
             self.m1u.location = V((34, 60, 26)) + V((-14, -190, 40)) * u - V((0, 0, 90)) * u * u; self.m1u.rotation_quaternion = Euler((u * 7, u * 3, 1)).to_quaternion(); S.view(V((2, -52 - 20 * u, 6)) + j * 1.2, V((0, 10 - 20 * u, 32)), 27, 0.03, 2.8 if self.real else 0, (0, 10, 25))
+        if i != 2: S.area('bolt', (0, -9000, 0), (0, -9000, 1), 5, 0, (1, 1, 1), spread=0.5)
         d.cloth(t, (0, 0.9, 0.2)); e.cloth(t, (-0.2, 0.9, 0.2))
         fl = {0: 7 * math.exp(-max(0, t - 17.68) * 9) * (t > 17.68), 1: 7 * math.exp(-max(0, t - 18.42) * 9) * (t > 18.42), 2: 3.5 * math.exp(-max(0, t - 18.98) * 12) * (t > 18.98), 3: 0}[i]; S.point('spark', {0: (16, -8, 34), 1: (0, -8, 32), 2: V(getattr(self, 'sp', (0, 0, 0))) + V((-4, -6, 3)), 3: (0, 0, 0)}[i], fl, (1.0, 0.6, 0.3), 2); fk = 26 * math.exp(-max(0, t - 19.45) * 1.2) * (t > 19.45); S.point('blast', (-10, 110, 55), fk * 5 if i == 3 else 9, (1.0, 0.45, 0.14), 20)
     def paint(self, p, t):
         i, q = self.u(t); self.base(p, t, dens=0.0024); p.column((-140, 330, 0), t, 260, 28, 3, heat=0.9); p.column((170, 360, 0), t, 300, 30, 8, heat=0.8); fl = 0.0
-        if i == 0: p.boom(0.25 + (t - 17.2) * 0.8, (-36, 170, 8), 85, 11); p.shaft(self.pt(), 0.5); s = t - 17.68; p.burst(s, (17, -7, 33), 120, 120, 1, w=0.10, k=1.2); p.glare((17, -7, 33), 13, 1.8 * math.exp(-s * 14) if s > 0 else 0, (0.7, 0.85, 1.0)); p.burst(s, (17, -7, 33), 50, 70, 2, (0.02, 0.02, 0.02), 0.6, 0.8, add=False)
-        if i == 1: p.boom(0.35 + (t - 18.05), (60, 150, 6), 70, 21); s = t - 18.42; p.shaft(self.pt(), 0.35); p.burst(s, (-0.5, -15, 31), 130, 150, 3, w=0.11, dirn=(0, -0.6, 0.3), k=1.2); p.glare((-0.5, -15, 31), 12, 2.0 * math.exp(-s * 13) if s > 0 else 0); p.burst(s, (0, -16, 28), 60, 110, 4, (0.02, 0.02, 0.02), 0.7, 0.8, (0, -0.8, 0.2), add=False)
+        if i == 0: p.boom(0.25 + (t - 17.2) * 0.8, (-36, 170, 8), 85, 11); p.shaft(self.pt(), 0.5); s = t - 17.68; p.burst(s, (17, -7, 33), 120, 120, 1, w=0.10, k=1.2); p.glare((17, -7, 33), 13, 1.8 * math.exp(-s * 14) if s > 0 else 0, (0.7, 0.85, 1.0)); p.burst(s, (17, -7, 33), 170, 80, 2, (0.02, 0.02, 0.02), 0.17, 0.8, add=False)
+        if i == 1: p.boom(0.35 + (t - 18.05), (60, 150, 6), 70, 21); s = t - 18.42; p.shaft(self.pt(), 0.35); p.burst(s, (-0.5, -15, 31), 130, 150, 3, w=0.11, dirn=(0, -0.6, 0.3), k=1.2); p.glare((-0.5, -15, 31), 12, 2.0 * math.exp(-s * 13) if s > 0 else 0); p.burst(s, (0, -16, 28), 170, 115, 4, (0.02, 0.02, 0.02), 0.17, 0.8, (0, -0.8, 0.2), add=False)
         if i == 2: p.boom(t - 18.7, (-50, 130, 8), 80, 31); s = t - 18.98; p.burst(s, self.sp, 120, 55, 5, dirn=(-0.4, 0.0, 0.5), w=0.045, k=1.3); p.glare(self.sp, 4, 2.0 * math.exp(-s * 13) if s > 0 else 0)
         if i == 3: u = (t - 19.4) * 0.42; p.boom(u + 0.03, (-15, 100, 4), 105, 41, 70, 2.2, 0.8); p.boom(u - 0.10, (60, 130, 4), 80, 43, 50, 2.2, 0.8); p.boom(u - 0.05, (-85, 140, 4), 80, 44, 50, 2.2, 0.8); p.burst(u, (-10, 95, 10), 260, 330, 9, w=0.5, life=1.4, k=1.2, sp=0.012); fl = 0.55 * math.exp(-(t - 19.4) * 16)
-        p.embers(t, (-70, 70, -50, 130), 130, 65, wind=(10, -14, 8)); p.rain(t, 0.7, slow=0.4 if i in (0, 3) else 1.0); p.flare(self.pt(), 0.8 if i != 3 else 0.2); s = [17.68, 18.42, 18.98, 99][i]; fl += 0.35 * math.exp(-(t - s) * 26) if t >= s else 0; p.blur_radial(0.03 * math.exp(-(t - s) * 9) if t >= s else 0); p.passing(clamp((t - 20.08) / 0.20)); return p.finish(exp=1.1, bloom=0.13, vig=0.4, flash=fl, f=round(t * 24))
+        p.embers(t, (-70, 70, -50, 130), 130, 65, wind=(10, -14, 8)); p.rain(t, 0.7, slow=0.4 if i in (0, 3) else 1.0); p.flare(self.pt(), 0.8 if i != 3 else 0.2); s = [17.68, 18.42, 18.98, 99][i]; fl += 0.35 * math.exp(-(t - s) * 26) if t >= s else 0; p.blur_radial(0.03 * math.exp(-(t - s) * 9) if t >= s else 0); p.passing(clamp((t - 20.15) / 0.22)); return p.finish(exp=1.1, bloom=0.13, vig=0.4, flash=fl, f=round(t * 24))
 
 
 class Save(Field):
@@ -164,7 +165,7 @@ class Save(Field):
         for i in range(26):
             s = t - i * 0.035
             if s > 20.2: c = self.shell(max(s, 20.4)); p.puff(c, 1.2 + i * 0.35, max(0, 1.3 - i * 0.16), SMOKE, 0.55 * (1 - i / 26), i, i * 1.3 + t)
-        p.glare(b, 7 + 5 * q, 1.6 + 2.0 * q); p.burst((t * 3) % 0.4, b, 40, 60, int(t * 7), k=0.9); p.embers(t * 0.4, (-70, 70, -50, 130), 130, 65, wind=(10, -14, 8)); p.rain(t, 0.9, slow=0.16); p.flare(self.pt(), 0.7); p.flare(b, 0.5 + 0.9 * q ** 3, streak=1.6); p.passing(1.0 + clamp((t - 20.43) / 0.27))
+        p.glare(b, 7 + 5 * q, 1.6 + 2.0 * q); p.burst((t * 3) % 0.4, b, 40, 60, int(t * 7), k=0.9); p.embers(t * 0.4, (-70, 70, -50, 130), 130, 65, wind=(10, -14, 8)); p.rain(t, 0.9, slow=0.16); p.flare(self.pt(), 0.7); p.flare(b, 0.5 + 0.9 * q ** 3, streak=1.6); p.passing(1.0 + clamp((t - 20.40) / 0.24))
         return p.finish(exp=1.1, bloom=0.13, vig=0.4, flash=float(sm((t - 22.24) / 0.08)), f=round(t * 24))
 
 

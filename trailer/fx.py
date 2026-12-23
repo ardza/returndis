@@ -39,6 +39,13 @@ class Pic:
         self.rgb, self.z, self.a = load(path_or_arrays) if isinstance(path_or_arrays, str) else path_or_arrays; self.H, self.W = self.z.shape; self.M = np.array(view[0], float); self.I = np.linalg.inv(self.M); self.k = view[1] / 36 * self.W; self.o = self.M[:3, 3]; self.seed = seed; y, x = np.mgrid[0:self.H, 0:self.W].astype(np.float32); self.px, self.py = x, y
         d = np.stack([(x - self.W / 2) / self.k, (self.H / 2 - y) / self.k, -np.ones_like(x)], -1); self.dir = d @ self.M[:3, :3].T.astype(np.float32); self.z = np.where((self.a > 0.02) & (self.z > 9e4), cv2.erode(self.z.astype(np.float32), np.ones((3, 3), np.uint8)), self.z)          # edges that the depth pass missed
         self.zf = np.where(self.a > 0.5, self.z, 1e5)
+    def calm(self, aperture, focus):
+        """Blurred things have one random depth per pixel along their edges, which turns haze into speckle: smooth the depth there, never in what is sharp."""
+        z = np.log(np.clip(self.z, 1, 1e5)).astype(np.float32); m = z[::2, ::2].copy()
+        for _ in range(6): m = cv2.medianBlur(m, 5)
+        m = cv2.resize(m, (self.W, self.H), interpolation=cv2.INTER_LINEAR)
+        c = aperture * self.k * np.abs(1 / np.exp(np.minimum(m, 8.5)) - 1 / focus); w = cv2.GaussianBlur(sm((np.minimum(c, 40) - 2.5) / 3).astype(np.float32), (0, 0), 1.5); w = w * (1 - cv2.dilate((np.abs(z - np.log(focus)) < 0.12).astype(np.float32), np.ones((5, 5), np.uint8))); a = self.a.astype(np.float32); self.a = a * (1 - w) + cv2.GaussianBlur(cv2.medianBlur(a, 5), (0, 0), 1.2) * w; self.z = np.exp(z * (1 - w) + m * w); self.soft = w; self.zf = np.where(self.a > 0.5, self.z, 1e5)
+        e = (cv2.GaussianBlur(cv2.dilate(((self.a > 0.02) & (self.a < 0.98)).astype(np.float32), np.ones((7, 7), np.uint8)), (0, 0), 1.5) * w)[..., None]; c = np.stack([cv2.medianBlur(cv2.medianBlur(q, 5), 5) for q in np.moveaxis(np.minimum(self.rgb, 6).astype(np.float32), -1, 0)], -1); self.rgb = self.rgb * (1 - e) + cv2.GaussianBlur(c, (0, 0), 1.3) * e; return self          # the color of blurred edges is speckled too
     def proj(self, p):
         q = np.asarray(p, float) @ self.I[:3, :3].T + self.I[:3, 3]; z = -q[..., 2]; zz = np.maximum(z, 1e-3); return q[..., 0] / zz * self.k + self.W / 2, self.H / 2 - q[..., 1] / zz * self.k, z
 
@@ -55,7 +62,7 @@ class Pic:
     def backdrop(self, col): self.rgb = self.rgb * self.a[..., None] + np.array(col, np.float32) * (1 - self.a[..., None]); return self
     def haze(self, col, dens, sun=None, sunc=(1.0, 0.36, 0.08), floor=0.0, top=60.0, near=0.0):
         """Distance haze, thicker near the ground, glowing toward the sun."""
-        zf = np.where(self.a > 0.02, self.z, 1e5); z = np.minimum(zf, 4000); hgt = self.o[2] + self.dir[..., 2] * z * 0.5; f = 1 - np.exp(-np.maximum(z - near, 0) * dens * (floor + (1 - floor) * np.exp(-np.maximum(hgt, 0) / top))); f = np.where(zf > 9e4, 0, f * np.clip(self.a, 0, 1)); c = np.array(col, np.float32)[None, None]
+        zf = np.where(self.a > 0.02, self.z, 1e5); z = np.minimum(zf, 4000); hgt = self.o[2] + self.dir[..., 2] * z * 0.5; f = 1 - np.exp(-np.maximum(z - near, 0) * dens * (floor + (1 - floor) * np.exp(-np.maximum(hgt, 0) / top))); f = np.where(zf > 9e4, 0, f * np.clip(self.a, 0, 1)); w = getattr(self, 'soft', None); f = f if w is None else f * (1 - w) + cv2.GaussianBlur(f.astype(np.float32), (0, 0), 2.5 * self.W / 1080) * w; c = np.array(col, np.float32)[None, None]
         if sun is not None: d = self.dir / np.linalg.norm(self.dir, axis=-1, keepdims=True); s = np.array(sun, np.float32); s /= np.linalg.norm(s); c = c + np.array(sunc, np.float32) * (np.clip(d @ s, 0, 1) ** 8)[..., None]
         self.rgb = self.rgb * (1 - f[..., None]) + c * f[..., None]; return self
 
@@ -93,7 +100,7 @@ class Pic:
     def glare(self, p, r, k, col=(1.0, 0.55, 0.22)):
         x, y, z = self.proj(p)
         if z < 1 or r <= 0: return
-        d2 = ((self.px - x) ** 2 + (self.py - y) ** 2) / max((r / z * self.k) ** 2, 1); k = k * np.where(self.zf > z - 2, 1.0, 0.45); self.rgb += (k * np.exp(-d2 * 1.6) + k * 0.25 / (1 + d2 * 3) ** 2)[..., None] * np.array(col, np.float32)
+        d2 = ((self.px - x) ** 2 + (self.py - y) ** 2) / max((r / z * self.k) ** 2, 1); k = k * cv2.GaussianBlur(np.where(self.zf > z - 2, 1.0, 0.45).astype(np.float32), (0, 0), self.W * 0.025); self.rgb += (k * np.exp(-d2 * 1.6) + k * 0.25 / (1 + d2 * 3) ** 2)[..., None] * np.array(col, np.float32)
     def lines(self, A, B, col, w, k, add=True, minw=1.0, cap=99):
         """Streaks from A to B (n x 3 each) hidden behind the 3D picture where they should be; k: brightness per line; w: width in units."""
         xa, ya, za = self.proj(A); xb, yb, zb = self.proj(B); lay = np.zeros((self.H, self.W), np.float32); zm = np.minimum(za, zb); ok = zm > 1.5
@@ -150,7 +157,7 @@ class Pic:
         """Something big and dark goes past, much too close to be sharp, from right to left. q: 0 not there yet, 1 it fills the frame, 2 gone."""
         if q <= 0 or q >= 2: return
         u = self.px / self.W + 0.22 * (self.py / self.H - 0.5) + 0.05 * np.sin(self.py / self.H * 7 + 1); lo, hi = 1.45 - 1.95 * min(q, 1), 1.45 - 1.95 * max(q - 1, 0) if q > 1 else 9.0
-        m = sm(np.clip((u - lo) / soft + 0.5, 0, 1)) * (1 - sm(np.clip((u - hi) / soft + 0.5, 0, 1))); self.rgb = self.rgb * (1 - m[..., None]) + m[..., None] * np.array(col, np.float32)
+        m = sm(np.clip((u - lo) / soft + 0.5, 0, 1)) * (1 - sm(np.clip((u - hi) / soft + 0.5, 0, 1))); rim = (m * (1 - m) * 4) ** 1.5 * (0.35 + 0.65 * np.clip(self.py / self.H, 0, 1)); self.rgb = self.rgb * (1 - m[..., None]) + m[..., None] * np.array(col, np.float32) + rim[..., None] * np.array([1.1, 0.34, 0.07], np.float32)          # fire light along its edges
 
     def finish(self, exp=1.0, bloom=0.10, thr=0.9, tint=((0.90, 1.02, 1.08), (1.08, 1.0, 0.88)), sat=1.05, con=1.0, grain=0.018, vig=0.35, fade=1.0, flash=0.0, f=0, ca=0.0012, lift=0.0):
         """Bloom, vignette, a filmic curve, teal shadows and warm lights, a touch of lens color, grain."""

@@ -324,7 +324,8 @@ class Stage:
         import fcntl
         LK.exr(self.s, path); hold = float(os.environ.get('LOCK_HOLD', 0))          # LOCK_HOLD: seconds to keep the lock for a run of tiny frames
         if getattr(self, 'lk', None) is None: self.lk = open(OUT + '/render.lock', 'a'); fcntl.flock(self.lk, fcntl.LOCK_EX); self.lt = time.time()
-        try: bpy.ops.render.render(write_still=True)
+        q = time.time()
+        try: bpy.ops.render.render(write_still=True); self.pure = time.time() - q
         finally:
             if time.time() - self.lt >= hold: self.free()
     lk = None
@@ -441,7 +442,7 @@ class Shot:
     def paint(self, p, t): return p.finish()
     def hand(self, t, k=1.0): return shake(t, 0.22 * k, 2.1, 3.0) + shake(t, 0.05 * k, 9.0, 1.0)          # an operator's shoulder, not a tripod
     def frame(self, t, out):
-        import fx, cv2; q = time.time(); f = round(t * FPS); self.S.s.frame_set(f); self.S.s.cycles.seed = f; self.pose(t); self.fill(); tmp = out + f'.{os.getpid()}.exr'; self.S.shoot(tmp); m = time.time(); p = fx.Pic(tmp, (self.S.matrix(), self.S.camd.lens)); im = self.paint(p, t); cv2.imwrite(out, im[..., ::-1], [cv2.IMWRITE_JPEG_QUALITY, 95]); os.remove(tmp); print(f'>> {self.id} t={t:.2f} render {m - q:.1f} paint {time.time() - m:.1f}', flush=True)
+        import fx, cv2; q = time.time(); f = round(t * FPS); self.S.s.frame_set(f); self.S.s.cycles.seed = f; self.pose(t); self.fill(); tmp = out + f'.{os.getpid()}.exr'; self.S.shoot(tmp); m = time.time(); p = fx.Pic(tmp, (self.S.matrix(), self.S.camd.lens)); D = self.S.camd.dof; p = p.calm(self.S.camd.lens / 1000 / D.aperture_fstop / U, D.focus_distance / U) if D.use_dof else p; im = self.paint(p, t); cv2.imwrite(out, im[..., ::-1], [cv2.IMWRITE_JPEG_QUALITY, 95]); os.remove(tmp); print(f'>> {self.id} t={t:.2f} pure {self.S.pure:.1f} render {m - q:.1f} paint {time.time() - m:.1f}', flush=True)
 
 def main(table):
     """python shot_x.py <id|all> <tier> <width> <samples> <fps> [t0 t1] [force] [stand]     tiers are folders: animatic, real, story"""

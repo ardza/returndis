@@ -41,9 +41,11 @@ def frames(shot, order):
         if os.path.isdir(d): got[tier] = sorted(int(f[:5]) for f in os.listdir(d) if f.endswith('.jpg') and f[:5].isdigit() and f0 <= int(f[:5]) < f1)
     fs = got.get('real') or []; done = min((fs[-1] - fs[0] + 3) / (f1 - f0), 2.15 * len(fs) / (f1 - f0)) if fs else 0      # the whole length, at 12 pictures a second or better
     if done < 0.9 and 'animatic' in got and 'PART' not in os.environ: got['real'], n = [], got.get('real')          # no jumping between real and grey inside one shot (PART=1 allows it)
+    if len(got.get('night') or []) < f1 - f0: got.pop('night', None)          # the night version of a shot counts only when every frame is there
+    else: got['real'] = []
     out = {}
     for tier in order[::-1]:
-        fs = got.get(tier) or []; gap = 6 if tier == 'real' else 99
+        fs = got.get(tier) or []; gap = 6 if tier in ('real', 'night') else 99
         for a, b in zip(fs, fs[1:] + [f1 if fs and f1 - fs[-1] <= gap else (fs[-1] + 1 if fs else f1)]):
             for f in range(a, b if b - a <= gap else a + 1): out[f] = (tier, a, b if b in fs else a)
     return out, {t: len(v) for t, v in got.items()}
@@ -52,16 +54,16 @@ def frames(shot, order):
 def build(order, dst, W=1280):
     import cv2
     P = json.load(open(HERE + '/timeline.json')); H = round(W / 2.39 / 2) * 2; N = round(P['length'] * 24); wav = f'{OUT}/mix.wav'; snd = ['-i', wav] if os.path.exists(wav) else ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo']
-    ff = subprocess.Popen(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', '24', '-i', '-', *snd, '-map', '0:v', '-map', '1:a', '-t', f'{N / 24:.3f}', '-c:v', 'libx264', '-profile:v', 'high', '-level', '4.0', '-preset', 'veryfast', '-crf', '19', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', dst + '.part.mp4'], stdin=subprocess.PIPE)
+    ff = subprocess.Popen(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', '24', '-i', '-', *snd, '-map', '0:v', '-map', '1:a', '-t', f'{N / 24:.3f}', '-c:v', 'libx264', '-profile:v', 'high', '-level', '4.0', '-preset', 'slow', '-crf', '17', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', dst + '.part.mp4'], stdin=subprocess.PIPE)
     memo = {}
     def get(p):
         if p not in memo:
             if len(memo) > 6: memo.pop(next(iter(memo)))
-            im = cv2.imread(p); im = np.zeros((H, W, 3), np.uint8) if im is None else im; memo[p] = im if im.shape[:2] == (H, W) else cv2.resize(im, (W, H), interpolation=cv2.INTER_CUBIC)
+            im = cv2.imread(p); im = np.zeros((H, W, 3), np.uint8) if im is None else im; memo[p] = im if im.shape[:2] == (H, W) else cv2.resize(im, (W, H), interpolation=cv2.INTER_LANCZOS4)
         return memo[p]
     src = {}; report = []
     for s in P['shots']:
-        o, n = frames(s, order); src.update({f: (s['id'], *v) for f, v in o.items()}); a, b = round(s['in'] * 24), round(s['out'] * 24); report.append((s['id'], b - a, sum(o.get(f, ('',))[0] == 'real' for f in range(a, b)), sum(f not in o for f in range(a, b)), n))
+        o, n = frames(s, order); src.update({f: (s['id'], *v) for f, v in o.items()}); a, b = round(s['in'] * 24), round(s['out'] * 24); report.append((s['id'], b - a, sum(o.get(f, ('',))[0] in ('real', 'night') for f in range(a, b)), sum(f not in o for f in range(a, b)), n))
     for f in range(N):
         im = np.zeros((H, W, 3), np.uint8)
         if f in src: id, tier, a, b = src[f]; p = lambda q: f'{OUT}/shots/{tier}/{id}/{q:05d}.jpg'; im = get(p(a))                      # hold the frame: blending two pictures leaves ghosts
@@ -73,4 +75,4 @@ def build(order, dst, W=1280):
 if __name__ == '__main__':
     if len(sys.argv) > 2 and sys.argv[1] == 'title': T = title_table(); from act import main; main(T)
     elif len(sys.argv) > 1 and sys.argv[1] == 'animatic': build(['animatic'], f'{OUT}/animatic.mp4', 960)
-    else: build(['real', 'animatic'], f'{OUT}/rough_cut.mp4')
+    else: build(['night', 'real', 'animatic'], f'{OUT}/rough_cut.mp4')
