@@ -81,7 +81,11 @@ function fillSave(o) {
   for (const k in save) delete save[k];
   Object.assign(save, { vestige: 0, up: {}, loops: 0, bestFloor: 0, wins: 0, kills: 0, deaths: 0, prof: {}, players: 1, looks: null, story: {} }, o);
   delete save.autoAim; delete save.opts;
-  save.p2 = Object.assign({ vestige: 0, up: {}, prof: {} }, save.p2 && typeof save.p2 === 'object' ? save.p2 : null);
+  const obj = v => !!v && typeof v === 'object' && !Array.isArray(v);                       // a readable save can still hold nonsense: put the empty value back
+  for (const k of ['up', 'prof', 'story', 'banked', 'feats']) if (k in save && !obj(save[k])) { if (k === 'banked' || k === 'feats') delete save[k]; else save[k] = {}; }
+  for (const k of ['vestige', 'loops', 'bestFloor', 'wins', 'kills', 'deaths']) if (!Number.isFinite(save[k]) || save[k] < 0) save[k] = 0;
+  save.p2 = Object.assign({ vestige: 0, up: {}, prof: {} }, obj(save.p2) ? save.p2 : null);
+  for (const k of ['up', 'prof']) if (!obj(save.p2[k])) save.p2[k] = {}; if (!Number.isFinite(save.p2.vestige) || save.p2.vestige < 0) save.p2.vestige = 0;
   if (!Array.isArray(save.looks) || save.looks.length !== 2 || save.looks.some(l => !l || !['head', 'body', 'color'].every(k => Number.isInteger(l[k]) && l[k] >= 0))) save.looks = [{ head: 0, body: 0, color: 0 }, { head: 1, body: 1, color: 1 }];
 }
 fillSave(readSave(file));
@@ -335,6 +339,7 @@ const timers = [], fx = G.fx = [];
 G.after = (sec, fn) => { timers.push({ t: 0, dur: sec, done: fn }); };
 G.over = (dur, fn, done) => { timers.push({ t: 0, dur, fn, done }); };
 G.addHeat = (p, amt) => { addHeat(p, amt); };
+G.altHit = false;                              // true while an alt-fire's damage lands (items.js sets it too)
 function updTimers(dt) {
   for (const k of timers.splice(0)) {
     k.t += dt; if (k.fn) safe(() => k.fn(dt, Math.min(1, k.t / k.dur)));
@@ -429,6 +434,7 @@ const DIRS = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
 const OPP = { n: 's', s: 'n', e: 'w', w: 'e' };
 const key = (x, y) => x + ',' + y;
 const SIZES = [[1280, 880], [1440, 960], [1600, 1040], [1920, 1200], [1600, 1280], [2000, 1040]];
+G.price = (n, f) => Math.round(n * ([1, 2.4, 5][f] || 1) / 5) * 5;       // echoes come in faster further down, so prices climb with them
 function genFloor(f, rng) {
   const N = 9, rooms = new Map();
   const target = 10 + f * 2 + Math.floor(rng() * 3);
@@ -471,11 +477,12 @@ function genFloor(f, rng) {
     if (r.type === 'graft') { r.items.push({ kind: 'graft', x: r.w / 2 - 110, y: r.h / 2 }); r.items.push({ kind: 'graft', x: r.w / 2 + 110, y: r.h / 2 }); }
     if (r.type === 'malign') { r.items.push({ kind: 'relic', x: r.w / 2 - 110, y: r.h / 2, malign: true }); r.items.push({ kind: 'weapon', x: r.w / 2 + 110, y: r.h / 2, malign: true }); }
     if (r.type === 'shop') {
-      const xs = [-240, -80, 80, 240];
-      r.items.push({ kind: 'relic', x: r.w / 2 + xs[0], y: r.h / 2, price: 110 + f * 40 });
-      r.items.push({ kind: 'consumable', x: r.w / 2 + xs[1], y: r.h / 2, price: 40 + f * 15 });
-      r.items.push({ kind: 'heal', x: r.w / 2 + xs[2], y: r.h / 2, price: 45 + f * 10 });
-      r.items.push({ kind: 'recon', x: r.w / 2 + xs[3], y: r.h / 2, price: 260 + f * 60 });
+      const xs = [-280, -140, 0, 140, 280], cost = n => G.price(n, f);
+      r.items.push({ kind: 'relic', x: r.w / 2 + xs[0], y: r.h / 2, price: cost(120) });
+      r.items.push({ kind: 'consumable', x: r.w / 2 + xs[1], y: r.h / 2, price: cost(50) });
+      r.items.push({ kind: 'heal', x: r.w / 2 + xs[2], y: r.h / 2, price: cost(55) });
+      r.items.push({ kind: 'recon', x: r.w / 2 + xs[3], y: r.h / 2, price: cost(220) });
+      r.items.push({ kind: 'graft', x: r.w / 2 + xs[4], y: r.h / 2, price: cost(80) });
     }
     if (r.type === 'start' && f === 0) r.items.push({ kind: 'weapon', x: r.w / 2 + 150, y: r.h / 2 - 40, starter: true });
   }
@@ -606,7 +613,14 @@ function flowDmg(p) { return 1 + (p.flow >= 3 ? 0.15 : 0) + (p.flow >= 5 ? 0.25 
 function dmgMul(p) { return p.stats.dmg * flowDmg(p) * (p.overclockT > 0 ? 1.3 : 1) * (p.tempDmg && p.tempDmg.t > 0 ? p.tempDmg.mult : 1); }
 G.playerDmgMul = dmgMul;
 
-function collidePlayer(p) { if (!p.vault) for (const r of room.walls) circRect(p, r); }
+function collidePlayer(p) {
+  if (p.vault) return;
+  for (let k = 0; k < 2; k++) { let hit = false; for (const r of room.walls) if (circRect(p, r)) hit = true; if (!hit) break; }
+  // A block that touches the outer wall can push you into it on a slow frame, and the wall would then let you out on the far side. Never outside, except through an open door.
+  const W = room.w, H = room.h, h = DOOR / 2 - p.r + 1, open = k => room.doorsOpen && room.doors[k], inX = Math.abs(p.x - W / 2) <= h, inY = Math.abs(p.y - H / 2) <= h, m = T + p.r;
+  if (p.x < m && !(inY && open('w'))) p.x = m; else if (p.x > W - m && !(inY && open('e'))) p.x = W - m;
+  if (p.y < m && !(inX && open('n'))) p.y = m; else if (p.y > H - m && !(inX && open('s'))) p.y = H - m;
+}
 // Vaulting: dashing into low cover carries you across it instead. Finds the crossing, or null.
 function findVault(p, dx, dy, reach) {
   const pad = p.r + 1;
@@ -900,7 +914,7 @@ function killEnemy(e, p) {
   e.dead = true; run.kills++;
   G.particles(e.x, e.y, e.isBoss ? 120 : 22, e.color, e.isBoss ? 500 : 260, e.isBoss ? 1.4 : 0.6, 3.5);
   G.shake(e.isBoss ? 16 : e.elite ? 5 : 2.5);
-  if (!e.isBoss) feat('kill', { enemy: e.type, player: p ? p.id : 0, weapon: p ? p.weapon.id : '', elite: !!e.elite, melee: !!e.byMelee, alt: false });
+  if (!e.isBoss) feat('kill', { enemy: e.type, player: p ? p.id : 0, weapon: p ? p.weapon.id : '', elite: !!e.elite, melee: !!e.byMelee, alt: !!G.altHit });
   if (e.isBoss) { bossDefeated(e); return; }
   sfx(e.elite ? 'elite_kill' : 'kill');
   if (run.kills === 1) story('event', 'first_kill');
@@ -908,7 +922,7 @@ function killEnemy(e, p) {
   faultProgress('kills', 1, p);
   const n = Math.round((e.def.echo || 2) * (e.elite ? 3 : 1));
   for (let i = 0; i < n; i++) room.pickups.push({ k: 'echo', x: e.x, y: e.y, vx: rand(-160, 160), vy: rand(-160, 160), v: 1 });
-  const hc = 0.06;
+  const hc = 0.03;
   if (Math.random() < hc) room.pickups.push({ k: 'heal', x: e.x, y: e.y, vx: rand(-60, 60), vy: rand(-60, 60) });
   if (e.elite && Math.random() < 0.45) room.pickups.push({ k: 'vestige', x: e.x, y: e.y, vx: rand(-80, 80), vy: rand(-80, 80), v: 3 });
   else if (Math.random() < 0.02) room.pickups.push({ k: 'vestige', x: e.x, y: e.y, vx: rand(-80, 80), vy: rand(-80, 80), v: 1 });
@@ -945,7 +959,7 @@ function spawnWave() { for (const type of room.waves[room.waveIdx] || []) { cons
 
 // ---------------------------------------------------------------- room flow
 function enterRoom(r, from) {
-  if (room && room !== r) for (const o of room.obstacles) o.sprite = null;      // free the last room's block pictures
+  if (room && room !== r) for (const o of room.obstacles || []) o.sprite = null;      // free the last room's block pictures
   room = G.room = r; G.W = r.w; G.H = r.h;
   r.visited = true; r.seen = true; r.hurt = false; r.t0 = run.time;
   for (const [k, d] of Object.entries(DIRS)) if (r.doors[k]) { const n = run.map.rooms.get(key(r.gx + d[0], r.gy + d[1])); if (n) n.seen = true; }
@@ -974,7 +988,7 @@ function addLog(r, chance) {
 }
 function clearRoom(isBoss) {
   for (const h of room.hazards || []) { const d = G.rooms && G.rooms.hazards && G.rooms.hazards[h.type]; if (d && d.init) safe(() => d.init(h)); }      // hazards switch off but stay in view
-  room.cleared = true; room.doorsOpen = true; buildWalls(room); run.rooms++;
+  room.cleared = true; room.doorsOpen = true; buildWalls(room); run.rooms++; run.vestige += 2 + run.floor;
   feat('room_clear', { type: room.type, noHit: !room.hurt, time: run.time - (room.t0 || 0), floor: run.floor });
   G.musicIntensity(0); sfx('clear');
   for (const b of ebul) parts.push({ x: b.x, y: b.y, vx: 0, vy: -30, life: 0.5, max: 0.5, c: b.c, s: b.r * 0.7 });
@@ -982,20 +996,20 @@ function clearRoom(isBoss) {
   for (const p of players) { if (p.stats.healClear) G.heal(p, p.stats.healClear); emit(p, 'roomClear'); }
   faultProgress('rooms', 1);
   writeSave();
-  if (!isBoss) setTimeout(saveRun, 0); else saveRun();
+  const mine = run; if (!isBoss) setTimeout(() => { if (run === mine && S.screen !== 'dead' && S.screen !== 'win') saveRun(); }, 0); else saveRun();
   if (isBoss) return;
   G.toast('ROOM CLEARED');
   const c = { x: room.w / 2, y: room.h / 2 }; const sp = freeSpot(c.x, c.y);
   const r = Math.random();
   if (r < 0.2) room.items.push({ kind: 'weapon', x: sp.x, y: sp.y });
-  else if (r < 0.3) room.items.push({ kind: 'consumable', x: sp.x, y: sp.y });
-  else if (r < 0.36) room.items.push({ kind: 'relic', x: sp.x, y: sp.y, malign: Math.random() < 0.4 });
-  else if (r < 0.48) room.items.push({ kind: 'graft', x: sp.x, y: sp.y });
-  else if (r < 0.62) {                                                    // supply post: one thing for sale, right here
+  else if (r < 0.38) room.items.push({ kind: 'consumable', x: sp.x, y: sp.y });
+  else if (r < 0.43) room.items.push({ kind: 'relic', x: sp.x, y: sp.y, malign: Math.random() < 0.4 });
+  else if (r < 0.54) room.items.push({ kind: 'graft', x: sp.x, y: sp.y });
+  else if (r < 0.7) {                                                    // supply post: one thing for sale, right here
     const q = Math.random(), f = run.floor;
-    room.items.push(q < 0.4 ? { kind: 'heal', x: sp.x, y: sp.y, price: 40 + f * 10 } : q < 0.75 ? { kind: 'consumable', x: sp.x, y: sp.y, price: 35 + f * 15 } : { kind: 'relic', x: sp.x, y: sp.y, price: 95 + f * 40 });
+    room.items.push(q < 0.4 ? { kind: 'heal', x: sp.x, y: sp.y, price: G.price(50, f) } : q < 0.75 ? { kind: 'consumable', x: sp.x, y: sp.y, price: G.price(45, f) } : { kind: 'relic', x: sp.x, y: sp.y, price: G.price(105, f) });
   }
-  if (Math.random() < 0.3) room.pickups.push({ k: 'heal', x: sp.x + 40, y: sp.y, vx: 0, vy: 0 });
+  if (Math.random() < 0.2) room.pickups.push({ k: 'heal', x: sp.x + 40, y: sp.y, vx: 0, vy: 0 });
   if (!room.items.length) addLog(room, 0.3);
   room.items.forEach(resolveItem);
 }
@@ -1025,15 +1039,15 @@ function resumeRun(k = runKey()) {
   try {
     run = G.run = Object.assign(d.run, { boss: null, theme: THEMES[d.run.floor] });
     S.coop = run.coop; checkSuit(); S.suit = run.suit = [0, 1].map(i => S.suit[i] || (run.suit && run.suit[i] ? { c: Number.isInteger(run.suit[i].c) ? run.suit[i].c : null } : null));
-    const rooms = new Map(); for (const r of d.rooms) rooms.set(key(r.gx, r.gy), r);
+    fixLooks(); const rooms = new Map(); for (const r of d.rooms) rooms.set(key(r.gx, r.gy), r);
     run.map = { rooms, start: rooms.get(key(4, 4)), N: 9 };
     players.length = 0;
     for (const q of d.players) { const p = Object.assign(makePlayer(q.id), q); p.gadgets = fixGadgets(q.gadgets, q.consumable); delete p.consumable; applyLook(p); if (!WEAPONS[p.weapon.id]) p.weapon = { id: 'carbine', grade: 1, alt: p.weapon.alt, traits: [] }; p.weapon.traits = p.weapon.traits.filter(t => G.TRAITS[t]); p.echoes = Math.max(0, +q.echoes || 0); players.push(p); recalc(p); p.hp = Math.min(q.hp, p.maxHp); p.dashT = 0; p.inv = 1.5; }
     if (run.recon) { players[0].recon += run.recon; run.recon = 0; }
-    S.coop = run.coop; S.screen = 'play'; banners.length = 0; fade = fadeDir = 0;
+    S.coop = run.coop; S.screen = 'play'; banners.length = 0; fade = fadeDir = 0; fadeCb = null;
     enterRoom(rooms.get(key(d.at[0], d.at[1])), d.from); G.music(run.floor);
     G.banner('LOOP ' + run.loop, 'Resuming on ' + run.theme.name); return true;
-  } catch (e) { logOnce(e); if (k === runKey()) clearRun(); run = G.run = null; S.screen = 'terminal'; G.toast('That saved loop could not be loaded'); return false; }
+  } catch (e) { logOnce(e); if (k === runKey()) clearRun(); run = G.run = null; room = G.room = null; players.length = 0; S.screen = 'terminal'; G.toast('That saved loop could not be loaded'); return false; }
 }
 
 const runLine = d => `Floor ${d.run.floor + 1} · ${d.run.rooms} rooms · ${d.players.length === 2 ? '2 players' : '1 player'}`;
@@ -1065,6 +1079,7 @@ function bank(amount) { const b = save.banked = save.banked || {}, k = run.id ||
 
 // ---------------------------------------------------------------- run lifecycle
 function newRun() {
+  fade = fadeDir = 0; fadeCb = null;                     // a door you were walking through belongs to the old loop
   save.loops++; fixLooks(); writeSave();
   const coop = S.coop;
   run = G.run = { id: 'r' + Date.now().toString(36), loop: save.loops, seed: (Math.random() * 2 ** 32) >>> 0, floor: 0, depth: save.wins, kills: 0, rooms: 0, time: 0, coop,
@@ -1085,7 +1100,7 @@ function startFloor(f) {
   run.floor = f; run.bossDown = false; save.bestFloor = Math.max(save.bestFloor, f + 1); writeSave();
   run.map = genFloor(f, mulberry32(run.seed + f * 7919)); run.theme = THEMES[f];
   const d = run.depth;
-  run.diff = { hp: (1 + 0.45 * f + 0.3 * d) * (run.coop ? 1.5 : 1), dmg: 1 + 0.15 * f + 0.2 * d, bspd: 1 + 0.06 * f + 0.05 * d, rate: 1 + 0.08 * f + 0.08 * d };
+  run.diff = { hp: (1.3 + 0.9 * f + 0.2 * d) * (run.coop ? 1.5 : 1), dmg: 1.25 + 0.25 * f + 0.1 * d, bspd: 1 + 0.06 * f + 0.03 * d, rate: 1 + 0.08 * f + 0.05 * d };
   for (const p of players) emit(p, 'floor');
   enterRoom(run.map.start, null);
   G.banner('FLOOR ' + (f + 1), THEMES[f].name); G.music(f);
@@ -1106,6 +1121,7 @@ G.newRun = newRun;
 
 // ---------------------------------------------------------------- update
 function updatePlay(dt) {
+  if (room.items.some(it => it.gone)) room.items = room.items.filter(it => !it.gone);
   run.time += dt;
   updFade(dt); if (fadeDir === 1) return;
   if (hitstop > 0) { hitstop -= dt; return; }
@@ -1197,7 +1213,7 @@ function updEBullets(dt) {
   }
   ebusy = null;
 }
-function bulletDie(b) { if (b.onEnd) safe(() => b.onEnd(b)); if (b.explode) G.explode(b.x, b.y, b.explode, b.dmg, b.owner, b.color); else G.particles(b.x, b.y, 3, b.color, 90, 0.18, 2); }
+function bulletDie(b) { if (b.onEnd) safe(() => b.onEnd(b)); if (b.explode) { G.altHit = !!b.alt; G.explode(b.x, b.y, b.explode, b.dmg, b.owner, b.color); G.altHit = false; } else G.particles(b.x, b.y, 3, b.color, 90, 0.18, 2); }
 function updPBullets(dt) {
   const list = pbul.splice(0);
   for (let i = 0; i < list.length; i++) {
@@ -1221,7 +1237,7 @@ function updPBullets(dt) {
       if (b.hit && b.hit.has(e)) continue;
       const rr = e.r + b.size; if ((b.x - e.x) ** 2 + (b.y - e.y) ** 2 > rr * rr) continue;
       if (b.explode) { if (b.onHit) safe(() => b.onHit(b, e)); bulletDie(b); alive = false; break; }
-      G.damageEnemy(e, b.dmg, b.owner); if (b.onHit) safe(() => b.onHit(b, e));
+      G.altHit = !!b.alt; G.damageEnemy(e, b.dmg, b.owner); G.altHit = false; if (b.onHit) safe(() => b.onHit(b, e));
       G.particles(b.x, b.y, 2, e.color, 120, 0.2, 2); sfx('hit');
       if (b.pierce > 0) { b.pierce--; (b.hit || (b.hit = new Set())).add(e); }
       else { alive = false; break; }
@@ -1594,8 +1610,9 @@ function fallbackPlayer(p) {
   ctx.shadowBlur = 0; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, 0, 2.5, 0, TAU); ctx.fill(); ctx.restore();
 }
 const onPad = p => { const d = devicesFor(p.id, players.length); return d.pad != null && (!d.kbm || p.dev === 'pad'); };
-const gadgetKey = p => !p ? 'Q or Triangle / Y' : onPad(p) ? 'Triangle / Y' : p.id === 1 && devicesFor(1, players.length).kb2 ? 'L' : 'Q';
-const interactKey = p => onPad(p) ? 'Square / X' : (p.id === 1 && devicesFor(1, players.length).kb2 ? 'Enter' : 'F');
+const gadgetKey = p => !p ? 'Q or Triangle / Y' : onPad(p) ? (xbox(p) ? 'Y' : 'Triangle') : p.id === 1 && devicesFor(1, players.length).kb2 ? 'L' : 'Q';
+const xbox = p => { const i = devicesFor(p.id, players.length).pad, g = i != null && navigator.getGamepads && navigator.getGamepads()[i]; return !!g && /xbox|xinput/i.test(g.id || ''); };
+const interactKey = p => onPad(p) ? (xbox(p) ? 'X' : 'Square') : (p.id === 1 && devicesFor(1, players.length).kb2 ? 'Enter' : 'F');
 function drawRevive(p) {
   ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(p.x, p.y, 26, 0, TAU); ctx.stroke();
   ctx.strokeStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, 26, -Math.PI / 2, -Math.PI / 2 + TAU * p.revive); ctx.stroke();
@@ -1686,5 +1703,5 @@ G.start = () => {
 // debug/test hooks
 // Closing the window keeps progress and the automatic copy of the current loop.
 addEventListener('beforeunload', () => { writeSave(); if (run && room && (['play', 'pause', 'log'].includes(S.screen) || S.screen === 'options' && S.optFrom === 'pause' || S.screen === 'locker' && S.lockFrom === 'pause')) saveRun(); });
-G._dbg = { openFiles, useFile, deleteFile, fileInfo, get file() { return file; }, buildMenu, saveRun, resumeRun, peekRun, save, toTerminal, step(dt) { update(dt); }, render() { draw(); }, errs, win,  get run() { return run; }, get room() { return room; }, S, players, enemies, ebul, pbul, cam, newRun, enterRoom, startFloor, die, clearRoom, spawnBoss, keys, pressed, mouse };
+G._dbg = { openFiles, useFile, deleteFile, fileInfo, fillSave, collidePlayer, get file() { return file; }, buildMenu, saveRun, resumeRun, peekRun, save, toTerminal, step(dt) { update(dt); }, render() { draw(); }, errs, win,  get run() { return run; }, get room() { return room; }, S, players, enemies, ebul, pbul, cam, newRun, enterRoom, startFloor, die, clearRoom, spawnBoss, keys, pressed, mouse };
 })();

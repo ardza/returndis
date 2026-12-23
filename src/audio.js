@@ -1,24 +1,53 @@
 /*
  * NUTS & BOLTZ — audio.js
  *
- * Every sound in the game is synthesized at runtime with the Web Audio API.
- * No external assets.
+ * Every sound in the game is synthesised at runtime with the Web Audio API. There are no sound files.
  *
- * Public API (all functions are safe to call at any time and never throw):
+ * Sound rules from the owner (apply to every sound here, music included):
+ *   - No horns or brass-like sounds. Music uses low strings, soft pads, drums and bass.
+ *   - No bells, chimes, glass tinkles or music boxes (unless the screen really shows wind chimes).
+ *   - Metal is heavy and damped: body below ~400 Hz, a short dull knock with a little grit, everything
+ *     above ~2 kHz rolled off, dead within 0.1–0.25 s, one hit at a time. Clicks are soft and dry.
+ *   - Robots sound like soft servo hums, pressurised air, warm electric tones and low thumps.
+ *   - No steady staticky noise (rain, hiss, steam, wind): noise is dark, soft, short and rare.
+ *   - The mix must never get chaotic: see "The mix" below.
+ *
+ * Public API (every function is safe to call at any time and never throws):
  *   G.audioInit()            create / resume the AudioContext (call from a user gesture)
- *   G.sfx(name, arg)         one-shot sound effect (arg = level for 'flow_up')
- *   G.music(mode)            mode = 0 | 1 | 2 (floor / biome), 'menu', 'boss', or null (fade out)
- *   G.musicIntensity(v)      0 = calm ambience, 1 = combat (adds a driving pulse/percussion layer)
- *   G.setVolume(v)           master volume 0..1
- *   G.getVolume()            current master volume
+ *   G.sfx(name, arg)         one-shot sound effect; unknown names are ignored. `arg` is optional:
+ *                              a player object or { p: player } (player two's sounds sit lower and to the
+ *                              right), a number (flow level, charge, progress…) or { charge, i, k, pan }.
+ *   G.music(mode)            0 | 1 | 2 (floor / biome), 'menu', 'boss', or null (fade out)
+ *   G.musicIntensity(v)      0 = calm, 1 = combat (the music gets fuller, not louder)
+ *   G.musicStage(n)          boss music stage 0..2 (also stepped up by every G.sfx('phase') in a boss fight)
+ *   G.setVolume(v), G.getVolume()                                     master volume 0..1
  *   G.setMusicVolume(v), G.getMusicVolume(), G.setSfxVolume(v), G.getSfxVolume()   0..1 each
  *   G.toggleMute()           toggles mute, returns the new muted state (true = muted)
  *   G.isMuted()              current muted state
+ *   G.sfxNames()             every sound name (for tools)
+ *   G._audioLab.render(...)  offline rendering for the balance tools (see the end of this file)
+ *
+ * Keep-alive sounds (call again and again while the thing lasts; they fade out by themselves when the
+ * calls stop): gun_lumen (beam), gun_longbow_draw (drawing), lowhp (low-health heartbeat), eshot (the
+ * enemy-fire bed). gun_torrent is called once per shot; its motor spins up and winds down by itself.
+ *
+ * The mix:
+ *   Groups, in order of importance:  A danger to you (hits on a player, low health, a brother down, boss and
+ *   heavy wind-ups, hazards) > B your own actions (guns, dash, melee, pickups) > C everything else (enemy fire,
+ *   bullet hits, deaths, explosions, breakables) ; U = menus and stingers (never pushed back).
+ *   - When an A sound plays, B and C step back a little for a moment.
+ *   - The same sound again within a few hundredths of a second does not stack: the first one gets a little
+ *     fuller instead. Each kind has a small cap on copies playing at once; past a soft total, C sounds are
+ *     dropped first, then B. A and U always play.
+ *   - Repeated sounds (automatic guns, hits, pickups) get a little quieter and softer the longer they go on.
+ *   - A gentle dip around 3 kHz on all effects deepens when the room is busy (that range tires the ear).
+ *   - Music: fuller in a fight, not louder, with a dip where the guns sit; it ducks under big moments.
+ *   - A gentle glue compressor and a safety limiter at -1 dBFS sit at the end; neither should pump.
  *
  * Signal graph:
- *   sfx voices ──► sfxBus ──┐
- *   music layers ─► musicBus ┼─► master (volume / mute) ─► compressor ─► destination
- *   arp sends ──► delay ─────┘
+ *   voices ─► event gain ─(lowpass if tired)─(panner)─► group bus A/B/C/U ─► de-harsh EQ ─► sfxBus ─┐
+ *   music layers ─► layer EQ ─► level ─► musicBus ─► duck ──────────────────────────────────────────┼─► master ─► glue ─► limiter ─► out
+ *   arp sends / far ambience ─► delay ─► musicBus                                                    │
  */
 (() => {
   'use strict';
@@ -29,10 +58,14 @@
   // ---------------------------------------------------------------------------
   let ctx = null;            // AudioContext (created lazily in audioInit)
   let master = null;         // master volume gain
-  let comp = null;           // gentle bus compressor / limiter
-  let sfxBus = null;         // all one-shot effects
+  let comp = null;           // gentle glue compressor
+  let limiter = null;        // safety limiter
+  let sfxBus = null;         // all effects
+  let deharsh = null;        // peaking dip around 3 kHz on all effects
+  let bus = null;            // group buses { A, B, C, U }
   let musicBus = null;       // all music layers
-  let delayIn = null;        // shared feedback-delay send for the music arps
+  let duck = null;           // music ducking gain (dips under big moments)
+  let delayIn = null;        // shared feedback-delay send for the music arps and the far workshop sounds
   let noiseBuf = null;       // 2 s of white noise, reused by every noise voice
   let failed = false;        // Web Audio missing or broken → everything is a no-op
 
@@ -46,51 +79,150 @@
     musicVol = part('loopborn_music'); sfxVol = part('loopborn_sfx');
   } catch (e) { /* storage unavailable: keep defaults */ }
 
-  // Voice bookkeeping, so a storm of effects cannot pile up endlessly.
-  let activeVoices = 0;
-  const MAX_VOICES = 72;
-  const lastPlayed = Object.create(null);   // name → ctx time last played (throttling)
+  // Mix bookkeeping.
+  let vEnds = [];                          // end times of oscillators / noise sources sounding (hard safety cap)
+  const MAX_VOICES = 90;
+  let evs = [];                            // sound events still sounding: { key, name, grp, t, end, g, base, n }
+  let lastEv = Object.create(null);        // key → newest event
+  let fatigue = Object.create(null);       // key → { f, t }
+  let S = {};                              // small per-sound memory (alternating sides, burst index…)
+  let crowdC = 1, crowdB = 1;              // current C- and B-bus levels from crowding
+  let backUntil = 0;                       // B/C stepped back until this time (an A sound is playing)
+  let stats = { played: 0, merged: 0, capped: 0, dropped: 0 };   // what the mix did (read by the lab)
 
-  // Minimum gap (seconds) between repeats of frequent sounds.
-  const THROTTLE = {
-    shoot_carbine: 0.05, shoot_scatter: 0.06, shoot_needle: 0.045, shoot_lobber: 0.06, shoot_rail: 0.06,
-    eshot: 0.07, hit: 0.04, pickup: 0.05, kill: 0.03, explode: 0.045, block: 0.05,
-    menu_move: 0.03, dash2: 0.08, overclock: 0.05,
+  // Offline rendering ("lab") support: now() = ctx time + tOff, so events can be placed on a virtual clock.
+  let tOff = 0;
+  let lab = false;
+
+  // While one sound plays: its loudness trim, where its voices go, and the event they belong to.
+  let trim = 1;
+  let out = null;          // event gain (voices connect here)
+  let outBase = null;      // the event's panner or group bus (sustained voices connect here)
+  let curEv = null;
+  let curPan = null;       // the event's panner, if it has one
+  let basePan = 0;
+
+  const now = () => ctx.currentTime + tOff;
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const pick = (arr) => arr[(Math.random() * arr.length) | 0];
+  const later = (fn, ms) => { if (!lab) setTimeout(fn, ms); };     // never disconnect nodes of an offline render
+
+  // Merge window (seconds): the same sound again inside it makes the first one fuller instead of stacking.
+  const MERGE_DEFAULT = 0.035;
+  const MERGE = {
+    gun_carbine: 0.045, gun_twinfang: 0.04, gun_torrent: 0.03, gun_stormcoil: 0.06, gun_pulsar: 0.03,
+    gun_pulsar_beat: 0.03, gun_hailstorm: 0.06, gun_hailstorm_bounce: 0.06, gun_breacher: 0.12,
+    gun_longbow_ready: 0.2, gun_hailstorm_blast: 0.06, shoot_carbine: 0.05, shoot_scatter: 0.06,
+    shoot_needle: 0.045, shoot_lobber: 0.06, shoot_rail: 0.06,
+    hit: 0.05, pickup: 0.06, kill: 0.05, explode: 0.06, block: 0.05, melee_cut: 0.05, menu_move: 0.03,
+    dash2: 0.08, overclock: 0.05, grab: 0.05, revive_tick: 0.1, land: 0.08, hz_warn: 0.12, breakable: 0.05,
+  };
+  // How many copies of one sound may sound at once (default 4).
+  const PER_NAME = { hit: 2, pickup: 2, kill: 3, explode: 3, elite_kill: 2, breakable: 3, gun_hailstorm_bounce: 2,
+    gun_hailstorm_blast: 3, melee_cut: 2, dash2: 2, block: 2 };
+  const MUSIC_BUS = 0.45;     // music sits a few dB under the guns
+  const SOFT_TOTAL = 14;     // past this many events, C sounds are dropped
+  const HARD_TOTAL = 22;     // past this many, B sounds are dropped too (A and U always play)
+  // Keep-alive sounds handle their own repeats.
+  const SUSTAINED = new Set(['gun_lumen', 'gun_longbow_draw', 'lowhp', 'eshot']);
+
+  // Importance groups (see "The mix" above). Anything not listed: hz_* → A, gun_/shoot_/vault → B, else C.
+  const GROUP = Object.create(null);
+  'hurt downed lowhp windup boss phase death'.split(' ').forEach((n) => { GROUP[n] = 'A'; });
+  'dash melee melee_cut pickup grab gadget land alt rupture overheat overclock block revive_tick flow_up flow_lost heal'
+    .split(' ').forEach((n) => { GROUP[n] = 'B'; });
+  'menu_move menu_ok buy deny item fault clear portal win boss_die door revive'.split(' ').forEach((n) => { GROUP[n] = 'U'; });
+  function grpOf(name) {
+    if (GROUP[name]) return GROUP[name];
+    if (name.startsWith('hz_')) return 'A';
+    if (name.startsWith('gun_') || name.startsWith('shoot_') || name.startsWith('vault')) return 'B';
+    return 'C';
+  }
+  // Sounds whose loudness should wear down when repeated fast.
+  const TIRES = (name) => name.startsWith('gun_') || name.startsWith('shoot_') || name === 'hit' || name === 'pickup' || name === 'kill' || name === 'explode';
+
+  // Music ducking under big moments: name → [music level 0..1, seconds held before it recovers].
+  const DUCK = {
+    boss: [0.45, 2.6], boss_die: [0.4, 3.2], death: [0.35, 3.2], win: [0.5, 3], phase: [0.55, 1.3],
+    item: [0.72, 1.0], fault: [0.62, 1.5], rupture: [0.7, 0.6], explode: [0.9, 0.25], hurt: [0.82, 0.3],
+    downed: [0.6, 1.0], revive: [0.78, 0.8], clear: [0.8, 0.8], portal: [0.7, 1.0], elite_kill: [0.85, 0.5],
+    gun_breacher: [0.92, 0.15], gun_longbow_perfect: [0.8, 0.4], gun_pulsar_beat: [0.94, 0.1], windup: [0.85, 0.6],
+    hz_bell: [0.72, 1.2], hz_maelstrom: [0.75, 0.5], hz_glassplate: [0.82, 0.4], hz_sporepod: [0.84, 0.3],
+    hz_conduit: [0.86, 0.4], hz_prism: [0.86, 0.5], gadget: [0.9, 0.3], gun_swap: [0.88, 0.3],
   };
 
-  // Sounds that may play even when the voice cap is reached.
-  const PRIORITY = new Set(['boss', 'boss_die', 'death', 'win', 'phase', 'revive', 'downed', 'item',
-    'fault', 'clear', 'portal', 'hurt', 'rupture', 'menu_ok']);
-
-  const now = () => ctx.currentTime;
+  // Loudness trims per sound, measured offline (scratchpad tool: render each sound, K-weighted
+  // momentary loudness, then scale toward a target per category). 1 = as designed.
+  // BEGIN TRIM
+  const TRIM = {
+    alt: 1.659, block: 1.084, boss: 0.684, boss_die: 0.767, breakable: 1.071, buy: 0.902, clear: 0.716, dash: 3.199,
+    dash2: 1.175, death: 0.653, deny: 0.933, door: 0.912, downed: 1.288, elite_kill: 0.569, explode: 0.708,
+    fault: 0.892, flow_lost: 1.349, flow_up: 1.012, gadget: 1.429, grab: 1.446, gun_breacher: 1.059,
+    gun_breacher_pump: 1.059, gun_carbine: 2.018, gun_hailstorm: 0.767, gun_hailstorm_blast: 0.813,
+    gun_hailstorm_bounce: 0.767, gun_hailstorm_reload: 0.767, gun_longbow: 0.891, gun_longbow_draw: 0.891,
+    gun_longbow_perfect: 0.891, gun_longbow_ready: 1.035, gun_lumen: 0.595, gun_pulsar: 1.513, gun_pulsar_beat: 1.513,
+    gun_stormcoil: 5.249, gun_swap: 1.202, gun_torrent: 0.923, gun_twinfang: 3.388, heal: 1.047, hit: 1.679,
+    hurt: 1.259, hz_bell: 0.776, hz_bell_warn: 0.617, hz_conduit: 1.059, hz_conduit_warn: 1.513, hz_glassplate: 1.365,
+    hz_glassplate_warn: 6, hz_maelstrom: 0.871, hz_maelstrom_pull: 0.989, hz_maelstrom_warn: 1.122, hz_prism: 0.776,
+    hz_prism_warn: 0.653, hz_sporepod: 1.259, hz_sporepod_warn: 0.923, hz_warn: 1.135, item: 0.822, kill: 0.871,
+    land: 1.023, melee: 2.187, melee_cut: 1.679, menu_move: 2.372, menu_ok: 0.576, overclock: 1.585, overheat: 1.412,
+    phase: 0.776, pickup: 1.364, portal: 0.922, revive: 1.012, revive_tick: 1.604, rupture: 0.785,
+    shoot_carbine: 2.018, shoot_lobber: 1.779, shoot_needle: 4.316, shoot_rail: 1.497, shoot_scatter: 2.755,
+    vault: 1.216, vault_hurdle: 1.23, vault_roll: 0.912, vault_slide: 1.274, win: 1.289, windup: 0.478,
+  };
+  // END TRIM
 
   // ---------------------------------------------------------------------------
   // Initialisation
   // ---------------------------------------------------------------------------
-  function build() {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) { failed = true; return; }
-    ctx = new AC();
+  function build(offline, labOpts) {
+    if (offline) ctx = offline;
+    else {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) { failed = true; return; }
+      ctx = new AC({ latencyHint: 'interactive' });
+    }
+    const raw = !!(labOpts && labOpts.raw);
 
-    comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -14;
-    comp.knee.value = 12;
-    comp.ratio.value = 4;
-    comp.attack.value = 0.004;
-    comp.release.value = 0.18;
-    comp.connect(ctx.destination);
+    comp = ctx.createDynamicsCompressor();          // gentle glue: 2:1 from -12 dB, slow enough not to pump
+    comp.threshold.value = -12;
+    comp.knee.value = 10;
+    comp.ratio.value = 2;
+    comp.attack.value = 0.02;
+    comp.release.value = 0.3;
+
+    limiter = ctx.createDynamicsCompressor();       // safety net only
+    limiter.threshold.value = -1;
+    limiter.knee.value = 0;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.002;
+    limiter.release.value = 0.1;
 
     master = ctx.createGain();
-    master.gain.value = muted ? 0 : volume;
-    master.connect(comp);
+    master.gain.value = labOpts ? (labOpts.volume != null ? labOpts.volume : 1) : (muted ? 0 : volume);
+    if (raw) master.connect(ctx.destination);
+    else { master.connect(comp); comp.connect(limiter); limiter.connect(ctx.destination); }
 
     sfxBus = ctx.createGain();
-    sfxBus.gain.value = 0.9 * sfxVol;
+    sfxBus.gain.value = 0.9 * (labOpts ? 1 : sfxVol);
     sfxBus.connect(master);
+    deharsh = ctx.createBiquadFilter();
+    deharsh.type = 'peaking';
+    deharsh.frequency.value = 3200;
+    deharsh.Q.value = 0.8;
+    deharsh.gain.value = -2;
+    deharsh.connect(sfxBus);
+    bus = {};
+    for (const k of ['A', 'B', 'C', 'U']) { bus[k] = ctx.createGain(); bus[k].connect(deharsh); }
+    out = outBase = bus.U;
 
+    duck = ctx.createGain();
+    duck.gain.value = 1;
+    duck.connect(master);
     musicBus = ctx.createGain();
-    musicBus.gain.value = 0.55 * musicVol;
-    musicBus.connect(master);
+    musicBus.gain.value = MUSIC_BUS * (labOpts ? 1 : musicVol);
+    musicBus.connect(duck);
 
     // Shared music delay: input → delay → lowpass → feedback loop, output to musicBus.
     delayIn = ctx.createGain();
@@ -98,10 +230,10 @@
     const dl = ctx.createDelay(2.0);
     dl.delayTime.value = 0.42;
     const fb = ctx.createGain();
-    fb.gain.value = 0.38;
+    fb.gain.value = 0.36;
     const dlp = ctx.createBiquadFilter();
     dlp.type = 'lowpass';
-    dlp.frequency.value = 2200;
+    dlp.frequency.value = 1800;
     delayIn.connect(dl);
     dl.connect(dlp);
     dlp.connect(fb);
@@ -135,6 +267,14 @@
     }
   };
 
+  // Sound may start without a click in the desktop app, or once the page has been clicked (e.g. to skip the intro).
+  function mayAutoStart() {
+    try {
+      const nav = window.navigator || {};
+      return /Electron\//.test(nav.userAgent || '') || !!(nav.userActivation && nav.userActivation.hasBeenActive);
+    } catch (e) { return false; }
+  }
+
   // ---------------------------------------------------------------------------
   // Low-level voice helpers
   // ---------------------------------------------------------------------------
@@ -142,14 +282,28 @@
   /** Attack/decay envelope on an AudioParam: 0 → vol over `a`, exponential fall to silence by `dur`. */
   function env(param, t, a, dur, vol, hold) {
     param.setValueAtTime(0.0001, t);
-    param.linearRampToValueAtTime(vol, t + a);
-    if (hold) param.setValueAtTime(vol, t + a + hold);
-    param.exponentialRampToValueAtTime(0.0001, t + dur);
+    param.linearRampToValueAtTime(Math.max(0.0002, vol), t + a);
+    if (hold) param.setValueAtTime(Math.max(0.0002, vol), t + a + hold);
+    param.exponentialRampToValueAtTime(0.0001, t + Math.max(dur, a + (hold || 0) + 0.005));
   }
 
-  function voiceStarted(src) {
-    activeVoices++;
-    src.onended = () => { activeVoices--; try { src.disconnect(); } catch (e) { /* ignore */ } };
+  /** Freeze an AudioParam's automation at time t (keeps the current value). */
+  function holdAt(param, t) {
+    if (param.cancelAndHoldAtTime) param.cancelAndHoldAtTime(t);
+    else { const v = param.value; param.cancelScheduledValues(t); param.setValueAtTime(v, t); }
+  }
+
+  /** Keep a sustained param at `level` now; if nobody refreshes it within `holdT` it eases to `rest`. */
+  function keep(param, t, level, holdT, rest, tcIn, tcOut) {
+    holdAt(param, t);
+    param.setTargetAtTime(level, t, tcIn);
+    param.setTargetAtTime(rest, t + holdT, tcOut);
+  }
+
+  function voiceStarted(src, end) {
+    vEnds.push(end);
+    if (curEv && end > curEv.end) curEv.end = end;
+    src.onended = () => { try { src.disconnect(); } catch (e) { /* ignore */ } };
   }
 
   /** Optional filter stage. Returns the node to connect the envelope gain from. */
@@ -166,18 +320,19 @@
 
   /**
    * Oscillator voice.
-   * p: { type, f, f1 (glide target), glide, dur, vol, a (attack), hold, at (delay s),
+   * p: { type, f, f1 (glide target), glide, dur, vol, a (attack), hold, at (delay s), t (absolute start),
    *      detune, filter, ff, ff1, fglide, q, fm: [ratio, depthHz], vib: [rateHz, depthHz], dest }
+   * Without `dest` the voice goes to the current sound event and gets its loudness trim.
    */
   function tone(p) {
-    const t = now() + (p.at || 0);
+    const t = (p.t != null ? p.t : now()) + (p.at || 0);
     const o = ctx.createOscillator();
     o.type = p.type || 'sine';
     o.frequency.setValueAtTime(p.f, t);
     if (p.f1) o.frequency.exponentialRampToValueAtTime(Math.max(1, p.f1), t + (p.glide || p.dur));
     if (p.detune) o.detune.value = p.detune;
     const extra = [];
-    if (p.fm) {                       // simple 2-operator FM for bells / metallic tones
+    if (p.fm) {                       // 2-operator FM (used only for low, damped knocks and warm tones)
       const m = ctx.createOscillator();
       const mg = ctx.createGain();
       m.frequency.value = p.f * p.fm[0];
@@ -197,351 +352,891 @@
       extra.push(l);
     }
     const g = ctx.createGain();
-    env(g.gain, t, p.a || 0.004, p.dur, p.vol, p.hold);
+    env(g.gain, t, p.a || 0.004, p.dur, p.vol * (p.dest ? 1 : trim), p.hold);
     filterStage(o, p, t).connect(g);
-    g.connect(p.dest || sfxBus);
+    g.connect(p.dest || out);
     const end = t + p.dur + 0.05;
     o.start(t); o.stop(end);
     for (const x of extra) { x.start(t); x.stop(end); }
-    voiceStarted(o);
+    voiceStarted(o, end);
   }
 
-  /** Filtered noise voice. p: { dur, vol, a, hold, at, filter, ff, ff1, fglide, q, rate, dest } */
+  /** Filtered noise voice. p: { dur, vol, a, hold, at, t, filter, ff, ff1, fglide, q, rate, dest, lp } */
   function noise(p) {
-    const t = now() + (p.at || 0);
+    const t = (p.t != null ? p.t : now()) + (p.at || 0);
     const s = ctx.createBufferSource();
     s.buffer = noiseBuf;
     s.loop = true;
     if (p.rate) s.playbackRate.value = p.rate;
     const g = ctx.createGain();
-    env(g.gain, t, p.a || 0.003, p.dur, p.vol, p.hold);
-    filterStage(s, p, t).connect(g);
-    g.connect(p.dest || sfxBus);
+    env(g.gain, t, p.a || 0.003, p.dur, p.vol * (p.dest ? 1 : trim), p.hold);
+    let node = filterStage(s, p, t);
+    if (p.lp) { const l = biquad('lowpass', p.lp, 0.7); node.connect(l); node = l; }
+    node.connect(g);
+    g.connect(p.dest || out);
     s.start(t, Math.random() * 1.5);
-    s.stop(t + p.dur + 0.05);
-    voiceStarted(s);
+    const end = t + p.dur + 0.05;
+    s.stop(end);
+    voiceStarted(s, end);
   }
 
-  /** Noise that swells IN (reverse-cymbal feel), cut sharply at the end. */
+  /** Noise that swells IN, cut at the end (a riser / breath in). */
   function swell(p) {
-    const t = now() + (p.at || 0);
+    const t = (p.t != null ? p.t : now()) + (p.at || 0);
     const s = ctx.createBufferSource();
     s.buffer = noiseBuf;
     s.loop = true;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(p.vol, t + p.dur);
-    g.gain.linearRampToValueAtTime(0.0001, t + p.dur + 0.03);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, p.vol * (p.dest ? 1 : trim)), t + p.dur);
+    g.gain.linearRampToValueAtTime(0.0001, t + p.dur + 0.04);
     filterStage(s, p, t).connect(g);
-    g.connect(p.dest || sfxBus);
+    g.connect(p.dest || out);
     s.start(t, Math.random());
-    s.stop(t + p.dur + 0.08);
-    voiceStarted(s);
+    const end = t + p.dur + 0.08;
+    s.stop(end);
+    voiceStarted(s, end);
   }
 
-  const rnd = (a, b) => a + Math.random() * (b - a);
-  const semi = (f, n) => f * Math.pow(2, n / 12);
+  /** A soft, dry click (latches, sockets, ratchets): a tick of lowpassed noise, nothing bright. */
+  function click(at, f, vol, dur) {
+    noise({ at, dur: dur || 0.014, vol, filter: 'bandpass', ff: Math.min(f || 1400, 1800), q: 1.1, a: 0.0008, lp: 2200 });
+  }
+
+  /**
+   * Heavy, damped metal: a dull knock below ~400 Hz with a little grit, rolled off above ~1.8 kHz,
+   * dead within 0.1–0.25 s. (A wrench on a thick workbench, never keys or coins.)
+   */
+  function knock(p) {
+    const f = Math.min(p.f || 180, 400), dur = clamp(p.dur || 0.15, 0.1, 0.25);
+    tone({ at: p.at, type: 'sine', f, f1: f * 0.85, dur, vol: p.vol, a: 0.001,
+      fm: [p.ratio || 1.47, f * (p.grit != null ? p.grit : 0.8)], filter: 'lowpass', ff: 1800, q: 0.5 });
+    noise({ at: p.at, dur: Math.min(0.05, dur), vol: p.vol * 0.5, filter: 'lowpass', ff: 1400, a: 0.001 });
+  }
+
+  /** A low, warm thump (body of hits, landings, menu confirms). */
+  function thump(at, f, vol, dur) {
+    tone({ at, type: 'sine', f, f1: f * 0.55, dur: dur || 0.12, vol, a: 0.002 });
+  }
+
+  /** Point this event's panner (relative to the player's own place). */
+  function panTo(pan) {
+    if (curPan) curPan.pan.value = clamp(basePan + pan, -1, 1);
+  }
+
+  function osc(type, f, s) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; s.nodes.push(o); return o; }
+  function gainNode(v) { const g = ctx.createGain(); g.gain.value = v; return g; }
+  function biquad(type, f, q) { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q || 0.7; return b; }
+
+  // ---- sustained ("keep-alive") voices --------------------------------------
+  let sus = Object.create(null);     // key → { g, nodes, born, last, hold, dead, d }
+
+  /** Player id from a sound's arg (a player object, { p }, or { id }), else null. */
+  function playerId(arg) {
+    if (!arg || typeof arg !== 'object') return null;
+    if (arg.p && arg.p.id != null) return arg.p.id;
+    if (arg.id != null) return arg.id;
+    return null;
+  }
+
+  /**
+   * Start (once) or refresh a sustained voice. `setup(s, t)` builds sources into s.nodes feeding s.g;
+   * `update(s, t, fresh, dt)` re-aims its params with keep(), which also schedules the fade if calls stop.
+   */
+  function sustain(key, hold, dead, setup, update) {
+    const t = now();
+    let s = sus[key];
+    if (s && t > s.last + s.hold + s.dead) { endSustain(key, t); s = null; }   // it already faded: begin anew
+    const fresh = !s;
+    if (fresh) {
+      s = sus[key] = { born: t, last: t, hold, dead, nodes: [], d: {} };
+      s.g = ctx.createGain();
+      s.g.gain.value = 0.0001;
+      s.g.connect(outBase);
+      setup(s, t);
+      for (const n of s.nodes) n.start(t);
+    }
+    const dt = t - s.last;
+    s.last = t;
+    update(s, t, fresh, dt);
+    return s;
+  }
+
+  function endSustain(key, t) {
+    const s = sus[key];
+    if (!s) return;
+    delete sus[key];
+    for (const n of s.nodes) { try { n.stop(t + 0.05); } catch (e) { /* ignore */ } }
+    later(() => { try { s.g.disconnect(); } catch (e) { /* ignore */ } }, 400);
+  }
+
+  function reapSustains() {
+    const t = now();
+    for (const k in sus) { const s = sus[k]; if (t > s.last + s.hold + s.dead) endSustain(k, t); }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Musical key (so the Pulsar and the hazards sit in the music)
+  // ---------------------------------------------------------------------------
+  function keyChord(lo) {
+    const L = current, P = L ? L.P : PATCHES.menu;
+    const d = L ? P.prog[L.chord % P.prog.length] : 0;
+    let r = degFreq(P, d, 0);
+    while (r < lo) r *= 2;
+    while (r >= lo * 2) r /= 2;
+    const up = (f) => { while (f <= r) f *= 2; while (f > r * 2) f /= 2; return f; };
+    return [r, up(degFreq(P, d + 2, 0)), up(degFreq(P, d + 4, 0))].sort((a, b) => a - b);
+  }
 
   // ---------------------------------------------------------------------------
   // Sound effect library
   // ---------------------------------------------------------------------------
   const SFX = {
-    // ---- player weapons -----------------------------------------------------
-    shoot_carbine() {
-      const f = rnd(820, 900);
-      tone({ type: 'square', f, f1: f * 0.45, dur: 0.07, vol: 0.05, filter: 'lowpass', ff: 3200, ff1: 900 });
-      noise({ dur: 0.03, vol: 0.04, filter: 'highpass', ff: 4000 });
-    },
-    shoot_scatter() {
-      noise({ dur: 0.13, vol: 0.11, filter: 'bandpass', ff: 1600, ff1: 400, q: 0.9 });
-      tone({ type: 'triangle', f: 260, f1: 90, dur: 0.12, vol: 0.12 });
-    },
-    shoot_needle() {
-      const f = rnd(2100, 2400);
-      tone({ type: 'sine', f, f1: f * 0.62, dur: 0.05, vol: 0.045 });
-      tone({ type: 'square', f: f * 2, dur: 0.02, vol: 0.012, filter: 'highpass', ff: 3000 });
-    },
-    shoot_lobber() {
-      tone({ type: 'triangle', f: 180, f1: 520, dur: 0.14, vol: 0.13 });
-      tone({ type: 'sine', f: 90, f1: 60, dur: 0.12, vol: 0.12 });
-    },
-    shoot_rail() {
-      tone({ type: 'sawtooth', f: 2400, f1: 160, dur: 0.28, vol: 0.09, filter: 'lowpass', ff: 6000, ff1: 500 });
-      tone({ type: 'sine', f: 110, f1: 45, dur: 0.22, vol: 0.2 });
-      noise({ dur: 0.2, vol: 0.07, filter: 'highpass', ff: 2500, ff1: 6000 });
+    // ======== guns: one name per gun id (weapons.js `sfx: 'gun_<id>'`, pass the player) ==========
+
+    // Pulse Carbine: a tight, punchy pulse. Two alternating bodies and small drift keep 9 shots/s from tiring.
+    gun_carbine() {
+      const k = rnd(0.95, 1.05), alt = (S.carb = !S.carb);
+      tone({ type: 'sine', f: 400 * k, f1: 130 * k, dur: 0.075, vol: 0.24 * rnd(0.88, 1), a: 0.001 });
+      tone({ type: 'triangle', f: (alt ? 900 : 820) * k, f1: 420, dur: 0.035, vol: 0.06, filter: 'lowpass', ff: 2400, a: 0.001 });
+      click(0, rnd(1300, 1700), 0.07, 0.014);
     },
 
-    // ---- enemy fire (very quiet; hundreds of these happen) --------------------
+    // Breacher: a fat boom. The pump is its own call (gun_breacher_pump), ~0.3 s later.
+    gun_breacher() {
+      const k = rnd(0.94, 1.04);
+      tone({ type: 'sine', f: 96 * k, f1: 36, dur: 0.34, vol: 0.55, a: 0.002 });
+      tone({ type: 'sawtooth', f: 150 * k, f1: 60, dur: 0.18, vol: 0.12, filter: 'lowpass', ff: 800, ff1: 200 });
+      noise({ dur: 0.36, vol: 0.4, filter: 'lowpass', ff: 2400, ff1: 180, a: 0.001 });
+      noise({ dur: 0.04, vol: 0.18, filter: 'bandpass', ff: 1500, q: 0.7, a: 0.0008 });
+    },
+    gun_breacher_pump() {                           // slide back, slide forward: two dry clacks on a low knock
+      click(0, 1200, 0.2, 0.04);
+      knock({ f: 190, dur: 0.1, vol: 0.13 });
+      click(0.14, 1500, 0.22, 0.035);
+      knock({ at: 0.14, f: 240, dur: 0.12, vol: 0.15 });
+    },
+
+    // Sprocket (id torrent): call once per shot. A servo motor spins up with the fire rate, a dry rattle
+    // rides on top, and the motor winds down by itself when the shots stop.
+    gun_torrent(arg) {
+      const key = 'gun_torrent:' + (playerId(arg) != null ? playerId(arg) : '');
+      sustain(key, 0.22, 1.2, (s, t) => {
+        const a = osc('sawtooth', 30, s), b = osc('triangle', 45, s), w = osc('sine', 200, s);
+        const lp = biquad('lowpass', 400, 1.2), wg = gainNode(0.22);
+        a.connect(lp); b.connect(lp); lp.connect(s.g); w.connect(wg); wg.connect(s.g);
+        s.d = { a, b, w, lp, iv: 0.18 };
+        noise({ dur: 0.38, vol: 0.05, filter: 'bandpass', ff: 250, ff1: 900, q: 1.5, a: 0.05 });   // spin-up whirr
+        a.frequency.setValueAtTime(14, t); b.frequency.setValueAtTime(21, t); w.frequency.setValueAtTime(110, t);
+      }, (s, t, fresh, dt) => {
+        const d = s.d;
+        if (!fresh) d.iv = d.iv * 0.6 + clamp(dt, 0.03, 0.3) * 0.4;
+        const spin = clamp((1 / d.iv - 5.6) / 15, 0, 1);
+        const f = 32 + 60 * spin;
+        keep(d.a.frequency, t, f, 0.22, 10, 0.12, 0.28);
+        keep(d.b.frequency, t, f * 1.5, 0.22, 15, 0.12, 0.28);
+        keep(d.w.frequency, t, 190 + 230 * spin, 0.22, 70, 0.12, 0.3);      // servo whine, kept low and warm
+        keep(d.lp.frequency, t, 380 + 700 * spin, 0.22, 160, 0.1, 0.3);
+        keep(s.g.gain, t, 0.1 * (0.6 + 0.4 * spin) * trim, 0.22, 0.0001, 0.05, 0.3);
+      });
+      // the rattle: every shot a little different, dry and low
+      click(0, rnd(900, 1600), rnd(0.13, 0.2), rnd(0.016, 0.03));
+      tone({ type: 'triangle', f: rnd(85, 130), f1: 55, dur: 0.035, vol: rnd(0.07, 0.1), a: 0.001 });
+    },
+
+    // Arc Longbow: gun_longbow_draw while drawing (every frame; arg = charge 0..1 or { charge, p }),
+    // gun_longbow_ready at full draw, gun_longbow on release (arg = charge), gun_longbow_perfect on a perfect release.
+    gun_longbow_draw(arg) {
+      const key = 'gun_longbow_draw:' + (playerId(arg) != null ? playerId(arg) : '');
+      return sustain(key, 0.1, 0.4, (s) => {
+        const tri = osc('triangle', 150, s), hum = osc('sine', 300, s);
+        const lp = biquad('lowpass', 500, 2), hg = gainNode(0.25);
+        tri.connect(lp); lp.connect(s.g); hum.connect(hg); hg.connect(s.g);
+        s.d = { tri, hum, lp, creak: 0 };
+      }, (s, t) => {
+        const given = typeof arg === 'number' ? arg : arg && typeof arg === 'object' && arg.charge != null ? +arg.charge : null;
+        const c = clamp(given != null ? given : (t - s.born) / 0.75, 0, 1);
+        const d = s.d;
+        keep(d.tri.frequency, t, 140 + 220 * c, 0.1, 110, 0.04, 0.05);      // tension rises, stays low and warm
+        keep(d.hum.frequency, t, 280 + 260 * c, 0.1, 220, 0.04, 0.05);
+        keep(d.lp.frequency, t, 450 + 650 * c, 0.1, 300, 0.04, 0.05);
+        keep(s.g.gain, t, (0.04 + 0.06 * c) * trim, 0.1, 0.0001, 0.03, 0.03);
+        if (c < 1 && t - d.creak > rnd(0.07, 0.16)) {                 // the limbs creak as they bend (low, woody)
+          d.creak = t;
+          noise({ dur: rnd(0.025, 0.05), vol: rnd(0.07, 0.12), filter: 'bandpass', ff: rnd(260, 560), q: 6, a: 0.002 });
+        }
+      });
+    },
+    gun_longbow_ready() {                           // full draw: a soft, warm "bloom", not a ping
+      tone({ type: 'sine', f: 330, f1: 392, dur: 0.3, vol: 0.09, a: 0.03 });
+      tone({ type: 'sine', f: 495, dur: 0.25, vol: 0.04, a: 0.04 });
+      noise({ dur: 0.18, vol: 0.03, filter: 'bandpass', ff: 900, q: 0.8, a: 0.05 });
+    },
+    gun_longbow(arg) {
+      const c = clamp(typeof arg === 'number' ? arg : arg && arg.charge != null ? +arg.charge : 1, 0.15, 1);
+      const k = 0.45 + 0.55 * c, f = rnd(140, 158) * (0.85 + 0.2 * c);
+      tone({ type: 'sawtooth', f, f1: f * 0.78, dur: 0.3, vol: 0.13 * k, filter: 'lowpass', ff: 1800, ff1: 240, a: 0.001 });
+      tone({ type: 'triangle', f: f * 2, dur: 0.26, vol: 0.05 * k, vib: [17, 7], a: 0.001 });    // the string thrums
+      noise({ dur: 0.12, vol: 0.15 * k, filter: 'bandpass', ff: 1800, ff1: 500, q: 1.2, a: 0.001 });   // thwip
+      thump(0, 110, 0.18 * k, 0.12);
+    },
+    gun_longbow_perfect(arg) {                      // perfect release: the same twang, a short soft crack, a deep warm thump
+      SFX.gun_longbow(arg != null ? arg : 1);
+      noise({ dur: 0.035, vol: 0.3, filter: 'bandpass', ff: 1600, q: 0.6, a: 0.0005, lp: 3500 });
+      thump(0.005, 140, 0.38, 0.25);
+      tone({ type: 'sine', f: 280, f1: 330, dur: 0.2, vol: 0.07, a: 0.01 });
+    },
+
+    // Twin Vipers (id twinfang): quick spits with a hint of hiss, left-right-left around the player.
+    gun_twinfang() {
+      const left = (S.viper = !S.viper);
+      panTo(left ? -0.25 : 0.25);
+      const f = (left ? 760 : 840) * rnd(0.96, 1.04);
+      tone({ type: 'triangle', f, f1: f * 0.4, dur: 0.04, vol: 0.07, filter: 'lowpass', ff: 2200, a: 0.001 });
+      tone({ type: 'sine', f: 290 * rnd(0.95, 1.05), f1: 120, dur: 0.05, vol: 0.15, a: 0.001 });
+      noise({ dur: rnd(0.05, 0.075), vol: 0.03, filter: 'bandpass', ff: rnd(3500, 4500), q: 0.6, a: 0.004 });
+    },
+
+    // Stormcoil: crackling electricity. A falling zap, a warbling low buzz, a few crackle grains.
+    gun_stormcoil() {
+      tone({ type: 'sawtooth', f: 1100 * rnd(0.85, 1.15), f1: 200, dur: 0.1, vol: 0.05, filter: 'lowpass', ff: 2500 });
+      tone({ type: 'square', f: 105 * rnd(0.9, 1.1), dur: 0.17, vol: 0.045, filter: 'lowpass', ff: 1000, vib: [37, 30] });
+      const n = 4 + ((Math.random() * 3) | 0);
+      for (let i = 0; i < n; i++) {
+        noise({ at: rnd(0, 0.13), dur: rnd(0.006, 0.018), vol: rnd(0.08, 0.17), filter: 'bandpass', ff: rnd(900, 3000), q: 1.5, a: 0.0005, lp: 4000 });
+      }
+    },
+
+    // Pulsar: once per round of the burst. Warm notes climbing the current music chord (auto-indexed by
+    // timing, or arg { i }). gun_pulsar_beat = the same round when the burst landed on the beat.
+    gun_pulsar(arg) { pulsarNote(arg, false); },
+    gun_pulsar_beat(arg) { pulsarNote(arg, true); },
+
+    // Hail Revolver (id hailstorm): shot = a dull clunk + blast. Bounce, reload and the shell bursting are their own calls.
+    gun_hailstorm() {
+      knock({ f: 170 * rnd(0.95, 1.05), dur: 0.12, vol: 0.15 });
+      thump(0.012, 125, 0.3, 0.19);
+      noise({ at: 0.012, dur: 0.15, vol: 0.16, filter: 'bandpass', ff: 1000, ff1: 350, q: 0.8 });
+    },
+    gun_hailstorm_bounce() {                       // the nut bouncing: a dull, rubbery thud, never twice the same
+      const f = rnd(130, 190);
+      tone({ type: 'sine', f, f1: f * 0.6, dur: rnd(0.06, 0.09), vol: 0.12, a: 0.001 });
+      noise({ dur: 0.03, vol: 0.05, filter: 'lowpass', ff: 700 });
+    },
+    gun_hailstorm_reload() {                       // cylinder turns with soft dry clicks, then a low clunk shut
+      for (let i = 0; i < 6; i++) click(i * 0.045, 1100 + i * 60, 0.12, 0.012);
+      click(0.36, 1000, 0.22, 0.04);
+      knock({ at: 0.36, f: 210, dur: 0.14, vol: 0.16 });
+    },
+    gun_hailstorm_blast() {                        // a shell bursting
+      noise({ dur: 0.4, vol: 0.3, filter: 'lowpass', ff: 2400, ff1: 200 });
+      tone({ type: 'sine', f: 145, f1: 40, dur: 0.3, vol: 0.36 });
+    },
+
+    // Lumen Lance: a warm singing beam. Call every frame/tick while it is on; it burns hotter (fuller,
+    // slightly higher) over ~1.8 s and sighs out when the calls stop. arg = ramp 0..1 (optional) or { p }.
+    gun_lumen(arg) {
+      const key = 'gun_lumen:' + (playerId(arg) != null ? playerId(arg) : '');
+      sustain(key, 0.16, 0.8, (s, t) => {
+        const f0 = 196;
+        const tri = osc('triangle', f0, s), oct = osc('sine', f0 * 2, s), fifth = osc('sine', f0 * 1.5, s), sub = osc('sine', f0 / 2, s);
+        const lfo = osc('sine', 5.2, s), lfoG = gainNode(10);
+        lfo.connect(lfoG); for (const o of [tri, oct, fifth]) lfoG.connect(o.detune);
+        const f1 = biquad('bandpass', 600, 2.5), lp = biquad('lowpass', 900, 0.6), lp2 = biquad('lowpass', 1300, 0.6);
+        const tg = gainNode(1.0), fg = gainNode(0.7), og = gainNode(0.32), fiveG = gainNode(0.14), subG = gainNode(0.22);
+        tri.connect(tg); tri.connect(f1); f1.connect(fg); tg.connect(lp); fg.connect(lp);
+        oct.connect(og); og.connect(lp); fifth.connect(fiveG); fiveG.connect(lp); sub.connect(subG); subG.connect(lp);
+        lp.connect(lp2); lp2.connect(s.g);
+        s.d = { tri, oct, fifth, f1, lp };
+        tone({ type: 'sine', f: 150, f1: f0 * 2, dur: 0.22, vol: 0.07, a: 0.02 });   // it sings in
+        swell({ dur: 0.12, vol: 0.04, filter: 'bandpass', ff: 700, q: 0.8 });
+      }, (s, t) => {
+        const r = clamp(typeof arg === 'number' ? arg : (t - s.born) / 1.8, 0, 1), d = s.d;
+        const cents = 200 * r;
+        for (const o of [d.tri, d.oct, d.fifth]) keep(o.detune, t, cents, 0.16, cents - 300, 0.15, 0.08);
+        keep(d.f1.frequency, t, 600 + 250 * r, 0.16, 500, 0.2, 0.1);
+        keep(d.lp.frequency, t, 900 + 500 * r, 0.16, 500, 0.2, 0.08);
+        keep(s.g.gain, t, (0.13 + 0.04 * r) * trim, 0.16, 0.0001, 0.06, 0.07);
+      });
+    },
+
+    // Swapping guns: the arm attachment unclicks from its socket, ratchets round softly and locks with a low clunk.
+    gun_swap() {
+      click(0, 1300, 0.2, 0.016);
+      for (let i = 0; i < 4; i++) click(0.08 + i * 0.045, 1000 + i * 100, 0.11, 0.012);
+      knock({ at: 0.28, f: 150, dur: 0.16, vol: 0.22 });
+      noise({ at: 0.27, dur: 0.06, vol: 0.06, filter: 'bandpass', ff: 600, q: 0.7 });   // a puff of air
+    },
+
+    // ======== older weapon names (still used by alt-fires and items) ===========================
+    shoot_carbine() { SFX.gun_carbine(); },
+    shoot_scatter() {
+      noise({ dur: 0.13, vol: 0.11, filter: 'bandpass', ff: 1200, ff1: 350, q: 0.9 });
+      tone({ type: 'triangle', f: 240, f1: 90, dur: 0.12, vol: 0.12 });
+    },
+    shoot_needle() {                                // a soft electric dart
+      const f = rnd(700, 820);
+      tone({ type: 'sine', f, f1: f * 0.55, dur: 0.06, vol: 0.06 });
+      noise({ dur: 0.03, vol: 0.03, filter: 'bandpass', ff: 1500, q: 0.8 });
+    },
+    shoot_lobber() {
+      tone({ type: 'triangle', f: 160, f1: 360, dur: 0.14, vol: 0.12 });
+      thump(0, 90, 0.12, 0.12);
+    },
+    shoot_rail() {                                  // a heavy charged shot: falling zap and a deep push of air
+      tone({ type: 'sawtooth', f: 1300, f1: 140, dur: 0.24, vol: 0.08, filter: 'lowpass', ff: 2200, ff1: 400 });
+      thump(0, 110, 0.22, 0.22);
+      noise({ dur: 0.2, vol: 0.07, filter: 'bandpass', ff: 1400, ff1: 500, q: 0.7 });
+    },
+
+    // ---- enemy fire: one soft, shared low thrum whose level follows how much is being fired ----
+    // (call G.sfx('eshot') for every enemy bullet; it never makes a pop per bullet)
     eshot() {
-      const f = rnd(520, 700);
-      tone({ type: 'sine', f, f1: f * 0.7, dur: 0.05, vol: 0.016 });
+      sustain('eshot_bed', 0.25, 1.0, (s) => {
+        const n = ctx.createBufferSource(); n.buffer = noiseBuf; n.loop = true; s.nodes.push(n);
+        const bp = biquad('lowpass', 400, 0.7), lp = biquad('lowpass', 600, 0.6), ng = gainNode(0.35);   // only a little, dark noise
+        const hum = osc('triangle', 140, s), hg = gainNode(0.6), wob = osc('sine', 6, s), wg = gainNode(12);
+        wob.connect(wg); wg.connect(hum.frequency);
+        n.connect(bp); bp.connect(lp); lp.connect(ng); ng.connect(s.g); hum.connect(hg); hg.connect(s.g);
+        s.d = { rate: 0, bp };
+      }, (s, t, fresh, dt) => {
+        const d = s.d;
+        d.rate = d.rate * Math.exp(-(fresh ? 0 : dt) / 0.3) + 1;        // ≈ bullets in the last 0.3 s
+        const lvl = Math.min(0.05, 0.012 * Math.sqrt(d.rate));
+        keep(s.g.gain, t, lvl * trim, 0.25, 0.0001, 0.08, 0.12);
+        keep(d.bp.frequency, t, 300 + Math.min(150, d.rate * 8), 0.25, 250, 0.2, 0.3);
+      });
     },
 
     // ---- impacts & combat ----------------------------------------------------
     hit() {
-      const f = rnd(260, 340);
-      tone({ type: 'square', f, f1: f * 0.5, dur: 0.045, vol: 0.035, filter: 'lowpass', ff: 1800 });
-      noise({ dur: 0.025, vol: 0.03, filter: 'bandpass', ff: 2500, q: 1.2 });
+      const f = rnd(240, 320);
+      tone({ type: 'triangle', f, f1: f * 0.5, dur: 0.045, vol: 0.05, a: 0.001 });
+      noise({ dur: 0.025, vol: 0.03, filter: 'bandpass', ff: rnd(1000, 1400), q: 1 });
     },
-    kill() {
-      noise({ dur: 0.2, vol: 0.12, filter: 'bandpass', ff: 1200, ff1: 200, q: 1 });
-      tone({ type: 'triangle', f: rnd(380, 440), f1: 70, dur: 0.18, vol: 0.12 });
-      tone({ type: 'sine', f: 1600, f1: 2600, dur: 0.08, vol: 0.025, at: 0.02 });
+    kill() {                                        // a soft pop and a short crunch
+      noise({ dur: 0.18, vol: 0.12, filter: 'bandpass', ff: 1000, ff1: 200, q: 0.9 });
+      tone({ type: 'triangle', f: rnd(360, 420), f1: 70, dur: 0.16, vol: 0.12 });
+      thump(0.01, 120, 0.1, 0.1);
     },
     elite_kill() {
-      noise({ dur: 0.45, vol: 0.18, filter: 'lowpass', ff: 3000, ff1: 150 });
-      tone({ type: 'sawtooth', f: 300, f1: 50, dur: 0.4, vol: 0.12, filter: 'lowpass', ff: 1500, ff1: 200 });
-      tone({ type: 'sine', f: 1046, dur: 0.6, vol: 0.06, fm: [3.5, 600], at: 0.05 });
-      tone({ type: 'sine', f: 1568, dur: 0.5, vol: 0.04, fm: [2.01, 400], at: 0.12 });
+      noise({ dur: 0.45, vol: 0.2, filter: 'lowpass', ff: 2400, ff1: 150 });
+      tone({ type: 'sawtooth', f: 260, f1: 50, dur: 0.4, vol: 0.1, filter: 'lowpass', ff: 900, ff1: 200 });
+      thump(0, 90, 0.3, 0.35);
+      swell({ dur: 0.12, vol: 0.05, filter: 'bandpass', ff: 600, q: 0.8 });
     },
-    hurt() {
-      tone({ type: 'sawtooth', f: 240, f1: 60, dur: 0.28, vol: 0.2, filter: 'lowpass', ff: 1400, ff1: 300 });
-      tone({ type: 'square', f: 180, f1: 90, dur: 0.15, vol: 0.06, detune: 30 });
-      noise({ dur: 0.16, vol: 0.12, filter: 'bandpass', ff: 900, q: 0.7 });
+    breakable() {                                   // something breaks: thuds and crunch, pieces falling
+      noise({ dur: 0.14, vol: 0.16, filter: 'bandpass', ff: 900, q: 0.8, lp: 2200 });
+      thump(0, 120, 0.16, 0.12);
+      for (let i = 0; i < 3; i++) {
+        const at = 0.08 + i * rnd(0.06, 0.1);
+        thump(at, rnd(90, 150), 0.07, 0.08);
+        noise({ at, dur: 0.05, vol: 0.05, filter: 'bandpass', ff: rnd(500, 900), q: 1, lp: 2000 });
+      }
     },
-    block() {
-      tone({ type: 'triangle', f: 1250, dur: 0.14, vol: 0.08, fm: [1.41, 500] });
-      tone({ type: 'sine', f: 1870, dur: 0.1, vol: 0.04 });
+    hurt() {                                        // danger: clear, low and unmistakable, never piercing
+      tone({ type: 'sawtooth', f: 220, f1: 60, dur: 0.28, vol: 0.18, filter: 'lowpass', ff: 1200, ff1: 300 });
+      thump(0, 130, 0.25, 0.2);
+      noise({ dur: 0.14, vol: 0.11, filter: 'bandpass', ff: 800, q: 0.7 });
     },
-    dash() {
-      noise({ dur: 0.2, vol: 0.1, filter: 'bandpass', ff: 400, ff1: 2600, q: 1.6, a: 0.02 });
-      tone({ type: 'sine', f: 300, f1: 700, dur: 0.12, vol: 0.03 });
+    lowhp() {                                       // low health: keep calling while low; a soft heartbeat
+      sustain('lowhp', 0.3, 0.6, () => {}, (s, t, fresh) => {
+        if (fresh) s.d.next = t;
+        keep(s.g.gain, t, 1 * trim, 0.3, 0.0001, 0.05, 0.1);
+        if (t >= s.d.next) {
+          for (const [at, v] of [[0, 0.22], [0.2, 0.15]]) {
+            tone({ t: t + at, dest: s.g, type: 'sine', f: 62, f1: 44, dur: 0.16, vol: v, a: 0.006 });
+          }
+          s.d.next = t + 0.9;
+        }
+      });
+    },
+    windup(arg) {                                   // a heavy attack or boss move is winding up (arg = seconds, default 0.6)
+      const d = clamp(typeof arg === 'number' ? arg : 0.6, 0.3, 2);
+      swell({ dur: d, vol: 0.12, filter: 'bandpass', ff: 300, ff1: 900, fglide: d, q: 1 });   // a deep breath in
+      tone({ type: 'sine', f: 60, f1: 110, dur: d + 0.05, vol: 0.2, a: d * 0.8, vib: [d < 0.8 ? 9 : 6, 4] });
+      tone({ type: 'triangle', f: 120, f1: 220, dur: d + 0.05, vol: 0.05, a: d * 0.8, filter: 'lowpass', ff: 700 });
+    },
+    block() {                                       // a shield takes the hit: dull thud
+      thump(0, 180, 0.18, 0.12);
+      noise({ dur: 0.05, vol: 0.09, filter: 'lowpass', ff: 1200 });
+    },
+    dash() {                                        // a burst of pressurised air
+      noise({ dur: 0.2, vol: 0.1, filter: 'bandpass', ff: 400, ff1: 1600, q: 1.2, a: 0.02 });
+      tone({ type: 'sine', f: 220, f1: 420, dur: 0.12, vol: 0.04 });
     },
     dash2() {
-      noise({ dur: 0.32, vol: 0.1, filter: 'bandpass', ff: 1800, ff1: 250, q: 1.4, a: 0.03 });
-      tone({ type: 'sawtooth', f: 140, f1: 60, dur: 0.3, vol: 0.06, filter: 'lowpass', ff: 600 });
+      noise({ dur: 0.3, vol: 0.1, filter: 'bandpass', ff: 1400, ff1: 250, q: 1.2, a: 0.03 });
+      tone({ type: 'sawtooth', f: 130, f1: 60, dur: 0.28, vol: 0.05, filter: 'lowpass', ff: 500 });
+    },
+    // Melee swing (an arm blade), and the cut when it slices a bullet.
+    melee() {
+      noise({ dur: 0.15, vol: 0.14, filter: 'bandpass', ff: rnd(700, 900), ff1: 2000, q: 1.2, a: 0.025 });
+      thump(0.03, 170, 0.1, 0.08);
+    },
+    melee_cut() {
+      noise({ dur: 0.05, vol: 0.09, filter: 'bandpass', ff: 1800, q: 0.7, lp: 3500 });
+      tone({ type: 'sine', f: 520, f1: 300, dur: 0.07, vol: 0.06 });
     },
     rupture() {
       tone({ type: 'sine', f: 130, f1: 28, dur: 0.7, vol: 0.42 });
-      tone({ type: 'sawtooth', f: 70, f1: 35, dur: 0.6, vol: 0.12, filter: 'lowpass', ff: 900, ff1: 120 });
-      noise({ dur: 0.7, vol: 0.28, filter: 'lowpass', ff: 4000, ff1: 120 });
-      tone({ type: 'sine', f: 600, f1: 2400, dur: 0.35, vol: 0.04, fm: [1.5, 300] });
+      tone({ type: 'sawtooth', f: 70, f1: 35, dur: 0.6, vol: 0.1, filter: 'lowpass', ff: 600, ff1: 120 });
+      noise({ dur: 0.7, vol: 0.28, filter: 'lowpass', ff: 3000, ff1: 120 });
     },
-    alt() {
-      tone({ type: 'sawtooth', f: 260, f1: 980, dur: 0.16, vol: 0.08, filter: 'lowpass', ff: 3000 });
-      tone({ type: 'square', f: 520, f1: 1300, dur: 0.12, vol: 0.03, at: 0.02 });
-      noise({ dur: 0.12, vol: 0.06, filter: 'highpass', ff: 2000 });
+    alt() {                                         // alt-fire: a warm electric whump and a puff of air
+      tone({ type: 'sine', f: 180, f1: 420, dur: 0.16, vol: 0.12 });
+      tone({ type: 'triangle', f: 360, f1: 600, dur: 0.12, vol: 0.04, at: 0.02, filter: 'lowpass', ff: 1500 });
+      noise({ dur: 0.14, vol: 0.07, filter: 'bandpass', ff: 900, ff1: 1600, q: 0.8 });
     },
     explode() {
-      noise({ dur: 0.55, vol: 0.28, filter: 'lowpass', ff: 3200, ff1: 160 });
-      tone({ type: 'sine', f: 110, f1: 32, dur: 0.45, vol: 0.32 });
+      noise({ dur: 0.55, vol: 0.28, filter: 'lowpass', ff: 2600, ff1: 160 });
+      tone({ type: 'sine', f: 110 * rnd(0.92, 1.08), f1: 32, dur: 0.45, vol: 0.32 });
+    },
+
+    // ---- movement: vaults over low boxes (core picks roll, hurdle or slide) --------------------
+    vault(arg) {
+      const style = typeof arg === 'string' ? arg : arg && arg.style;
+      (SFX['vault_' + style] || SFX.vault_hurdle)();
+    },
+    vault_roll() {
+      thump(0, 120, 0.18, 0.1);
+      noise({ dur: 0.26, vol: 0.1, filter: 'lowpass', ff: 600, a: 0.05 });          // tumbling over
+      thump(0.28, 110, 0.18, 0.1);
+      click(0.29, 900, 0.06, 0.02);
+    },
+    vault_hurdle() {
+      noise({ dur: 0.2, vol: 0.09, filter: 'bandpass', ff: 600, ff1: 1400, q: 1.1, a: 0.04 });
+      tone({ type: 'sine', f: 220, f1: 380, dur: 0.1, vol: 0.05 });                 // a springy servo hop
+      SFX.land(0.3);
+    },
+    vault_slide() {
+      noise({ dur: 0.36, vol: 0.1, filter: 'bandpass', ff: 1100, ff1: 700, q: 1.3, a: 0.02 });   // sliding across
+      tone({ type: 'sawtooth', f: 80, dur: 0.3, vol: 0.05, filter: 'lowpass', ff: 320, a: 0.03 });
+      SFX.land(0.36);
+    },
+    land(at) {
+      const a = typeof at === 'number' ? at : 0;
+      thump(a, 145, 0.17, 0.09);
+      knock({ at: a, f: 230, dur: 0.1, vol: 0.05, grit: 0.5 });
     },
 
     // ---- pickups & items -----------------------------------------------------
-    pickup() {
-      const f = rnd(1500, 1750);
-      tone({ type: 'sine', f, f1: f * 1.25, dur: 0.06, vol: 0.03 });
+    pickup() {                                      // echo shard: a short, warm, rounded blip (notes from a pentatonic set)
+      const f = pick([392, 440, 523.25, 587.3, 659.25]) * rnd(0.995, 1.005);
+      tone({ type: 'sine', f: f * 0.92, f1: f, dur: 0.09, vol: 0.06, a: 0.006 });
     },
-    heal() {
-      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) =>
-        tone({ type: 'triangle', f, dur: 0.3, vol: 0.07, at: i * 0.06, a: 0.02 }));
-      tone({ type: 'sine', f: 261.6, dur: 0.6, vol: 0.06, a: 0.08 });
+    grab() {                                        // picking something up: a magnet pull and a soft latch
+      tone({ type: 'sine', f: 260, f1: 480, dur: 0.09, vol: 0.08, a: 0.01 });
+      click(0.075, 1200, 0.12, 0.015);
+      thump(0.075, 160, 0.08, 0.07);
     },
-    item() {
-      // Magical: FM bells climbing an alien scale + a shimmering pad swell.
-      const notes = [659.25, 830.6, 987.8, 1244.5, 1318.5, 1661.2];
-      notes.forEach((f, i) => tone({ type: 'sine', f, dur: 0.7, vol: 0.06, at: i * 0.055, fm: [3.01, f * 0.8] }));
-      tone({ type: 'sawtooth', f: 329.6, dur: 1.4, vol: 0.05, a: 0.4, filter: 'lowpass', ff: 600, ff1: 3000, fglide: 1.0, detune: -8 });
-      tone({ type: 'sawtooth', f: 329.6, dur: 1.4, vol: 0.05, a: 0.4, filter: 'lowpass', ff: 600, ff1: 3000, fglide: 1.0, detune: 9 });
-      noise({ dur: 1.0, vol: 0.03, filter: 'highpass', ff: 6000, a: 0.3 });
+    gadget() {                                      // using a gadget: soft click, pneumatic hiss, warm electric rise
+      click(0, 1300, 0.14, 0.012);
+      noise({ dur: 0.26, vol: 0.12, filter: 'bandpass', ff: 1400, ff1: 600, q: 1, a: 0.01, lp: 3000 });
+      tone({ type: 'sine', f: 260, f1: 520, dur: 0.18, vol: 0.09, at: 0.03, a: 0.02 });
+      thump(0, 140, 0.1, 0.1);
     },
-    fault() {
-      // Ominous: detuned low saws swelling, then a descending tritone stab.
-      tone({ type: 'sawtooth', f: 55, dur: 1.6, vol: 0.14, a: 0.35, filter: 'lowpass', ff: 200, ff1: 700, fglide: 0.8 });
-      tone({ type: 'sawtooth', f: 58.3, dur: 1.6, vol: 0.12, a: 0.35, filter: 'lowpass', ff: 200, ff1: 700, fglide: 0.8 });
-      tone({ type: 'sine', f: 466.2, f1: 440, dur: 0.9, vol: 0.06, vib: [6, 8], at: 0.15 });
-      tone({ type: 'sine', f: 329.6, f1: 311.1, dur: 1.0, vol: 0.06, vib: [5, 6], at: 0.35 });
-      swell({ dur: 0.5, vol: 0.06, filter: 'bandpass', ff: 600, q: 2 });
+    heal() {                                        // a warm low chord blooming in
+      for (const [f, at] of [[261.6, 0], [329.6, 0.05], [392, 0.1]]) tone({ type: 'sine', f, dur: 0.55, vol: 0.06, at, a: 0.08 });
+      noise({ dur: 0.4, vol: 0.025, filter: 'bandpass', ff: 700, q: 0.7, a: 0.15 });
+    },
+    item() {                                        // a Mod acquired: warm pad chord swelling up, soft thump, air rising
+      for (const [f, dt] of [[220, -6], [277.2, 5], [329.6, -3], [440, 4]]) {
+        tone({ type: 'triangle', f, dur: 1.4, vol: 0.055, a: 0.25, detune: dt, filter: 'lowpass', ff: 700, ff1: 1100, fglide: 0.8 });
+      }
+      thump(0, 110, 0.15, 0.3);
+      swell({ dur: 0.6, vol: 0.05, filter: 'bandpass', ff: 500, ff1: 1200, fglide: 0.6, q: 0.8 });
+    },
+    fault() {                                       // ominous: a dark low string rumble and a slow sinking pulse
+      tone({ type: 'sawtooth', f: 55, dur: 1.6, vol: 0.1, a: 0.4, filter: 'lowpass', ff: 320, vib: [4, 0.6] });
+      tone({ type: 'sawtooth', f: 58.3, dur: 1.6, vol: 0.09, a: 0.4, filter: 'lowpass', ff: 320, vib: [3.6, 0.6] });
+      for (const at of [0.1, 0.55, 1.0]) thump(at, 80 - at * 15, 0.16, 0.3);
+      swell({ dur: 0.6, vol: 0.05, filter: 'bandpass', ff: 400, q: 1.2 });
     },
 
     // ---- rooms / world -------------------------------------------------------
-    clear() {
-      [392, 523.25, 659.25, 783.99].forEach((f, i) =>
-        tone({ type: 'triangle', f, dur: 0.35, vol: 0.08, at: i * 0.07 }));
-      tone({ type: 'sine', f: 1567.98, dur: 1.0, vol: 0.05, at: 0.28, fm: [2.0, 500] });
-      tone({ type: 'sine', f: 196, dur: 0.9, vol: 0.08, a: 0.05 });
+    clear() {                                       // room cleared: a satisfying low drum and a warm chord
+      thump(0, 100, 0.22, 0.35);
+      for (const [f, at] of [[196, 0.02], [246.9, 0.06], [293.7, 0.1], [392, 0.14]]) {
+        tone({ type: 'triangle', f, dur: 1.0, vol: 0.06, at, a: 0.05, filter: 'lowpass', ff: 900 });
+      }
     },
-    door() {
-      tone({ type: 'sawtooth', f: 70, f1: 130, dur: 0.45, vol: 0.1, filter: 'lowpass', ff: 500, a: 0.04 });
-      noise({ dur: 0.4, vol: 0.06, filter: 'bandpass', ff: 3000, ff1: 800, q: 0.6, a: 0.05 });
-      tone({ type: 'sine', f: 880, dur: 0.12, vol: 0.03, at: 0.35 });
+    door() {                                        // a heavy door: low rumble, a hiss of air, a damped clunk
+      tone({ type: 'sawtooth', f: 70, f1: 110, dur: 0.45, vol: 0.09, filter: 'lowpass', ff: 400, a: 0.04 });
+      noise({ dur: 0.4, vol: 0.06, filter: 'bandpass', ff: 1400, ff1: 600, q: 0.6, a: 0.05 });
+      knock({ at: 0.38, f: 130, dur: 0.18, vol: 0.18 });
     },
     portal() {
-      tone({ type: 'sine', f: 180, f1: 1500, dur: 1.1, vol: 0.12, vib: [9, 25], a: 0.1 });
-      tone({ type: 'triangle', f: 90, f1: 750, dur: 1.1, vol: 0.06, a: 0.1, detune: 12 });
-      noise({ dur: 1.0, vol: 0.06, filter: 'bandpass', ff: 300, ff1: 5000, q: 3, a: 0.2 });
+      tone({ type: 'sine', f: 140, f1: 900, dur: 1.1, vol: 0.11, vib: [7, 12], a: 0.1 });
+      tone({ type: 'triangle', f: 70, f1: 450, dur: 1.1, vol: 0.06, a: 0.1, detune: 12, filter: 'lowpass', ff: 1200 });
+      noise({ dur: 1.0, vol: 0.06, filter: 'bandpass', ff: 300, ff1: 2200, q: 1.5, a: 0.2 });
     },
 
-    // ---- bosses --------------------------------------------------------------
-    boss() {
-      // Big intro: impact, sub drop, menacing filter sweep on a detuned cluster, dissonant whine.
-      noise({ dur: 1.2, vol: 0.35, filter: 'lowpass', ff: 2500, ff1: 80 });
-      tone({ type: 'sine', f: 90, f1: 30, dur: 2.4, vol: 0.45 });
-      for (const [f, dt] of [[55, -10], [58.3, 8], [82.4, 0], [110, 5]]) {
-        tone({ type: 'sawtooth', f, dur: 3.0, vol: 0.08, a: 0.3, detune: dt,
-          filter: 'lowpass', ff: 180, ff1: 1800, fglide: 1.4, q: 4 });
+    // ---- hazards (rooms.js HZ ids: 'hz_<id>' when it strikes, 'hz_<id>_warn' when its warning starts) ----
+    hz_warn(arg) {                                  // generic warning: a low, soft double pulse
+      const k = clamp(typeof arg === 'number' ? arg : 0, 0, 1), f = 150 * Math.pow(2, k * 0.5);
+      tone({ type: 'sine', f, dur: 0.12, vol: 0.12, a: 0.008 });
+      tone({ type: 'sine', f, dur: 0.14, vol: 0.12, at: 0.17, a: 0.008 });
+    },
+    hz_sporepod_warn() {                            // a wet swelling
+      swell({ dur: 1.0, vol: 0.07, filter: 'lowpass', ff: 300, ff1: 1100 });
+      tone({ type: 'sine', f: 85, f1: 120, dur: 1.1, vol: 0.06, vib: [8, 18], a: 0.8 });
+    },
+    hz_sporepod() {                                 // the pod bursts: wet pop and a soft spray
+      noise({ dur: 0.3, vol: 0.3, filter: 'bandpass', ff: 800, ff1: 240, q: 1.1, a: 0.001 });
+      tone({ type: 'sine', f: 210, f1: 55, dur: 0.22, vol: 0.32 });
+      noise({ at: 0.05, dur: 0.5, vol: 0.05, filter: 'bandpass', ff: 2000, q: 0.5, a: 0.03, lp: 4000 });
+    },
+    hz_conduit_warn() {                             // the arc charges: hum rising, a few sparks
+      tone({ type: 'sawtooth', f: 60, f1: 110, dur: 1.0, vol: 0.05, filter: 'lowpass', ff: 300, ff1: 900, a: 0.6 });
+      for (let i = 0; i < 4; i++) noise({ at: 0.3 + i * 0.17 + rnd(0, 0.05), dur: 0.01, vol: 0.09, filter: 'bandpass', ff: rnd(1200, 2500), q: 1.5 });
+    },
+    hz_conduit() {                                  // live arc: a snap, then a buzzing crackle for its live time
+      noise({ dur: 0.05, vol: 0.28, filter: 'bandpass', ff: 1500, q: 0.6, a: 0.0005, lp: 4000 });
+      tone({ type: 'square', f: 100, dur: 1.1, vol: 0.06, hold: 0.8, filter: 'lowpass', ff: 900, vib: [45, 40] });
+      for (let i = 0; i < 12; i++) noise({ at: rnd(0, 1.05), dur: rnd(0.006, 0.018), vol: rnd(0.06, 0.13), filter: 'bandpass', ff: rnd(900, 3000), q: 1.5, lp: 4000 });
+    },
+    hz_prism_warn() {                               // the lens warms up: a rising warm hum
+      tone({ type: 'sine', f: 150, f1: 300, dur: 1.0, vol: 0.08, a: 0.7 });
+      swell({ dur: 1.0, vol: 0.04, filter: 'bandpass', ff: 500, q: 1 });
+    },
+    hz_prism() {                                    // the beam ignites and hums through its sweep (~3 s)
+      noise({ dur: 0.1, vol: 0.18, filter: 'bandpass', ff: 1200, q: 0.6, a: 0.001 });
+      tone({ type: 'sine', f: 196, dur: 3.0, vol: 0.08, hold: 2.5, a: 0.05, vib: [4.5, 2] });
+      tone({ type: 'sine', f: 294, dur: 3.0, vol: 0.04, hold: 2.5, a: 0.08 });
+      noise({ dur: 3.0, vol: 0.02, hold: 2.4, a: 0.2, filter: 'lowpass', ff: 400, q: 0.7 });
+    },
+    hz_glassplate_warn() {                          // the floor cracks: soft dry ticks, faster and faster (1.2 s)
+      let t = 0;
+      for (let i = 0; i < 10; i++) { t += 0.2 * Math.pow(0.82, i); click(t, rnd(900, 1500), 0.1, 0.01); }
+    },
+    hz_glassplate() {                               // the floor gives way: a crunch and a heavy thud
+      noise({ dur: 0.35, vol: 0.24, filter: 'bandpass', ff: 1100, ff1: 500, q: 0.6, a: 0.001, lp: 3000 });
+      thump(0, 120, 0.3, 0.25);
+      for (let i = 0; i < 4; i++) noise({ at: rnd(0.05, 0.3), dur: 0.05, vol: 0.07, filter: 'bandpass', ff: rnd(400, 900), q: 1 });
+    },
+    hz_maelstrom_warn() { SFX.hz_warn(0.2); },
+    hz_maelstrom_pull() {                           // the pull: a swirling, rising whoosh (~2.2 s)
+      noise({ dur: 2.2, vol: 0.1, filter: 'bandpass', ff: 180, ff1: 500, q: 1.5, a: 1.0, hold: 0.9 });
+      tone({ type: 'sine', f: 50, f1: 70, dur: 2.2, vol: 0.12, vib: [3, 8], a: 0.5 });
+    },
+    hz_maelstrom() {                                // the eye snaps shut
+      noise({ dur: 0.5, vol: 0.3, filter: 'lowpass', ff: 1800, ff1: 100, a: 0.001 });
+      tone({ type: 'sine', f: 90, f1: 30, dur: 0.5, vol: 0.4 });
+      noise({ at: 0.03, dur: 0.3, vol: 0.1, filter: 'bandpass', ff: 700, q: 0.8 });
+    },
+    hz_bell_warn() {                                // the drowned bell stirs: a low swelling hum in the music's key
+      const f = keyChord(55)[0];
+      tone({ type: 'sine', f, dur: 1.1, vol: 0.1, a: 0.9, vib: [0.9, 1] });
+      swell({ dur: 1.0, vol: 0.03, filter: 'bandpass', ff: 300, q: 1.5 });
+    },
+    hz_bell() {                                     // the drowned bell's ring goes out: a low, soft double pulse under water
+      const f = keyChord(55)[0];
+      for (const [at, v] of [[0, 0.34], [0.26, 0.26]]) {
+        tone({ at, type: 'sine', f, f1: f * 0.92, dur: 0.6, vol: v, a: 0.01 });
+        tone({ at, type: 'sine', f: f * 2, f1: f * 1.84, dur: 0.4, vol: v * 0.3, a: 0.01 });
       }
-      tone({ type: 'sine', f: 1864.7, f1: 1760, dur: 2.2, vol: 0.03, vib: [7, 20], a: 0.6, at: 0.3 });
-      noise({ dur: 0.6, vol: 0.2, filter: 'lowpass', ff: 1800, ff1: 100, at: 1.6 });
+      noise({ dur: 0.9, vol: 0.06, filter: 'lowpass', ff: 500, ff1: 150, a: 0.05 });   // water pushed aside
+    },
+
+    // ---- bosses (drums, sub and low strings; no brass) -------------------------------------
+    boss() {
+      noise({ dur: 1.2, vol: 0.32, filter: 'lowpass', ff: 2000, ff1: 80 });
+      tone({ type: 'sine', f: 90, f1: 30, dur: 2.4, vol: 0.45 });
+      for (const [f, dt] of [[55, -9], [55, 8], [82.4, -4], [110, 5]]) {          // low strings swell in
+        tone({ type: 'sawtooth', f, dur: 3.0, vol: 0.05, a: 0.9, detune: dt, vib: [5, f * 0.006], filter: 'lowpass', ff: 420, q: 0.5 });
+      }
+      for (const at of [0.8, 1.2, 1.6]) { thump(at, 75, 0.3, 0.45); noise({ at, dur: 0.2, vol: 0.12, filter: 'lowpass', ff: 900 }); }   // drums
       tone({ type: 'sine', f: 70, f1: 30, dur: 1.2, vol: 0.35, at: 1.6 });
     },
-    phase() {
-      swell({ dur: 0.45, vol: 0.14, filter: 'highpass', ff: 1500 });
-      tone({ type: 'sawtooth', f: 90, f1: 900, dur: 0.5, vol: 0.1, filter: 'lowpass', ff: 300, ff1: 4000, q: 6 });
-      noise({ dur: 0.8, vol: 0.25, filter: 'lowpass', ff: 3000, ff1: 120, at: 0.45 });
+    phase() {                                       // the boss changes: a rising rush of air, then a big drum and sub
+      swell({ dur: 0.45, vol: 0.14, filter: 'bandpass', ff: 400, ff1: 1600, fglide: 0.45, q: 0.7 });
+      noise({ dur: 0.8, vol: 0.25, filter: 'lowpass', ff: 2200, ff1: 120, at: 0.45 });
       tone({ type: 'sine', f: 100, f1: 35, dur: 0.8, vol: 0.38, at: 0.45 });
-      tone({ type: 'square', f: 233, dur: 0.6, vol: 0.04, at: 0.45, filter: 'lowpass', ff: 1200 });
+      thump(0.45, 70, 0.3, 0.5);
+      if (currentMode === 'boss') setStage((current ? current.stage : 0) + 1);   // the boss music builds
     },
-    boss_die() {
-      // Chain of explosions, then a rising crystalline shimmer.
+    boss_die() {                                    // a chain of explosions, then a warm low chord rising
       for (let i = 0; i < 6; i++) {
         const at = i * 0.28 + rnd(0, 0.08);
-        noise({ dur: 0.6, vol: 0.25, filter: 'lowpass', ff: 3500, ff1: 140, at });
+        noise({ dur: 0.6, vol: 0.25, filter: 'lowpass', ff: 2800, ff1: 140, at });
         tone({ type: 'sine', f: rnd(90, 130), f1: 30, dur: 0.5, vol: 0.28, at });
       }
-      noise({ dur: 2.5, vol: 0.3, filter: 'lowpass', ff: 4000, ff1: 60, at: 1.7 });
+      noise({ dur: 2.5, vol: 0.3, filter: 'lowpass', ff: 1500, ff1: 60, at: 1.7 });
       tone({ type: 'sine', f: 60, f1: 22, dur: 2.6, vol: 0.45, at: 1.7 });
-      [523.25, 659.25, 783.99, 1046.5, 1318.5, 1568].forEach((f, i) =>
-        tone({ type: 'sine', f, dur: 1.6, vol: 0.05, at: 2.1 + i * 0.12, fm: [2.0, f * 0.5] }));
+      for (const [f, dt] of [[130.8, -5], [196, 4], [261.6, -3], [329.6, 6]]) {
+        tone({ type: 'triangle', f, dur: 2.2, vol: 0.05, at: 2.0, a: 0.6, detune: dt, filter: 'lowpass', ff: 900 });
+      }
     },
 
     // ---- weapon heat / timing -----------------------------------------------
-    overheat() {
-      [0, 0.12, 0.24].forEach((at, i) =>
-        tone({ type: 'square', f: i % 2 ? 330 : 440, dur: 0.09, vol: 0.06, at, filter: 'lowpass', ff: 2000 }));
-      noise({ dur: 0.6, vol: 0.07, filter: 'highpass', ff: 3000, ff1: 1200, a: 0.05 });
+    overheat() {                                    // a vent of steam and two low thumps
+      noise({ dur: 0.4, vol: 0.08, filter: 'bandpass', ff: 1100, ff1: 500, q: 0.6, a: 0.03, lp: 2000 });
+      thump(0, 130, 0.14, 0.1);
+      thump(0.14, 110, 0.12, 0.1);
     },
-    overclock() {
-      tone({ type: 'sine', f: 1760, dur: 0.18, vol: 0.09, fm: [1.5, 300] });
-      tone({ type: 'triangle', f: 2637, dur: 0.14, vol: 0.05, at: 0.03 });
-      tone({ type: 'sine', f: 3520, dur: 0.12, vol: 0.03, at: 0.06 });
+    overclock() {                                   // perfect timing: a warm, round "bloop" with a soft air puff
+      tone({ type: 'sine', f: 330, f1: 660, dur: 0.14, vol: 0.12, a: 0.004 });
+      tone({ type: 'sine', f: 495, dur: 0.16, vol: 0.05, at: 0.04, a: 0.01 });
+      noise({ dur: 0.08, vol: 0.04, filter: 'bandpass', ff: 900, q: 0.8 });
     },
 
     // ---- flow (kill streak) --------------------------------------------------
-    flow_up(level) {
+    flow_up(level) {                                // warm and rounded; each level a little higher
       const lv = Math.max(1, Math.min(5, Math.round(+level || 1)));
-      const base = semi(440, (lv - 1) * 3);        // each level climbs a minor third
-      [0, 4, 7].forEach((n, i) =>
-        tone({ type: 'triangle', f: semi(base, n), dur: 0.2, vol: 0.06, at: i * 0.045 }));
-      tone({ type: 'sine', f: semi(base, 12), dur: 0.35, vol: 0.04, at: 0.14, fm: [2.0, 200] });
+      const base = 220 * Math.pow(2, (lv - 1) * 3 / 12);
+      [0, 4, 7].forEach((n, i) => tone({ type: 'sine', f: base * Math.pow(2, n / 12), dur: 0.22, vol: 0.07, at: i * 0.05, a: 0.01 }));
     },
     flow_lost() {
-      tone({ type: 'sawtooth', f: 620, f1: 140, dur: 0.4, vol: 0.07, filter: 'lowpass', ff: 2200, ff1: 300 });
-      tone({ type: 'sine', f: 310, f1: 70, dur: 0.4, vol: 0.06 });
+      tone({ type: 'sawtooth', f: 500, f1: 130, dur: 0.4, vol: 0.06, filter: 'lowpass', ff: 1200, ff1: 300 });
+      tone({ type: 'sine', f: 260, f1: 70, dur: 0.4, vol: 0.06 });
     },
 
     // ---- co-op ---------------------------------------------------------------
-    revive() {
-      tone({ type: 'sine', f: 330, f1: 990, dur: 0.6, vol: 0.1, a: 0.05 });
-      [659.25, 830.6, 987.8, 1318.5].forEach((f, i) =>
-        tone({ type: 'triangle', f, dur: 0.35, vol: 0.06, at: 0.3 + i * 0.07 }));
+    revive() {                                      // a brother is back up: a warm rising swell and chord
+      tone({ type: 'sine', f: 165, f1: 330, dur: 0.6, vol: 0.12, a: 0.05 });
+      for (const [f, at] of [[261.6, 0.3], [329.6, 0.36], [392, 0.42]]) tone({ type: 'sine', f, dur: 0.6, vol: 0.06, at, a: 0.04 });
+    },
+    revive_tick(arg) {                              // while holding to revive: arg = progress 0..1, pitch rises with it
+      const k = clamp(typeof arg === 'number' ? arg : arg && arg.k != null ? +arg.k : 0, 0, 1);
+      tone({ type: 'sine', f: 220 * Math.pow(2, k), dur: 0.1, vol: 0.07, a: 0.01 });
     },
     downed() {
-      tone({ type: 'sawtooth', f: 420, f1: 55, dur: 0.9, vol: 0.13, filter: 'lowpass', ff: 1800, ff1: 200 });
-      tone({ type: 'sine', f: 220, f1: 40, dur: 0.9, vol: 0.12 });
-      noise({ dur: 0.5, vol: 0.1, filter: 'bandpass', ff: 700, ff1: 200 });
+      tone({ type: 'sawtooth', f: 360, f1: 55, dur: 0.9, vol: 0.12, filter: 'lowpass', ff: 1200, ff1: 200 });
+      tone({ type: 'sine', f: 200, f1: 40, dur: 0.9, vol: 0.13 });
+      noise({ dur: 0.5, vol: 0.1, filter: 'bandpass', ff: 600, ff1: 200 });
     },
 
-    // ---- UI / shop -----------------------------------------------------------
-    menu_move() { tone({ type: 'sine', f: 920, dur: 0.035, vol: 0.04 }); },
-    menu_ok() {
-      tone({ type: 'triangle', f: 660, dur: 0.08, vol: 0.07 });
-      tone({ type: 'triangle', f: 990, dur: 0.14, vol: 0.07, at: 0.06 });
+    // ---- UI / shop: soft workshop mechanics ----------------------------------
+    menu_move() {                                   // a nut turning a notch: a soft, dry click
+      click(0, rnd(1100, 1400), 0.1, 0.012);
+      thump(0, rnd(280, 320), 0.035, 0.035);
     },
-    buy() {
-      tone({ type: 'sine', f: 1318.5, dur: 0.1, vol: 0.07, fm: [2, 300] });
-      tone({ type: 'sine', f: 1760, dur: 0.25, vol: 0.07, at: 0.07, fm: [2, 400] });
-      noise({ dur: 0.06, vol: 0.03, filter: 'highpass', ff: 5000 });
+    menu_ok() {                                     // a soft, warm knock on the workbench
+      thump(0, 180, 0.2, 0.14);
+      knock({ f: 230, dur: 0.12, vol: 0.07, grit: 0.5 });
     },
-    deny() {
-      tone({ type: 'square', f: 140, dur: 0.1, vol: 0.06, filter: 'lowpass', ff: 900 });
-      tone({ type: 'square', f: 120, dur: 0.14, vol: 0.06, at: 0.12, filter: 'lowpass', ff: 900 });
+    buy() {                                         // a warm confirm and a puff of air (never coins)
+      thump(0, 160, 0.15, 0.12);
+      tone({ type: 'sine', f: 330, f1: 440, dur: 0.2, vol: 0.08, at: 0.05, a: 0.01 });
+      noise({ dur: 0.12, vol: 0.04, filter: 'bandpass', ff: 900, q: 0.8, at: 0.03 });
+    },
+    deny() {                                        // two soft low bumps
+      thump(0, 120, 0.12, 0.09);
+      thump(0.13, 100, 0.12, 0.11);
     },
 
     // ---- run end -------------------------------------------------------------
-    death() {
-      // Loop reset: a "tape-rewind" pitch dive, crushing boom, then a cold rising shimmer (the loop restarts).
-      tone({ type: 'sawtooth', f: 880, f1: 40, dur: 1.2, vol: 0.12, filter: 'lowpass', ff: 3000, ff1: 150 });
-      tone({ type: 'sawtooth', f: 886, f1: 41, dur: 1.2, vol: 0.1, filter: 'lowpass', ff: 3000, ff1: 150 });
-      noise({ dur: 1.6, vol: 0.32, filter: 'lowpass', ff: 3000, ff1: 60, at: 0.25 });
+    death() {                                       // loop reset: a falling "rewind", a deep boom, a slow dark swell
+      tone({ type: 'sawtooth', f: 600, f1: 40, dur: 1.2, vol: 0.1, filter: 'lowpass', ff: 1800, ff1: 150 });
+      tone({ type: 'sawtooth', f: 604, f1: 41, dur: 1.2, vol: 0.08, filter: 'lowpass', ff: 1800, ff1: 150 });
+      noise({ dur: 1.6, vol: 0.3, filter: 'lowpass', ff: 2400, ff1: 60, at: 0.25 });
       tone({ type: 'sine', f: 85, f1: 20, dur: 2.8, vol: 0.5, at: 0.25 });
       tone({ type: 'sine', f: 41.2, dur: 3.2, vol: 0.12, a: 0.6, at: 0.6 });
-      swell({ dur: 1.4, vol: 0.08, filter: 'bandpass', ff: 2500, q: 1.5, at: 1.2 });
-      [329.6, 392, 466.2, 587.3, 698.5].forEach((f, i) =>
-        tone({ type: 'sine', f, dur: 1.8, vol: 0.04, at: 2.6 + i * 0.15, fm: [3.01, f * 0.6] }));
-    },
-    win() {
-      const chord = [261.6, 329.6, 392, 523.25, 659.25, 783.99, 1046.5];
-      chord.forEach((f, i) => tone({ type: 'triangle', f, dur: 1.2, vol: 0.06, at: i * 0.09 }));
-      for (const f of [130.8, 196, 261.6, 329.6]) {
-        tone({ type: 'sawtooth', f, dur: 3.0, vol: 0.035, a: 0.6, at: 0.6,
-          filter: 'lowpass', ff: 500, ff1: 2500, fglide: 1.6, detune: rnd(-8, 8) });
+      for (const [f, dt] of [[146.8, -4], [174.6, 5], [220, -2]]) {
+        tone({ type: 'triangle', f, dur: 2.0, vol: 0.045, at: 2.4, a: 0.7, detune: dt, filter: 'lowpass', ff: 700 });
       }
-      tone({ type: 'sine', f: 2093, dur: 2.0, vol: 0.04, at: 0.8, fm: [2.0, 800] });
+    },
+    win() {                                         // a warm, wide major chord with a drum, swelling up
+      thump(0, 90, 0.25, 0.5);
+      for (const [f, dt] of [[130.8, -5], [196, 4], [261.6, -3], [329.6, 5], [392, 0]]) {
+        tone({ type: 'triangle', f, dur: 3.0, vol: 0.05, a: 0.5, at: 0.1, detune: dt, filter: 'lowpass', ff: 700, ff1: 1300, fglide: 1.5 });
+      }
+      swell({ dur: 1.2, vol: 0.05, filter: 'bandpass', ff: 500, ff1: 1400, fglide: 1.2, q: 0.7 });
     },
   };
+
+  /** One Pulsar round: warm notes up the current chord; on the beat a round low thump under it. */
+  function pulsarNote(arg, beat) {
+    const t = now();
+    let i;
+    if (arg && typeof arg === 'object' && arg.i != null) i = arg.i | 0;
+    else i = t - (S.pulT || -9) < 0.12 ? (S.pulI || 0) + 1 : 0;
+    S.pulT = t; S.pulI = i;
+    const notes = keyChord(330), f = notes[Math.min(2, i)] * (i > 2 ? 2 : 1);
+    tone({ type: 'triangle', f, dur: 0.1, vol: 0.06, filter: 'lowpass', ff: 1400, a: 0.002 });
+    tone({ type: 'sine', f, dur: 0.13, vol: 0.11, a: 0.002 });
+    if (i === 0) thump(0, 220, 0.1, 0.05);
+    if (beat) {
+      tone({ type: 'sine', f: f / 2, dur: 0.2, vol: 0.08, a: 0.005 });
+      if (i === 0) thump(0, 150, 0.3, 0.16);                                          // the on-beat hit
+    }
+  }
+
+  // ---- music ducking --------------------------------------------------------
+  let duckLvl = 1, duckEnd = 0;
+  function duckMusic(level, hold) {
+    if (!duck) return;
+    const t = now();
+    const active = t < duckEnd;
+    if (active && level >= duckLvl && t + hold <= duckEnd) return;     // a deeper, longer dip is already on
+    duckLvl = active ? Math.min(duckLvl, level) : level;
+    duckEnd = Math.max(active ? duckEnd : 0, t + hold);
+    holdAt(duck.gain, t);
+    duck.gain.setTargetAtTime(duckLvl, t, 0.04);
+    duck.gain.setTargetAtTime(1, duckEnd, 0.5);
+  }
+
+  // ---- the mix: events, priorities, crowding --------------------------------
+  /** An extra copy of a sound inside its merge window: make the first one a little fuller instead. */
+  function thicken(ev, t) {
+    ev.n++;
+    const g = ev.base * Math.min(1.4, 1 + 0.12 * Math.log2(ev.n + 1));
+    ev.g.gain.setTargetAtTime(g, t, 0.01);
+  }
+
+  /** A sound of group A is playing: B and C step back a little for a moment. */
+  function stepBack(t) {
+    backUntil = Math.max(backUntil, t + 0.35);
+    keep(bus.B.gain, t, 0.7 * crowdB, 0.35, crowdB, 0.01, 0.12);
+    keep(bus.C.gain, t, 0.5 * crowdC, 0.35, crowdC, 0.01, 0.12);
+  }
+
+  /** Re-aim the crowd-dependent levels after an event starts. */
+  function crowd(t) {
+    const nC = evs.reduce((a, e) => a + (e.grp === 'C'), 0);
+    crowdC = clamp(1 / (1 + 0.15 * Math.max(0, nC - 2)), 0.4, 1);
+    crowdB = clamp(1 / (1 + 0.08 * Math.max(0, evs.length - 5)), 0.65, 1);     // a packed room: even your own sounds ease back a little
+    if (t > backUntil) { bus.C.gain.setTargetAtTime(crowdC, t, 0.08); bus.B.gain.setTargetAtTime(crowdB, t, 0.15); }
+    deharsh.gain.setTargetAtTime(-2 - 3 * Math.min(1, evs.length / 14), t, 0.1);
+  }
+
+  /** Play a sound now (no unlock/mute checks: G.sfx and the lab do those). */
+  function play(name, arg) {
+    const fn = SFX[name];
+    if (!fn) return;                                   // unknown → silently ignore
+    const t = now();
+    const grp = grpOf(name);
+    const pid = playerId(arg);
+    const key = pid != null ? name + ':' + pid : name;
+    if (evs.length) evs = evs.filter((e) => e.end > t);
+
+    if (!SUSTAINED.has(name)) {
+      const last = lastEv[key];
+      const win = MERGE[name] != null ? MERGE[name] : MERGE_DEFAULT;
+      if (last && t - last.t < win) { thicken(last, t); stats.merged++; return; }   // fuller, not a pile
+      let same = 0, newest = null;
+      for (const e of evs) if (e.name === name) { same++; if (!newest || e.t > newest.t) newest = e; }
+      if (same >= (PER_NAME[name] || 4)) { if (newest) thicken(newest, t); stats.capped++; return; }
+      if (grp === 'C' && evs.length >= SOFT_TOTAL) { stats.dropped++; return; }    // crowded: C goes first
+      if (grp === 'B' && evs.length >= HARD_TOTAL) { stats.dropped++; return; }
+    }
+    if (vEnds.length > MAX_VOICES / 2) vEnds = vEnds.filter((e) => e > t);
+    if (vEnds.length > MAX_VOICES && grp !== 'A' && grp !== 'U') { stats.dropped++; return; }
+    stats.played++;
+
+    // Repeats wear down a little: quieter and softer the longer they go on.
+    let tired = 0;
+    if (TIRES(name)) {
+      const F = fatigue[key] || (fatigue[key] = { f: 0, t });
+      F.f = F.f * Math.exp(-(t - F.t) / 1.5) + 1; F.t = t;
+      tired = F.f;
+    }
+    const p2 = pid === 1 && grp === 'B';                // player two: a bit lower and to the right
+    const base = (tired > 3 ? Math.max(0.6, 1 / (1 + 0.035 * (tired - 3))) : 1) * (p2 ? 0.8 : 1) * (TIRES(name) ? rnd(0.9, 1) : 1);
+
+    // A keep-alive sound that is already running only needs refreshing: no new event chain each frame.
+    const susKey = name === 'eshot' ? 'eshot_bed' : name === 'lowhp' ? 'lowhp' : name + ':' + (pid != null ? pid : '');
+    if (SUSTAINED.has(name) && sus[susKey]) {
+      trim = TRIM[name] || 1; out = outBase = bus[grp];
+      try { fn(arg); } finally { trim = 1; out = outBase = bus.U; }
+      return;
+    }
+
+    const ev = { key, name, grp, t, end: t + 0.05, n: 1, base };
+    ev.g = ctx.createGain();
+    ev.g.gain.value = base;
+    let node = ev.g;
+    if (tired > 3) {
+      const lp = biquad('lowpass', Math.max(2400, 12000 / (1 + 0.06 * tired)), 0.6);
+      node.connect(lp); node = lp;
+    }
+    basePan = p2 ? 0.35 : 0;
+    curPan = null;
+    if (grp === 'B' && ctx.createStereoPanner) {
+      curPan = ctx.createStereoPanner();
+      curPan.pan.value = basePan;
+      node.connect(curPan); node = curPan;
+    }
+    if (arg && typeof arg === 'object' && isFinite(arg.pan)) {
+      if (!curPan && ctx.createStereoPanner) { curPan = ctx.createStereoPanner(); node.connect(curPan); node = curPan; }
+      basePan = clamp(+arg.pan, -1, 1); if (curPan) curPan.pan.value = basePan;
+    }
+    node.connect(bus[grp]);
+    trim = TRIM[name] || 1;
+    out = ev.g; outBase = curPan || bus[grp]; curEv = ev;
+    try {
+      fn(arg);
+    } finally {
+      trim = 1; out = outBase = bus.U; curEv = null; curPan = null; basePan = 0;
+    }
+    if (!SUSTAINED.has(name)) { evs.push(ev); lastEv[key] = ev; }
+    if (grp === 'A') stepBack(t);
+    crowd(t);
+    const dk = DUCK[name];
+    if (dk) duckMusic(dk[0], dk[1]);
+  }
 
   G.sfx = function sfx(name, arg) {
     try {
       if (failed || !ctx || muted) return;
-      const fn = SFX[name];
-      if (!fn) return;                                   // unknown → silently ignore
       if (ctx.state !== 'running') return;               // not yet unlocked
-      const t = now();
-      const gap = THROTTLE[name];
-      if (gap) {
-        if (t - (lastPlayed[name] || -1) < gap) return;
-        lastPlayed[name] = t;
-      }
-      if (activeVoices > MAX_VOICES && !PRIORITY.has(name)) return;
-      fn(arg);
+      play(name, arg);
     } catch (e) { /* never let audio break the game */ }
   };
+
+  G.sfxNames = () => Object.keys(SFX);
 
   // ---------------------------------------------------------------------------
   // Generative music
   // ---------------------------------------------------------------------------
   /*
    * Each mode is a small "patch". A layer = a sustained pad (detuned oscillators through a slowly
-   * breathing lowpass), a sub drone, an optional wind/noise bed, a sparse random-walk arpeggio sent
-   * into a shared delay, and a combat layer (kick, hats, pulsing bass) whose gain follows
-   * musicIntensity. A lookahead scheduler (setInterval + AudioContext time) places notes on a
-   * 16th-note grid. Pad chords move every two bars through the patch's progression.
+   * breathing lowpass), a sub drone, rare dark wind gusts (never a steady hiss), a sparse random-walk arpeggio of soft plucks
+   * sent into a shared delay, and a combat layer (drums, pulsing bass) whose gain follows musicIntensity.
+   * In a fight the pad, drone and plucks step down as the drums come in (fuller, not louder) and a dip
+   * around 2.5 kHz leaves room for the guns. A lookahead scheduler (setInterval + AudioContext time)
+   * places notes on a 16th-note grid; pad chords move every two bars. No bells, no brass: plucks are
+   * sines/triangles through a lowpass, boss music uses drums and low strings.
+   * The menu adds a workshop ambience (lamp hum, a far dull knock, a drip). Boss music has stages 0..2.
+   * `lvl` is the patch's loudness trim from the balance tool.
    */
   const PATCHES = {
-    // The Verdant Wreck — overgrown alien wreckage: warm-dark aeolian, soft woody triangle arps.
+    // Floor 1 — The Verdant Wreck: warm-dark aeolian, soft woody plucks.
     0: { root: 55.0, scale: [0, 2, 3, 5, 7, 8, 10], prog: [0, 5, 3, 6], tempo: 84,
       padWave: 'sawtooth', cutoff: 620, lfo: 0.06, padVol: 0.05,
-      arpWave: 'triangle', arpOct: 3, arpProb: 0.32, arpVol: 0.05, bell: false, wind: 0.012, windF: 900,
-      drum: 'tribal' },
-    // The Glass Expanse — glass desert: double-harmonic scale, glassy FM bells, airy wind.
+      arpWave: 'triangle', arpOct: 3, arpProb: 0.32, arpVol: 0.05, wind: 0.012, windF: 400,
+      drum: 'tribal', lvl: 1.06, bossLvl: 1.2 },
+    // Floor 2 — The Glass Expanse: double-harmonic scale, airy wind, soft round plucks.
     1: { root: 73.42, scale: [0, 1, 4, 5, 7, 8, 11], prog: [0, 3, 1, 4], tempo: 96,
-      padWave: 'triangle', cutoff: 1300, lfo: 0.09, padVol: 0.06,
-      arpWave: 'sine', arpOct: 3, arpProb: 0.42, arpVol: 0.045, bell: true, wind: 0.03, windF: 3200,
-      drum: 'tick' },
-    // The Undertow — drowned violet abyss: deep phrygian, slow, heavy delay, murky.
+      padWave: 'triangle', cutoff: 1100, lfo: 0.09, padVol: 0.06,
+      arpWave: 'sine', arpOct: 3, arpProb: 0.42, arpVol: 0.05, wind: 0.025, windF: 500,
+      drum: 'tick', lvl: 0.8, bossLvl: 1.07 },
+    // Floor 3 — The Undertow: deep phrygian, slow, heavy delay, murky.
     2: { root: 43.65, scale: [0, 1, 3, 5, 7, 8, 10], prog: [0, 1, 5, 4], tempo: 68,
       padWave: 'sawtooth', cutoff: 420, lfo: 0.045, padVol: 0.055,
-      arpWave: 'sine', arpOct: 4, arpProb: 0.22, arpVol: 0.05, bell: true, wind: 0.02, windF: 350,
-      drum: 'deep' },
-    // Title / menu — sparse, suspended, mysterious.
-    menu: { root: 65.41, scale: [0, 2, 3, 7, 8], prog: [0, 3, 2, 4], tempo: 70,
-      padWave: 'triangle', cutoff: 800, lfo: 0.05, padVol: 0.055,
-      arpWave: 'sine', arpOct: 3, arpProb: 0.2, arpVol: 0.045, bell: true, wind: 0.01, windF: 1500,
-      drum: 'tick' },
+      arpWave: 'sine', arpOct: 4, arpProb: 0.22, arpVol: 0.055, wind: 0.02, windF: 250,
+      drum: 'deep', lvl: 1.1, bossLvl: 1.25 },
+    // Title / menu — a cosy workshop: D major (the key the studio intro ends in), soft felt-piano plucks.
+    menu: { root: 73.42, scale: [0, 2, 4, 5, 7, 9, 11], prog: [0, 3, 5, 4], tempo: 70,
+      padWave: 'triangle', cutoff: 850, lfo: 0.05, padVol: 0.05,
+      arpWave: 'sine', arpOct: 3, arpProb: 0.2, arpVol: 0.05, wind: 0, windF: 1500,
+      drum: 'tick', workshop: true, lvl: 0.85 },
   };
+  const BOSS_LVL = 1;          // loudness trim of the boss variant (balance tool)
 
-  /** Boss variant: built from the last biome played — faster, brighter, harsher, extra stabs. */
+  /** Boss variant: built from the last biome played — faster, darker strings, drums. */
   function bossPatch(base) {
     const p = Object.assign({}, base);
-    p.tempo = Math.round(base.tempo * 1.4);
-    p.cutoff = base.cutoff * 1.7;
-    p.arpProb = Math.min(0.75, base.arpProb + 0.3);
-    p.arpWave = 'sawtooth';
-    p.bell = false;
+    p.baseTempo = p.tempo = Math.round(base.tempo * 1.4);
+    p.cutoff = Math.min(900, base.cutoff * 1.3);
+    p.arpProb = Math.min(0.7, base.arpProb + 0.25);
+    p.arpWave = 'triangle';
     p.padWave = 'sawtooth';
     p.boss = true;
     p.drum = 'boss';
+    p.workshop = false;
+    p.lvl = BOSS_LVL * (base.bossLvl || 1);
     return p;
   }
 
@@ -563,30 +1258,34 @@
     return P.root * Math.pow(2, (oct || 0) + o + P.scale[i] / 12);
   }
 
-  function makeLayer(P) {
+  function makeLayer(P, gentle) {
     const t = now();
-    const L = { P, oscs: [], step: 0, next: t + 0.1, chord: 0, arpDeg: 7, dead: false };
+    const L = { P, oscs: [], step: 0, next: t + 0.1, chord: 0, arpDeg: 7, dead: false, stage: 0,
+      arpFrom: gentle ? 32 : 0, nextKnock: t + rnd(4, 7), nextDrip: t + rnd(1.5, 3) };
 
-    // Layer output (crossfade gain).
+    // Layer output (crossfade gain) → EQ (room for the guns in a fight) → level trim → music bus.
     L.out = ctx.createGain();
     L.out.gain.setValueAtTime(0.0001, t);
-    L.out.gain.exponentialRampToValueAtTime(1, t + FADE);
-    L.out.connect(musicBus);
+    if (gentle) {                       // after the studio intro: let its ring die first, then come in slowly
+      L.out.gain.setValueAtTime(0.0001, t + 0.9);
+      L.out.gain.exponentialRampToValueAtTime(1, t + 6.5);
+    } else L.out.gain.exponentialRampToValueAtTime(1, t + FADE);
+    L.eq = biquad('peaking', 2500, 0.7);
+    L.eq.gain.value = 0;
+    L.lvl = gainNode(P.lvl || 1);
+    L.out.connect(L.eq);
+    L.eq.connect(L.lvl);
+    L.lvl.connect(musicBus);
 
     // --- pad: 4 detuned voices through a breathing lowpass ---
-    L.padF = ctx.createBiquadFilter();
-    L.padF.type = 'lowpass';
-    L.padF.frequency.value = P.cutoff;
-    L.padF.Q.value = P.boss ? 5 : 2;
-    const padG = ctx.createGain();
-    padG.gain.value = P.padVol;
-    L.padF.connect(padG);
-    padG.connect(L.out);
+    L.padF = biquad('lowpass', P.cutoff, P.boss ? 1.5 : 1.2);
+    L.padG = gainNode(P.padVol);
+    L.padF.connect(L.padG);
+    L.padG.connect(L.out);
 
     const lfo = ctx.createOscillator();
     lfo.frequency.value = P.lfo;
-    const lfoG = ctx.createGain();
-    lfoG.gain.value = P.cutoff * 0.5;
+    const lfoG = gainNode(P.cutoff * 0.4);
     lfo.connect(lfoG);
     lfoG.connect(L.padF.frequency);
     lfo.start(t);
@@ -609,30 +1308,26 @@
     const sub = ctx.createOscillator();
     sub.type = 'sine';
     sub.frequency.value = P.root;
-    const subG = ctx.createGain();
-    subG.gain.value = 0.09;
-    sub.connect(subG);
-    subG.connect(L.out);
+    L.subG = gainNode(0.09);
+    sub.connect(L.subG);
+    L.subG.connect(L.out);
     sub.start(t);
     L.oscs.push(sub);
 
-    // --- wind / noise bed ---
+    // --- wind: no steady hiss (the owner finds constant noise unpleasant); a dark, soft gust now and then ---
     if (P.wind > 0) {
       const ns = ctx.createBufferSource();
       ns.buffer = noiseBuf;
       ns.loop = true;
-      const nf = ctx.createBiquadFilter();
-      nf.type = 'bandpass';
-      nf.frequency.value = P.windF;
-      nf.Q.value = 1.2;
+      const nf = biquad('lowpass', Math.min(500, P.windF), 0.7);
       const wl = ctx.createOscillator();
       wl.frequency.value = 0.11;
-      const wlg = ctx.createGain();
-      wlg.gain.value = P.windF * 0.45;
+      const wlg = gainNode(Math.min(500, P.windF) * 0.3);
       wl.connect(wlg);
       wlg.connect(nf.frequency);
-      const ng = ctx.createGain();
-      ng.gain.value = P.wind;
+      const ng = gainNode(0.0001);
+      L.gust = ng;
+      L.nextGust = t + rnd(6, 12);
       ns.connect(nf);
       nf.connect(ng);
       ng.connect(L.out);
@@ -641,18 +1336,34 @@
       L.oscs.push(ns, wl);
     }
 
+    // --- workshop ambience (menu): a lamp's mains hum with a slow flutter ---
+    if (P.workshop) {
+      L.amb = gainNode(1);
+      L.amb.connect(L.out);
+      const hum = gainNode(0.0001);
+      hum.gain.setTargetAtTime(1, t, 1.5);
+      hum.connect(L.amb);
+      const h1 = ctx.createOscillator(); h1.frequency.value = 100;
+      const h2 = ctx.createOscillator(); h2.frequency.value = 50;
+      const h3 = ctx.createOscillator(); h3.type = 'sawtooth'; h3.frequency.value = 100;
+      const g1 = gainNode(0.011), g2 = gainNode(0.016), g3 = gainNode(0.006), lp = biquad('lowpass', 380, 0.7);
+      h1.connect(g1); g1.connect(hum); h2.connect(g2); g2.connect(hum); h3.connect(lp); lp.connect(g3); g3.connect(hum);
+      const fl = ctx.createOscillator(); fl.frequency.value = 0.23;
+      const flg = gainNode(0.25); fl.connect(flg); flg.connect(hum.gain);
+      for (const o of [h1, h2, h3, fl]) { o.start(t); L.oscs.push(o); }
+      L.ambSend = gainNode(0.7);                 // far sounds go through the delay too
+      L.ambSend.connect(delayIn);
+    }
+
     // --- arp bus (dry + delay send) ---
-    L.arp = ctx.createGain();
-    L.arp.gain.value = 1;
+    L.arp = gainNode(1);
     L.arp.connect(L.out);
-    L.send = ctx.createGain();
-    L.send.gain.value = P.boss ? 0.25 : 0.55;
+    L.send = gainNode(P.boss ? 0.25 : 0.5);
     L.arp.connect(L.send);
     L.send.connect(delayIn);
 
     // --- combat layer (follows intensity) ---
-    L.perc = ctx.createGain();
-    L.perc.gain.value = 0.0001;
+    L.perc = gainNode(0.0001);
     L.perc.connect(L.out);
 
     // Delay time synced to a dotted 8th of this tempo.
@@ -672,61 +1383,72 @@
     L.pad.forEach((o, i) => o.frequency.setTargetAtTime(tones[i], t, 0.6));
   }
 
+  /** Fight = fuller, not louder: drums come in, pad/drone/plucks step down, a dip where the guns sit. */
   function applyIntensity(L, t) {
     const v = Math.max(0, Math.min(1, intensity));
     L.perc.gain.setTargetAtTime(Math.max(0.0001, v), t, 0.6);
-    L.padF.frequency.setTargetAtTime(L.P.cutoff * (1 + v * 0.8), t, 0.8);
+    L.padG.gain.setTargetAtTime(L.P.padVol * (1 - 0.2 * v), t, 0.8);
+    L.subG.gain.setTargetAtTime(0.09 * (1 - 0.15 * v), t, 0.8);
+    L.arp.gain.setTargetAtTime(1 - 0.15 * v, t, 0.8);
+    L.eq.gain.setTargetAtTime(-4 * v, t, 0.8);
+    if (L.P.boss) L.lvl.gain.setTargetAtTime((L.P.lvl || 1) * (1 + 0.09 * L.stage), t, 1.5);   // the boss music grows a little each stage
+    const lift = L.P.boss ? 1 + 0.2 * L.stage : 1;
+    L.padF.frequency.setTargetAtTime(Math.min(1400, L.P.cutoff * (1 + v * 0.5) * lift), t, 0.8);
+  }
+
+  /** Boss music stage 0..2: denser plucks and drums, then faster with a low string ostinato. */
+  function setStage(n) {
+    const L = current;
+    if (!L || !L.P.boss || L.dead) return;
+    const s = clamp(n | 0, 0, 2);
+    if (s === L.stage) return;
+    L.stage = s;
+    L.P = Object.assign({}, L.P, { tempo: Math.round(L.P.baseTempo * (s >= 2 ? 1.1 : 1)) });
+    applyIntensity(L, now());
   }
 
   function killLayer(L) {
     if (!L || L.dead) return;
     L.dead = true;
     const t = now();
-    L.out.gain.cancelScheduledValues(t);
-    L.out.gain.setValueAtTime(Math.max(0.0001, L.out.gain.value), t);
-    L.out.gain.exponentialRampToValueAtTime(0.0001, t + FADE);
-    for (const o of L.oscs) { try { o.stop(t + FADE + 0.1); } catch (e) { /* already stopped */ } }
-    setTimeout(() => { try { L.out.disconnect(); L.send.disconnect(); } catch (e) { /* ignore */ } },
-      (FADE + 0.5) * 1000);
+    holdAt(L.out.gain, t);
+    L.out.gain.setTargetAtTime(0.0001, t, FADE / 4);
+    for (const o of L.oscs) { try { o.stop(t + FADE + 0.4); } catch (e) { /* already stopped */ } }
+    later(() => { try { L.lvl.disconnect(); L.send.disconnect(); if (L.ambSend) L.ambSend.disconnect(); } catch (e) { /* ignore */ } },
+      (FADE + 0.8) * 1000);
   }
 
   // ---- scheduled note voices (all target a layer bus) ----
-  function mNote(dest, t, f, dur, vol, type, fm) {
+  /** A soft pluck (sine/triangle through a lowpass) or, for bass, a saw with a short filter fall. */
+  function mNote(dest, t, f, dur, vol, type) {
     const o = ctx.createOscillator();
     o.type = type;
     o.frequency.value = f;
     const g = ctx.createGain();
     env(g.gain, t, 0.008, dur, vol);
-    let src = o;
-    if (type === 'sawtooth' || type === 'square') {
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(f * 6, t);
-      lp.frequency.exponentialRampToValueAtTime(f * 1.2, t + dur);
-      o.connect(lp);
-      src = lp;
-    }
-    src.connect(g);
-    g.connect(dest);
-    let m = null;
-    if (fm) {
-      m = ctx.createOscillator();
-      m.frequency.value = f * fm[0];
-      const mg = ctx.createGain();
-      mg.gain.setValueAtTime(fm[1], t);
-      mg.gain.exponentialRampToValueAtTime(1, t + dur);
-      m.connect(mg);
-      mg.connect(o.frequency);
-      m.start(t); m.stop(t + dur + 0.05);
-    }
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 0.5;
+    if (f < 200) {                                    // bass: a short, round filter fall
+      lp.frequency.setValueAtTime(f * 4, t);
+      lp.frequency.exponentialRampToValueAtTime(f * 1.5, t + dur);
+    } else lp.frequency.value = Math.min(1300, f * 2.2);
+    o.connect(lp); lp.connect(g); g.connect(dest);
     o.start(t); o.stop(t + dur + 0.05);
     o.onended = () => { try { g.disconnect(); } catch (e) { /* ignore */ } };
+  }
+
+  /** A bowed low string note: two detuned saws, fixed dark filter, slow-ish attack, gentle vibrato. */
+  function stringNote(dest, t, f, dur, vol, attack) {
+    for (const dt of [-6, 6]) {
+      tone({ t, dest, type: 'sawtooth', f, detune: dt, dur, vol: vol / 2, a: attack, vib: [5.2, f * 0.005], filter: 'lowpass', ff: Math.min(900, f * 4), q: 0.5 });
+    }
   }
 
   function kick(dest, t, vol, low) {
     const o = ctx.createOscillator();
     o.type = 'sine';
-    o.frequency.setValueAtTime(low ? 90 : 140, t);
+    o.frequency.setValueAtTime(low ? 90 : 130, t);
     o.frequency.exponentialRampToValueAtTime(low ? 32 : 42, t + 0.18);
     const g = ctx.createGain();
     env(g.gain, t, 0.002, 0.35, vol);
@@ -734,16 +1456,42 @@
     o.start(t); o.stop(t + 0.4);
   }
 
+  /** Soft brushed percussion: noise through a bandpass (no bright sizzle). */
   function hat(dest, t, vol, dur, freq) {
     const s = ctx.createBufferSource();
     s.buffer = noiseBuf;
-    const f = ctx.createBiquadFilter();
-    f.type = 'highpass';
-    f.frequency.value = freq || 7000;
+    const f = biquad('bandpass', Math.min(freq || 3000, 4000), 0.7);
+    const lp = biquad('lowpass', 6000, 0.5);
     const g = ctx.createGain();
     env(g.gain, t, 0.001, dur, vol);
-    s.connect(f); f.connect(g); g.connect(dest);
+    s.connect(f); f.connect(lp); lp.connect(g); g.connect(dest);
     s.start(t, Math.random() * 1.5); s.stop(t + dur + 0.02);
+  }
+
+  /** A low tom / timpani-ish drum. */
+  function tom(dest, t, f, vol) {
+    tone({ t, dest, type: 'sine', f, f1: f * 0.7, dur: 0.4, vol, a: 0.002 });
+    hat(dest, t, vol * 0.2, 0.06, 900);
+  }
+
+  /** Workshop ambience events: a far, dull knock now and then, and a slow drip. */
+  function workshopEvents(L, t) {
+    if (t >= L.nextKnock) {
+      const n = pick([1, 2, 2, 3]), f = rnd(120, 170), gap = rnd(0.3, 0.45);
+      for (let i = 0; i < n; i++) {
+        const at = t + i * gap;
+        for (const d of [L.amb, L.ambSend]) {
+          tone({ t: at, dest: d, type: 'sine', f: f * rnd(0.97, 1.03), f1: f * 0.8, dur: 0.18, vol: 0.03, a: 0.002, fm: [1.47, f * 0.6], filter: 'lowpass', ff: 700 });
+        }
+        noise({ t: at, dest: L.amb, dur: 0.03, vol: 0.015, filter: 'lowpass', ff: 600 });
+      }
+      L.nextKnock = t + rnd(6, 13);
+    }
+    if (t >= L.nextDrip) {
+      const f = rnd(450, 700);
+      for (const d of [L.amb, L.ambSend]) tone({ t, dest: d, type: 'sine', f, f1: f * 1.6, dur: 0.07, vol: 0.022, a: 0.003 });
+      L.nextDrip = t + rnd(2.5, 6.5);
+    }
   }
 
   /** Schedule everything that happens on 16th-note `step` at time `t`. */
@@ -752,6 +1500,7 @@
     const s16 = step % 16;
     const bar = Math.floor(step / 16);
     const stepDur = 60 / P.tempo / 4;
+    const stg = P.boss ? L.stage : 0;
 
     // Chord change every two bars.
     if (s16 === 0 && bar % 2 === 0) {
@@ -759,29 +1508,34 @@
       setChord(L, L.chord, t);
     }
 
-    // Sparse random-walk arpeggio around the current chord.
-    const onGrid = P.boss ? (step % 2 === 0) : (s16 % 2 === 0 || Math.random() < 0.15);
-    if (onGrid && Math.random() < P.arpProb) {
+    if (P.workshop) workshopEvents(L, t);
+    if (L.gust && t >= L.nextGust) {               // a rare, dark gust swells and fades (~4 s)
+      L.gust.gain.setTargetAtTime(P.wind * 0.7, t, 0.8);
+      L.gust.gain.setTargetAtTime(0.0001, t + 2.5, 1.0);
+      L.nextGust = t + rnd(14, 26);
+    }
+
+    // Sparse random-walk plucks around the current chord.
+    const onGrid = P.boss ? (stg >= 1 || step % 2 === 0) : (s16 % 2 === 0 || Math.random() < 0.15);
+    if (step >= L.arpFrom && onGrid && Math.random() < P.arpProb + 0.1 * stg) {
       const chordRoot = P.prog[L.chord % P.prog.length];
       L.arpDeg += [-2, -1, 1, 2, 2, 4, -3][(Math.random() * 7) | 0];
       if (L.arpDeg < 2) L.arpDeg += 5;
       if (L.arpDeg > 13) L.arpDeg -= 6;
       const f = degFreq(P, chordRoot + L.arpDeg, P.arpOct - 2);
-      const dur = P.boss ? stepDur * 1.8 : stepDur * rnd(2, 5);
-      mNote(L.arp, t, f, dur, P.arpVol * rnd(0.6, 1), P.arpWave, P.bell ? [3.5, f * 0.7] : null);
+      const dur = P.boss ? stepDur * 1.8 : stepDur * rnd(2, 4);
+      mNote(L.arp, t, f, dur, P.arpVol * rnd(0.6, 1), P.arpWave);
     }
 
-    // A rare high alien "ping" for atmosphere.
-    if (!P.boss && Math.random() < 0.01) {
-      const f = degFreq(P, (Math.random() * 7) | 0, 5);
-      mNote(L.arp, t, f, 1.5, 0.02, 'sine', [1.41, f * 1.5]);
+    // Boss: a low drum on each bar (and mid-bar from stage 1); a bowed low string ostinato from stage 2.
+    if (P.boss && (s16 === 0 || (stg >= 1 && s16 === 8))) {
+      const f = degFreq(P, P.prog[L.chord % P.prog.length], 0);
+      tom(L.out, t, Math.max(55, Math.min(110, f)), 0.12);
+      stringNote(L.out, t, degFreq(P, P.prog[L.chord % P.prog.length], 1), stepDur * 7, 0.05, 0.08);
     }
-
-    // Boss: a heavy low stab on each bar.
-    if (P.boss && s16 === 0) {
-      const f = degFreq(P, P.prog[L.chord % P.prog.length], 1);
-      mNote(L.out, t, f, stepDur * 6, 0.06, 'sawtooth');
-      mNote(L.out, t, f * 1.5, stepDur * 6, 0.035, 'sawtooth');
+    if (P.boss && stg >= 2 && s16 % 2 === 0) {
+      const f = degFreq(P, P.prog[L.chord % P.prog.length] + (s16 % 8 === 6 ? 4 : 0), 1);
+      stringNote(L.perc, t, f, stepDur * 1.6, 0.04, 0.02);
     }
 
     // ---- combat layer (only scheduled when it would be audible) ----
@@ -790,25 +1544,26 @@
     const bassF = degFreq(P, P.prog[L.chord % P.prog.length], 0) * (P.root < 50 ? 2 : 1);
     switch (P.drum) {
       case 'tribal':                         // Verdant: syncopated thuds + shaker
-        if (s16 === 0 || s16 === 6 || s16 === 10) kick(d, t, 0.32);
-        if (s16 % 4 === 2) hat(d, t, 0.035, 0.05, 5000);
+        if (s16 === 0 || s16 === 6 || s16 === 10) kick(d, t, 0.3);
+        if (s16 % 4 === 2) hat(d, t, 0.03, 0.05, 3000);
         if (s16 % 2 === 0) mNote(d, t, bassF, stepDur * 1.2, 0.05, 'sawtooth');
         break;
-      case 'tick':                           // Glass / menu: crisp ticks, four-on-floor, octave bass
-        if (s16 % 4 === 0) kick(d, t, 0.28);
-        hat(d, t, s16 % 2 ? 0.015 : 0.03, 0.03, 8000);
-        if (s16 % 2 === 0) mNote(d, t, bassF * (s16 % 4 ? 2 : 1), stepDur, 0.045, 'square');
+      case 'tick':                           // Glass / menu: soft ticks, four-on-floor, octave bass
+        if (s16 % 4 === 0) kick(d, t, 0.26);
+        hat(d, t, s16 % 2 ? 0.012 : 0.024, 0.03, 3500);
+        if (s16 % 2 === 0) mNote(d, t, bassF * (s16 % 4 ? 2 : 1), stepDur, 0.045, 'triangle');
         break;
       case 'deep':                           // Undertow: slow heartbeat, swelling bass
-        if (s16 === 0 || s16 === 3) kick(d, t, 0.38, true);
-        if (s16 === 8) hat(d, t, 0.03, 0.25, 2500);
+        if (s16 === 0 || s16 === 3) kick(d, t, 0.36, true);
+        if (s16 === 8) hat(d, t, 0.03, 0.25, 1500);
         if (s16 % 4 === 0) mNote(d, t, bassF, stepDur * 3.5, 0.06, 'sawtooth');
         break;
-      case 'boss':                           // Boss: driving 8ths, rolling bass 16ths
+      case 'boss':                           // Boss: driving 8ths, rolling bass; busier each stage
       default:
-        if (s16 % 4 === 0 || s16 === 14) kick(d, t, 0.36);
-        if (s16 % 8 === 4) hat(d, t, 0.06, 0.12, 2000);   // snare-ish
-        hat(d, t, s16 % 2 ? 0.015 : 0.03, 0.03, 7500);
+        if (s16 % 4 === 0 || s16 === 14 || (stg >= 1 && s16 === 10)) kick(d, t, 0.34);
+        if (s16 % 8 === 4) hat(d, t, 0.05, 0.12, 1500);   // a soft snare
+        if (stg >= 2 && s16 === 15) hat(d, t, 0.04, 0.08, 1500);
+        hat(d, t, (s16 % 2 ? 0.012 : 0.024) * (stg >= 2 ? 1.4 : 1), 0.03, 3500);
         mNote(d, t, bassF * (s16 % 4 === 3 ? 1.5 : 1), stepDur * 0.9, 0.05, 'sawtooth');
         break;
     }
@@ -816,21 +1571,22 @@
 
   function tick() {
     try {
-      if (!ctx || !current || current.dead) return;
+      if (!ctx) return;
+      reapSustains();
+      if (!current || current.dead) return;
       const L = current;
       const t = now();
       if (L.next < t - 0.25) L.next = t + 0.05;      // tab was throttled: resync rather than burst
-      const stepDur = 60 / L.P.tempo / 4;
       while (L.next < t + LOOKAHEAD) {
         scheduleStep(L, L.step, L.next);
-        L.next += stepDur;
+        L.next += 60 / L.P.tempo / 4;
         L.step++;
       }
     } catch (e) { /* keep the scheduler alive */ }
   }
 
   function startScheduler() {
-    if (schedTimer == null) schedTimer = setInterval(tick, 25);
+    if (schedTimer == null) schedTimer = setInterval(() => { if (!lab) tick(); }, 25);
   }
 
   function setMusic(mode) {
@@ -842,18 +1598,25 @@
       if (typeof mode === 'number') lastBiome = mode;
     }
     if (mode != null && !P) return;                  // unknown mode: ignore
+    const gentle = mode === 'menu' && !current;      // from silence (game start, after the intro)
     killLayer(current);
     current = null;
     currentMode = mode == null ? undefined : mode;
-    if (P) current = makeLayer(P);
+    if (P) current = makeLayer(P, gentle);
+  }
+
+  function normMode(mode) {
+    if (typeof mode === 'string' && mode !== 'menu' && mode !== 'boss' && isFinite(+mode)) mode = +mode;
+    if (typeof mode === 'number') mode = Math.max(0, Math.min(2, Math.floor(mode)));
+    if (mode === undefined) mode = null;
+    return mode;
   }
 
   G.music = function music(mode) {
     try {
       if (failed) return;
-      if (typeof mode === 'string' && mode !== 'menu' && mode !== 'boss' && isFinite(+mode)) mode = +mode;
-      if (typeof mode === 'number') mode = Math.max(0, Math.min(2, Math.floor(mode)));
-      if (mode === undefined) mode = null;
+      mode = normMode(mode);
+      if (!ctx && mode != null && mayAutoStart()) G.audioInit();
       if (!ctx) { pendingMode = mode; return; }
       setMusic(mode);
     } catch (e) { /* ignore */ }
@@ -864,6 +1627,10 @@
       intensity = Math.max(0, Math.min(1, +v || 0));
       if (ctx && current && !current.dead) applyIntensity(current, now());
     } catch (e) { /* ignore */ }
+  };
+
+  G.musicStage = function musicStage(n) {
+    try { if (ctx) setStage(+n || 0); } catch (e) { /* ignore */ }
   };
 
   // ---------------------------------------------------------------------------
@@ -901,7 +1668,7 @@
     try {
       const n = +v; if (!isFinite(n)) return;
       set(Math.max(0, Math.min(1, n))); persist();
-      if (ctx && sfxBus) { sfxBus.gain.setTargetAtTime(0.9 * sfxVol, now(), 0.03); musicBus.gain.setTargetAtTime(0.55 * musicVol, now(), 0.03); }
+      if (ctx && sfxBus) { sfxBus.gain.setTargetAtTime(0.9 * sfxVol, now(), 0.03); musicBus.gain.setTargetAtTime(MUSIC_BUS * musicVol, now(), 0.03); }
     } catch (e) { /* ignore */ }
   };
   G.setMusicVolume = part((v) => { musicVol = v; }); G.getMusicVolume = () => musicVol;
@@ -917,4 +1684,52 @@
   };
 
   G.isMuted = () => muted;
+
+  // ---------------------------------------------------------------------------
+  // Offline rendering lab (for the balance tools; not used by the game)
+  // ---------------------------------------------------------------------------
+  /*
+   * G._audioLab.render(events, seconds, opts) → Promise<AudioBuffer>
+   *   events: [[time, 'sfx', name, arg] | [time, 'music', mode] | [time, 'intensity', v] | [time, 'stage', n], ...]
+   *   opts:   { raw: true → no compressor/limiter, volume (master, default 1), sampleRate (default 48000) }
+   * The live audio state is put aside while the events are scheduled and restored before rendering starts.
+   */
+  G._audioLab = {
+    render(events, seconds, opts) {
+      opts = opts || {};
+      const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+      const sr = opts.sampleRate || 48000;
+      const off = new OAC(2, Math.ceil(sr * seconds), sr);
+      const saved = { ctx, master, comp, limiter, sfxBus, deharsh, bus, musicBus, duck, delayIn, noiseBuf, out, outBase,
+        current, currentMode, lastBiome, intensity, sus, evs, lastEv, fatigue, S, vEnds, duckLvl, duckEnd, crowdC, crowdB, backUntil };
+      lab = true;
+      try {
+        current = null; currentMode = undefined; intensity = 0; sus = Object.create(null); evs = [];
+        lastEv = Object.create(null); fatigue = Object.create(null); S = {}; vEnds = [];
+        duckLvl = 1; duckEnd = 0; crowdC = 1; crowdB = 1; backUntil = 0; stats = { played: 0, merged: 0, capped: 0, dropped: 0 };
+        build(off, opts);
+        const ev = events.slice().sort((a, b) => a[0] - b[0]);
+        let i = 0;
+        for (let vt = 0; vt <= seconds + 1e-9; vt += 0.02) {
+          while (i < ev.length && ev[i][0] <= vt + 1e-9) {
+            const e = ev[i++];
+            tOff = e[0];
+            if (e[1] === 'sfx') play(e[2], e[3]);
+            else if (e[1] === 'music') setMusic(normMode(e[2]));
+            else if (e[1] === 'intensity') { intensity = clamp(+e[2] || 0, 0, 1); if (current) applyIntensity(current, now()); }
+            else if (e[1] === 'stage') setStage(+e[2] || 0);
+          }
+          tOff = vt;
+          tick();
+        }
+        G._audioLab.stats = stats;
+        return off.startRendering();
+      } finally {
+        ({ ctx, master, comp, limiter, sfxBus, deharsh, bus, musicBus, duck, delayIn, noiseBuf, out, outBase,
+          current, currentMode, lastBiome, intensity, sus, evs, lastEv, fatigue, S, vEnds, duckLvl, duckEnd, crowdC, crowdB, backUntil } = saved);
+        tOff = 0; trim = 1; lab = false;
+      }
+    },
+    names: () => Object.keys(SFX),
+  };
 })();

@@ -25,11 +25,111 @@
   const st = (p) => p.wst || (p.wst = {});
 
   // ---------------------------------------------------------------- shared helpers
-  const muzzle = (p, fwd = 16, side = 0) => ({
-    x: p.x + Math.cos(p.aim) * fwd - Math.sin(p.aim) * side,
-    y: p.y + Math.sin(p.aim) * fwd + Math.cos(p.aim) * side,
-  });
-  const flash = (m, c, n = 3) => G.particles(m.x, m.y, n, c, 90, 0.07, 5);
+  // Barrel tip. Never past a wall or box the player is pressed against: stops at the last clear point.
+  const muzzle = (p, fwd = 16, side = 0) => {
+    const tx = p.x + Math.cos(p.aim) * fwd - Math.sin(p.aim) * side, ty = p.y + Math.sin(p.aim) * fwd + Math.cos(p.aim) * side;
+    if (!G.inObstacle) return { x: tx, y: ty };
+    const n = Math.ceil(Math.hypot(tx - p.x, ty - p.y) / 4);
+    let x = p.x, y = p.y;
+    for (let i = 1; i <= n; i++) { const nx = p.x + (tx - p.x) * i / n, ny = p.y + (ty - p.y) * i / n; if (G.inObstacle(nx, ny, 0)) break; x = nx; y = ny; }
+    return { x, y };
+  };
+  // Barrel of each gun in game pixels: fwd = tip distance ahead of the robot, side = sideways offset, w = opening width,
+  // len = visible gun length. hero.js may export G.art.GUN_MUZZLE; this table is the fallback. Shots are drawn to fit it.
+  const MUZ_FB = {
+    carbine: { fwd: 16, side: 0, w: 8, len: 26 }, breacher: { fwd: 18, side: 0, w: 13, len: 22 }, torrent: { fwd: 24, side: 0, w: 8, len: 30 },
+    longbow: { fwd: 18, side: 0, w: 9, len: 26 }, twinfang: { fwd: 16, side: 5, w: 7, len: 22 }, stormcoil: { fwd: 18, side: 0, w: 8, len: 26 },
+    pulsar: { fwd: 25, side: 0, w: 8, len: 32 }, hailstorm: { fwd: 18, side: 0, w: 9, len: 24 }, lumen: { fwd: 26, side: 0, w: 8, len: 32 },
+  };
+  const fin = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d);
+  function gm(id) {
+    const f = MUZ_FB[id] || MUZ_FB.carbine, a = G.art && G.art.GUN_MUZZLE && G.art.GUN_MUZZLE[id];
+    if (!a) return f;
+    return { fwd: fin(a.fwd, f.fwd), side: fin(a.side, f.side), w: Math.max(2, fin(a.w, f.w)), len: Math.max(8, fin(a.len, f.len)) };
+  }
+  // Tip of this gun's barrel (sd flips the side offset, for the second pistol), wall-safe like muzzle().
+  // The tip from hero.js's muzzleAt(id, aim, left) when it is there (exact for the aim), else the table. Both are on the ground plane;
+  // the drawn tip is HAND px higher, the lift core gives a new shot, so flashes and glows are drawn at up(m).
+  const gunMuzzle = (p, id, sd = 1, extraFwd = 0, extraSide = 0) => {
+    let t = null;
+    if (G.art && G.art.muzzleAt) { try { t = G.art.muzzleAt(id, p.aim, sd < 0); } catch (e) { t = null; } }
+    if (!t || !isFinite(t.fwd) || !isFinite(t.side)) { const M = gm(id); t = { fwd: M.fwd, side: M.side * sd }; }
+    return muzzle(p, t.fwd + extraFwd, t.side + extraSide);
+  };
+  const HAND = 10, up = (m) => ({ x: m.x, y: m.y - HAND });
+  // Scale a look's drawing about (x, y).
+  const fit = (ctx, x, y, k) => { ctx.translate(x, y); ctx.scale(k, k); ctx.translate(-x, -y); };
+  const flash = (m, c, n = 3) => G.particles(m.x, m.y - HAND, n, c, 80, 0.06, 3);   // short, crisp, at the drawn tip
+  // Pulse Carbine muzzle: a short four-point star (teal with a white heart), slightly rotated each shot.
+  function muzzleStar(m0, a, c, M) {
+    const r0 = a + rand(-0.3, 0.3), m = { x: m0.x + Math.cos(a) * 1, y: m0.y + Math.sin(a) * 1 - HAND };   // at the barrel (shots start lifted 10 px)
+    G.fx.push({ t: 0, dur: 0.045, draw(ctx, k) {
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 1 - k; ctx.lineCap = 'round';
+      const R = M.len * 0.25 * (1 - 0.3 * k), wd = Math.max(1.6, M.w * 0.4);              // longest ray about a third of the gun
+      for (let i = 0; i < 4; i++) {
+        const q = r0 + i * Math.PI / 2, L = i === 0 ? R * 1.5 : R * 0.6;
+        seg(ctx, m.x, m.y, m.x + Math.cos(q) * L, m.y + Math.sin(q) * L, wd, G.hexA(c, 0.85));
+        seg(ctx, m.x, m.y, m.x + Math.cos(q) * L * 0.6, m.y + Math.sin(q) * L * 0.6, wd * 0.4, '#ffffff');
+      }
+    } });
+  }
+  // Pulse Carbine impact: a burst of short rays that flies out and fades.
+  function impactFx(x, y, c) {
+    const r0 = Math.random() * TAU;
+    G.fx.push({ t: 0, dur: 0.12, draw(ctx, k) {
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 1 - k; ctx.lineCap = 'round';
+      for (let i = 0; i < 4; i++) {
+        const q = r0 + i * TAU / 4, a = 2 + 7 * k, b2 = 5 + 9 * k;
+        seg(ctx, x + Math.cos(q) * a, y + Math.sin(q) * a, x + Math.cos(q) * b2, y + Math.sin(q) * b2, 1.8, c);
+      }
+    } });
+    G.particles(x, y, 2, '#2a2622', 110, 0.25, 2);
+  }
+  // Expanding shockwave ring.
+  function ringFx(x, y, c, R, dur) {
+    G.fx.push({ t: 0, dur, draw(ctx, k) {
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 1 - k;
+      ctx.strokeStyle = c; ctx.lineWidth = 2.5 * (1 - k) + 1; ctx.beginPath(); ctx.arc(x, y, 6 + R * k, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.arc(x, y, 4 + R * 0.85 * k, 0, TAU); ctx.stroke();
+    } });
+  }
+  // Arc Longbow impact on a full draw: rays, and on a perfect release a ring and many more.
+  function boltHitFx(x, y, c, perfect) {
+    const n = perfect ? 10 : 6, R = perfect ? 24 : 14, r0 = Math.random() * TAU;
+    G.fx.push({ t: 0, dur: perfect ? 0.2 : 0.14, draw(ctx, k) {
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 1 - k; ctx.lineCap = 'round';
+      for (let i = 0; i < n; i++) { const q = r0 + i * TAU / n, a = 5 + R * 0.5 * k, b2 = 10 + R * k; seg(ctx, x + Math.cos(q) * a, y + Math.sin(q) * a, x + Math.cos(q) * b2, y + Math.sin(q) * b2, perfect ? 3 : 2.2, i % 2 ? '#ffffff' : c); }
+    } });
+    if (perfect) { ringFx(x, y, c, 16, 0.2); G.shake(3); }
+    G.particles(x, y, perfect ? 5 : 3, c, 200, 0.18, 2); G.particles(x, y, 2, '#2a2622', 120, 0.3, 2);
+  }
+  // Twin Vipers bite: two fangs snap in, venom drops splash.
+  function biteFx(x, y, c, a) {
+    const ux = Math.cos(a), uy = Math.sin(a), nx = -uy, ny = ux;
+    G.fx.push({ t: 0, dur: 0.12, draw(ctx, k) {
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 1 - k; ctx.lineCap = 'round';
+      for (const sd of [1, -1]) {
+        const bx = x + nx * 5 * sd, by = y + ny * 5 * sd, L = 10 * (1 - 0.4 * k);
+        seg(ctx, bx - ux * L, by - uy * L, bx + ux * 2 - nx * 2 * sd, by + uy * 2 - ny * 2 * sd, 3, c);
+        seg(ctx, bx - ux * L * 0.5, by - uy * L * 0.5, bx + ux * 2 - nx * 2 * sd, by + uy * 2 - ny * 2 * sd, 1.3, '#ffffff');
+      }
+    } });
+    G.particles(x, y, 3, c, 140, 0.22, 2);
+  }
+  // Hail Revolver blast: glowing nut fragments fly out and tumble.
+  function nutBits(x, y, c) {
+    const bits = []; for (let i = 0; i < 7; i++) { const a = Math.random() * TAU, v = 140 + Math.random() * 160; bits.push([Math.cos(a) * v, Math.sin(a) * v, Math.random() * TAU]); }
+    G.fx.push({ t: 0, dur: 0.4, draw(ctx, k) {
+      const tt = 0.4 * k * (1 - 0.4 * k); ctx.globalAlpha = 1 - k * k;
+      for (const [vx, vy, r] of bits) {
+        const px = x + vx * tt, py = y + vy * tt, q = r + k * 12;
+        ctx.save(); ctx.translate(px, py); ctx.rotate(q);
+        ctx.fillStyle = k < 0.5 ? '#ffd2a0' : c; ctx.fillRect(-3.5, -2.5, 7, 5);
+        ctx.fillStyle = '#3b4048'; ctx.fillRect(-2, -1.2, 4, 2.4);
+        ctx.restore();
+      }
+    } });
+  }
   // Breacher's muzzle blast: a brief cone of the gun colour.
   function blastFx(m, a, spread, c) {
     G.fx.push({ t: 0, dur: 0.08, draw(ctx, k) {
@@ -70,14 +170,22 @@
     for (let i = 0; i < 3; i++) { const a = t * 41 + i * 2.1, r = 4 + (t * 97 + i * 13) % 6; ctx.fillRect(x + Math.cos(a) * r - 1, y + Math.sin(a) * r - 1, 2, 2); }
   }
   const LOOK = {
-    // Pulse Carbine: short squared-off bolt.
+    // Pulse Carbine: a heavy teal bolt: tapered glowing trail, dark crisp edge, solid body, hot core, bright tip.
     bolt(ctx, b) {
-      const [ux, uy] = dirOf(b), c = gcol(b), h = hotOf(b), x = b.x, y = b.y - lift(b), L = 16 * (1 + 0.45 * h), w = b.size;
-      ctx.lineCap = 'butt';
-      seg(ctx, x, y, x - ux * L * 1.7, y - uy * L * 1.7, w * 2.4, G.hexA(c, 0.25));
-      ctx.globalCompositeOperation = 'source-over';    // solid body: true gun colour, not washed out by the floor
-      seg(ctx, x, y, x - ux * L, y - uy * L, w * 1.3, c);
-      seg(ctx, x - ux * 2, y - uy * 2, x - ux * L * 0.6, y - uy * L * 0.6, w * 0.5, coreOf(b));
+      const [ux, uy] = dirOf(b), c = gcol(b), h = hotOf(b), x = b.x, y = b.y - lift(b), nx = -uy, ny = ux;
+      const M = gm('carbine'), L = Math.max(10, M.len * 0.62) * (1 + 0.2 * h), w = Math.max(3, M.w * 0.75), T = M.len * (0.6 + 0.2 * h);
+      // thin faint trail tapering to nothing
+      for (const [k, a] of [[0.9, 0.14], [0.45, 0.32]]) {
+        const hw = w * 0.5 * k, tx = x - ux * (L + T), ty = y - uy * (L + T);
+        ctx.fillStyle = G.hexA(c, a); ctx.beginPath();
+        ctx.moveTo(x + nx * hw, y + ny * hw); ctx.lineTo(tx, ty); ctx.lineTo(x - nx * hw, y - ny * hw); ctx.closePath(); ctx.fill();
+      }
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.lineCap = 'round';
+      seg(ctx, x, y, x - ux * L, y - uy * L, w + 1.6, '#05362c');           // crisp dark edge
+      seg(ctx, x, y, x - ux * L, y - uy * L, w, c);                          // solid teal body
+      seg(ctx, x - ux * 1.5, y - uy * 1.5, x - ux * L * 0.78, y - uy * L * 0.78, w * 0.45, h ? '#ffffff' : tint(c, 0.7));   // hot core
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(x, y, w * 0.32, 0, TAU); ctx.fill();   // white-hot tip
       if (b.hl === 2) crackle(ctx, x - ux * L, y - uy * L, c, b.t);
     },
     // Breacher: chunky angular slug with a short smear; smear shrinks as the pellet slows.
@@ -99,7 +207,7 @@
     },
     // Torrent: long hair-thin needle.
     needle(ctx, b) {
-      const [ux, uy] = dirOf(b), c = gcol(b), h = hotOf(b), x = b.x, y = b.y - lift(b), L = 24 * (1 + 0.4 * h);
+      const [ux, uy] = dirOf(b), c = gcol(b), h = hotOf(b), x = b.x, y = b.y - lift(b), L = Math.min(24, gm('torrent').len * 0.78) * (1 + 0.25 * h);
       ctx.lineCap = 'butt';
       seg(ctx, x, y, x - ux * L, y - uy * L, 3.4, G.hexA(c, 0.3));
       ctx.globalCompositeOperation = 'source-over';    // solid body: true gun colour, not washed out by the floor
@@ -107,73 +215,83 @@
       seg(ctx, x, y, x - ux * 8, y - uy * 8, 0.8, coreOf(b));
       if (b.hl === 2) crackle(ctx, x - ux * L, y - uy * L, c, b.t);
     },
-    // Arc Longbow: a real arrow (head, shaft, fletching) with a long fading trail.
-    arrow(ctx, b) {
-      const [ux, uy] = dirOf(b), c = gcol(b), h = hotOf(b), x = b.x, y = b.y - lift(b), nx = -uy, ny = ux;
-      const L = b.full ? 30 : 22, T = L * (1.6 + 0.8 * h), s = b.full ? 1.25 : 1;
-      ctx.lineCap = 'round';
-      seg(ctx, x - ux * L, y - uy * L, x - ux * (L + T), y - uy * (L + T), 3, G.hexA(c, 0.12));
-      seg(ctx, x - ux * L, y - uy * L, x - ux * (L + T * 0.5), y - uy * (L + T * 0.5), 2.2, G.hexA(c, 0.3));
-      ctx.globalCompositeOperation = 'source-over';    // solid body: true gun colour, not washed out by the floor
-      seg(ctx, x, y, x - ux * L, y - uy * L, 2.4 * s, c);                  // shaft
-      seg(ctx, x, y, x - ux * L * 0.7, y - uy * L * 0.7, 0.9 * s, coreOf(b));
-      ctx.fillStyle = c; ctx.beginPath();                                   // head
-      ctx.moveTo(x + ux * 7 * s, y + uy * 7 * s);
-      ctx.lineTo(x - ux * 2 + nx * 4.5 * s, y - uy * 2 + ny * 4.5 * s);
-      ctx.lineTo(x - ux * 2 - nx * 4.5 * s, y - uy * 2 - ny * 4.5 * s);
-      ctx.closePath(); ctx.fill();
-      const fx = x - ux * L, fy = y - uy * L;                               // fletching
-      ctx.lineCap = 'butt';
-      for (const sd of [1, -1]) seg(ctx, fx + ux * 6, fy + uy * 6, fx - ux * 1 + nx * 5 * sd * s, fy - uy * 1 + ny * 5 * sd * s, 1.8, c);
-      if (b.hl === 2) crackle(ctx, x, y, '#ffffff', b.t);
-    },
-    // Twin Vipers: curved fang, bowed toward the pistol it came from.
-    fang(ctx, b) {
-      const [ux, uy] = dirOf(b), c = gcol(b), h = hotOf(b), x = b.x, y = b.y - lift(b), sd = b.side || 1;
-      const nx = -uy * sd, ny = ux * sd, L = 19 * (1 + 0.3 * h), mx = x - ux * L * 0.5, my = y - uy * L * 0.5, tx = x - ux * L, ty = y - uy * L;
-      seg(ctx, tx, ty, tx - ux * L, ty - uy * L, 2.4, G.hexA(c, 0.22 + 0.15 * h));
-      ctx.globalCompositeOperation = 'source-over';    // solid body: true gun colour, not washed out by the floor
-      ctx.fillStyle = c; ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.quadraticCurveTo(mx + nx * 11, my + ny * 11, tx, ty);
-      ctx.quadraticCurveTo(mx + nx * 3, my + ny * 3, x, y);
-      ctx.fill();
-      ctx.strokeStyle = coreOf(b); ctx.lineWidth = 0.9; ctx.beginPath();
-      ctx.moveTo(x, y); ctx.quadraticCurveTo(mx + nx * 8.5, my + ny * 8.5, tx, ty); ctx.stroke();
-      if (b.hl === 2) crackle(ctx, mx, my, c, b.t);
-    },
-    // Pulsar: a travelling pulse — three nested arcs ")))" with a thin tail.
-    pulse(ctx, b) {
-      const [ux, uy] = dirOf(b), c = gcol(b), h = hotOf(b), x = b.x, y = b.y - lift(b), a = Math.atan2(uy, ux);
-      const n = 3 + (b.beat ? 1 : 0);
-      ctx.lineCap = 'round';
-      seg(ctx, x - ux * 6, y - uy * 6, x - ux * (22 + 10 * h), y - uy * (22 + 10 * h), 1.4, G.hexA(c, 0.4));
-      ctx.globalCompositeOperation = 'source-over';    // solid body: true gun colour, not washed out by the floor
-      for (let k = n - 1; k >= 0; k--) {
-        const cx = x - ux * (7 + k * 5), cy = y - uy * (7 + k * 5);
-        ctx.strokeStyle = k === 0 ? c : G.hexA(c, 0.75 - k * 0.18); ctx.lineWidth = k === 0 ? 2.6 : 1.8;
-        ctx.beginPath(); ctx.arc(cx, cy, 7, a - 0.85, a + 0.85); ctx.stroke();
+    // Arc Longbow: heavy energy bolt (see arrowLook). Small and dim for a quick release, full size on a full draw.
+    arrow(ctx, b) { arrowLook(ctx, b); },
+    // Twin Vipers: a small energy snake that slithers toward the target (the two pistols wave in opposite phase).
+    viper(ctx, b) {
+      const [ux, uy, sp] = dirOf(b), c = gcol(b), h = hotOf(b), x = b.x, y = b.y - lift(b), nx = -uy, ny = ux;
+      const M = gm('twinfang'), k0 = Math.max(0.3, M.w * 0.95 / 15.8);                     // head (with edge) about as wide as the barrel
+      fit(ctx, x, y, k0);
+      const L = Math.min(Math.max(12, M.len / k0 - 14), b.t * (sp || 1000) / k0 + 6), ph = b.t * 34 + (b.side < 0 ? Math.PI : 0), N = 7, pts = [];
+      for (let i = 0; i <= N; i++) {                                         // body: a sine wave travelling down it
+        const d = 3 + L * i / N, amp = 6 * Math.min(1, Math.max(0, d - 4) / 14), o = amp * Math.sin(ph - d * 0.19);
+        pts.push(x - ux * d + nx * o, y - uy * d + ny * o);
       }
-      ctx.strokeStyle = coreOf(b); ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.arc(x - ux * 7, y - uy * 7, 7, a - 0.5, a + 0.5); ctx.stroke();
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      const body = (from, to, wid, cc) => { ctx.strokeStyle = cc; ctx.lineWidth = wid; ctx.beginPath(); ctx.moveTo(pts[from * 2], pts[from * 2 + 1]); for (let i = from + 1; i <= to; i++) ctx.lineTo(pts[i * 2], pts[i * 2 + 1]); ctx.stroke(); };
+      body(0, N, 9, G.hexA(c, 0.16 + 0.1 * h));                            // venom glow
+      ctx.globalCompositeOperation = 'source-over';
+      const parts = [[0, 3, 6.6], [2, 5, 4.6], [4, N, 2.6]];                 // tapers in three steps
+      for (const [a, z, wd] of parts) body(a, z, wd + 2.2, '#1f5a0a');       // dark edge
+      for (const [a, z, wd] of parts) body(a, z, wd, c);
+      body(0, 3, 1.5, h ? '#ffffff' : tint(c, 0.6));                         // bright spine
+      // head: a rounded spade, wider than the neck, white-hot snout, flicking tongue, two bright eyes
+      const at = (f, o) => [x + ux * f + nx * o, y + uy * f + ny * o];
+      if (Math.sin(b.t * 50) > -0.2) { const q = at(13, 0), l = at(17, 2.4), r = at(17, -2.4); ctx.lineCap = 'round';
+        seg(ctx, x + ux * 8, y + uy * 8, q[0], q[1], 1.4, '#ff4d7a'); seg(ctx, q[0], q[1], l[0], l[1], 1.2, '#ff4d7a'); seg(ctx, q[0], q[1], r[0], r[1], 1.2, '#ff4d7a'); }
+      const spade = (g) => {
+        const F = at(9 + g, 0), A1 = at(7 + g, 6 + g), W1 = at(0, 6.5 + g), N1 = at(-6 - g, 2.8 + g), A2 = at(7 + g, -6 - g), W2 = at(0, -6.5 - g), N2 = at(-6 - g, -2.8 - g);
+        ctx.beginPath(); ctx.moveTo(F[0], F[1]); ctx.quadraticCurveTo(A1[0], A1[1], W1[0], W1[1]); ctx.lineTo(N1[0], N1[1]); ctx.lineTo(N2[0], N2[1]); ctx.lineTo(W2[0], W2[1]); ctx.quadraticCurveTo(A2[0], A2[1], F[0], F[1]); ctx.closePath(); ctx.fill();
+      };
+      ctx.fillStyle = '#1f5a0a'; spade(1.4); ctx.fillStyle = c; spade(0);
+      const s1 = at(8.4, 0), s2 = at(4, 2.4), s3 = at(4, -2.4);
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(s1[0], s1[1]); ctx.lineTo(s2[0], s2[1]); ctx.lineTo(s3[0], s3[1]); ctx.closePath(); ctx.fill();
+      for (const sd of [1, -1]) {                                            // two bright eyes on dark sockets
+        const ex = x + ux * 0.5 + nx * 3.8 * sd, ey = y + uy * 0.5 + ny * 3.8 * sd;
+        ctx.fillStyle = '#123a05'; ctx.fillRect(ex - 2, ey - 2, 4, 4); ctx.fillStyle = '#fffbd0'; ctx.fillRect(ex - 1.2, ey - 1.2, 2.4, 2.4);
+      }
+      if (b.hl === 2) crackle(ctx, pts[8], pts[9], c, b.t);
+    },
+    // Pulsar: a spinning four-pointed throwing star with a comet tail; the three of a burst grow 1, 2, 3.
+    star(ctx, b) {
+      const [ux, uy] = dirOf(b), c = gcol(b), h = hotOf(b), x = b.x, y = b.y - lift(b), nx = -uy, ny = ux;
+      const R = Math.max(3, gm('pulsar').w * 0.5 - 0.6) * (1 + 0.1 * (b.rk || 0)) * (b.beat ? 1.17 : 1), T = R * (2.4 + 0.6 * h);
+      for (const [k, a] of [[1.3, 0.14], [0.7, 0.34]]) {                     // tapered comet tail
+        ctx.fillStyle = G.hexA(c, a); ctx.beginPath();
+        ctx.moveTo(x + nx * R * k, y + ny * R * k); ctx.lineTo(x - ux * T, y - uy * T); ctx.lineTo(x - nx * R * k, y - ny * R * k); ctx.closePath(); ctx.fill();
+      }
+      ctx.globalCompositeOperation = 'source-over';
+      const sp = b.t * 14 + (b.rk || 0), star = (r, inner) => {
+        ctx.beginPath();
+        for (let i = 0; i < 8; i++) { const q = sp + i * Math.PI / 4, rr = i % 2 ? r * inner : r; ctx[i ? 'lineTo' : 'moveTo'](x + Math.cos(q) * rr, y + Math.sin(q) * rr); }
+        ctx.closePath(); ctx.fill();
+      };
+      ctx.fillStyle = '#4a3000'; star(R + 1.2, 0.46);                         // dark edge
+      ctx.fillStyle = c; star(R, 0.42);
+      ctx.fillStyle = b.beat || h ? '#ffffff' : tint(c, 0.7); star(R * 0.45, 0.5);   // white-hot center
+      ctx.fillStyle = '#5a3c00'; ctx.beginPath(); ctx.arc(x, y, R * 0.13, 0, TAU); ctx.fill();
       if (b.hl === 2) crackle(ctx, x, y, c, b.t);
     },
-    // Hail Revolver: tumbling capsule shell with a lit fuse; the band flashes just before it blows.
-    shell(ctx, b) {
-      const c = gcol(b), x = b.x, y = b.y - lift(b), s = b.size / 5, blink = b.life < 0.25 && Math.floor(b.life * 30) % 2 === 0;
-      const [ux, uy, sp] = dirOf(b);
-      ctx.lineCap = 'round';
-      seg(ctx, x, y, x - ux * sp * 0.03, y - uy * sp * 0.03, 3 * s, G.hexA(c, 0.18 + 0.12 * hotOf(b)));
-      ctx.translate(x, y); ctx.rotate(b.spin || 0);
+    // Hail Revolver: a red-hot hex nut that tumbles and hops; heats from red to white just before it blows.
+    nut(ctx, b) {
+      const c = gcol(b), M = gm('hailstorm'), R = Math.max(3, M.w * 0.5 - 1.2), z = nutHop(b) * M.w / 15, x = b.x, y = b.y - lift(b), gy = y;
+      const heat = clamp(1 - (b.life - 0.05) / 0.3, 0, 1), blink = heat > 0.6 && Math.floor(b.life * 30) % 2 === 0;
+      const edgeC = heat > 0 ? mix(c, '#fff4e0', heat) : c;
       ctx.globalCompositeOperation = 'source-over';
-      ctx.fillStyle = blink ? c : '#2b0c08'; ctx.strokeStyle = c; ctx.lineWidth = 1.8;
-      ctx.beginPath(); ctx.moveTo(-6 * s, -3.2 * s); ctx.lineTo(4 * s, -3.2 * s); ctx.arc(4 * s, 0, 3.2 * s, -Math.PI / 2, Math.PI / 2);
-      ctx.lineTo(-6 * s, 3.2 * s); ctx.closePath(); ctx.fill(); ctx.stroke();
-      seg(ctx, -1 * s, -3 * s, -1 * s, 3 * s, 1.6, blink ? '#ffffff' : coreOf(b));   // band
-      seg(ctx, -6 * s, 0, -9.5 * s, 0, 1.2, '#ffcf8a');                             // fuse
-      const f = 1 + 0.6 * Math.sin(b.t * 60);
-      ctx.fillStyle = '#ffffff'; ctx.fillRect(-10.5 * s - f, -f, 2 * f, 2 * f);     // fuse spark
-      if (b.hl === 2) crackle(ctx, 0, 0, c, b.t);
+      ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(x, gy + 3, R * 0.9, R * 0.4, 0, 0, TAU); ctx.fill();   // shadow
+      const cy = gy - z, a0 = b.spin || 0, hex = (r) => { ctx.beginPath(); for (let i = 0; i < 6; i++) { const q = a0 + i * Math.PI / 3; ctx[i ? 'lineTo' : 'moveTo'](x + Math.cos(q) * r, cy + Math.sin(q) * r); } ctx.closePath(); };
+      ctx.globalCompositeOperation = 'source-over';
+      hex(R + 1.3); ctx.fillStyle = '#1a0c0a'; ctx.fill();                   // hard dark outline
+      hex(R + 0.5); ctx.fillStyle = edgeC; ctx.fill();                       // red-hot rim
+      hex(R - 1.3); ctx.fillStyle = blink ? '#ffd9c8' : '#4a515c'; ctx.fill();     // steel face
+      ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.beginPath();            // a lit facet so it reads as metal
+      for (let i = 0; i < 3; i++) { const q = a0 + i * Math.PI / 3; ctx[i ? 'lineTo' : 'moveTo'](x + Math.cos(q) * (R - 1.3), cy + Math.sin(q) * (R - 1.3)); }
+      ctx.lineTo(x, cy); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#ffe6c0';                                             // hot corners
+      for (let i = 0; i < 6; i++) { const q = a0 + i * Math.PI / 3; ctx.fillRect(x + Math.cos(q) * (R + 0.3) - 0.9, cy + Math.sin(q) * (R + 0.3) - 0.9, 1.8, 1.8); }
+      ctx.fillStyle = '#0c0d10'; ctx.beginPath(); ctx.arc(x, cy, R * 0.4, 0, TAU); ctx.fill();   // the hole
+      ctx.strokeStyle = G.hexA(edgeC, 0.9); ctx.lineWidth = 0.9; ctx.stroke();
+      if (b.hl === 2) crackle(ctx, x, cy, c, b.t);
     },
     // Stormcoil miss: a short jagged spark.
     spark(ctx, b) {
@@ -186,14 +304,63 @@
       }
     },
   };
+  // Arc Longbow bolt: faceted head with a white-hot edge, swept fins, thick crackling shaft, wide tapered trail.
+  function arrowLook(ctx, b) {
+    const [ux, uy, sp] = dirOf(b), c = gcol(b), h = hotOf(b), x = b.x, y = b.y - lift(b), nx = -uy, ny = ux;
+    const M = gm('longbow'), ch = b.ch === undefined ? (b.full ? 1 : 0.6) : b.ch, hot = h >= 2;
+    const s = Math.min(Math.max(M.w, 3) * 2.2 / 17.6, M.len * 0.7 / 38) * (0.65 + 0.35 * ch) * (hot ? 1.08 : 1);   // bolt under 0.7 of the bow, head a slim 6 px or so
+    const go = b.nock ? 0 : Math.min(1, b.t * (sp || 1500) / 90);           // trail grows in as it leaves the bow
+    const at = (f, o) => [x + ux * f + nx * o, y + uy * f + ny * o];
+    const tri = (A, B, C, fill) => { ctx.fillStyle = fill; ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.lineTo(C[0], C[1]); ctx.closePath(); ctx.fill(); };
+    ctx.globalCompositeOperation = 'lighter';
+    if (go > 0) {                                                            // narrow trail fading to a point
+      const T = M.len * go * (0.5 + 0.5 * ch), back = 14 * s;
+      for (const [k, a] of [[1.6, 0.1 + 0.06 * ch], [0.8, 0.26 + 0.14 * ch]]) tri(at(-back, 2.2 * s * k), at(-back, -2.2 * s * k), at(-back - T, 0), G.hexA(c, a));
+    }
+    if (ch < 0.5 && !b.nock) ctx.globalAlpha = 0.75 + 0.5 * ch;              // a quick release is dimmer
+    ctx.globalCompositeOperation = 'source-over';
+    const edge = '#4c0a3c', bright = hot ? '#ffffff' : tint(c, 0.75), dark = '#c2329c';
+    for (const sd of [1, -1]) {                            // swept energy fins
+      tri(at(-7 * s, 0), at(-18 * s, 0), at(-23 * s, 10 * s * sd), edge);
+      tri(at(-8.5 * s, 0), at(-16.5 * s, 0), at(-21 * s, 8 * s * sd), sd > 0 ? c : dark);
+    }
+    ctx.lineCap = 'butt';                                                    // short thick shaft
+    seg(ctx, x - ux * 2 * s, y - uy * 2 * s, x - ux * 18 * s, y - uy * 18 * s, 6.4 * s, edge);
+    seg(ctx, x - ux * 2 * s, y - uy * 2 * s, x - ux * 17 * s, y - uy * 17 * s, 4.4 * s, c);
+    seg(ctx, x - ux * 3 * s, y - uy * 3 * s, x - ux * 14 * s, y - uy * 14 * s, 1.6 * s, bright);
+    const tip = at(15 * s, 0), l = at(-1 * s, 8 * s), r = at(-1 * s, -8 * s), k = at(-5 * s, 0);
+    const g = 1.8;                                                           // dark rim behind the head
+    tri([tip[0] + ux * g, tip[1] + uy * g], [l[0] + nx * g - ux * g, l[1] + ny * g - uy * g], [r[0] - nx * g - ux * g, r[1] - ny * g - uy * g], edge);
+    tri(tip, l, k, c); tri(tip, r, k, dark);                                 // two facets
+    ctx.strokeStyle = bright; ctx.lineWidth = (hot ? 2.2 : 1.4) * s; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(l[0], l[1]); ctx.lineTo(tip[0], tip[1]); ctx.lineTo(r[0], r[1]); ctx.stroke();   // white-hot edge
+    ctx.globalCompositeOperation = 'lighter';                                // small arcs crackle round the shaft
+    const arcs = 1 + (ch > 0.6 ? 1 : 0) + (hot ? 1 : 0);
+    ctx.strokeStyle = G.hexA(hot ? '#ffffff' : tint(c, 0.6), 0.85); ctx.lineWidth = 0.8; ctx.beginPath();
+    for (let i = 0; i < arcs; i++) {
+      const f0 = -3 * s - Math.random() * 11 * s, sd = Math.random() < 0.5 ? 1 : -1, A = at(f0, sd * 2 * s), B = at(f0 - 3 * s, sd * (4 + Math.random() * 2.5) * s), C = at(f0 - 6 * s, sd * 2.5 * s);
+      ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.lineTo(C[0], C[1]);
+    }
+    ctx.stroke(); ctx.globalAlpha = 1;
+  }
+  // Hail Revolver nut: small hops (height in px) that shrink as it slows.
+  function nutHop(b) { const P = 0.24, k = (b.t % P) / P; return 9 * Math.max(0.25, 1 - b.t * 0.9) * 4 * k * (1 - k); }
+  const mixC = {};
+  function mix(a, b2, k) {
+    k = Math.round(k * 8) / 8; const key = a + b2 + k; if (mixC[key]) return mixC[key];
+    const p = (h, i) => parseInt(h.slice(1 + i * 2, 3 + i * 2), 16);
+    return (mixC[key] = '#' + [0, 1, 2].map(i => Math.round(p(a, i) + (p(b2, i) - p(a, i)) * k).toString(16).padStart(2, '0')).join(''));
+  }
   // Make a player shot in a gun's look. Adds hit sparks in the gun colour; emits fire hooks if asked.
+  const LOOK_GUN = { bolt: 'carbine', slug: 'breacher', needle: 'torrent', arrow: 'longbow', viper: 'twinfang', spark: 'stormcoil', star: 'pulsar', nut: 'hailstorm' };
   function mk(p, x, y, a, sp, dmg, o, look, c, emit) {
     const prev = o.onHit;
     o.color = c; o.draw = LOOK[look];
-    o.onHit = (b, e) => { G.particles(b.x, b.y, 3, gcol(b), 150, 0.18, 2.2); if (prev) prev(b, e); };
+    const gid = LOOK_GUN[look];
+    o.onHit = (b, e) => { G.particles(b.x, b.y, 2, gcol(b), 130, 0.14, 2); G.particles(b.x, b.y, 1, '#2a2622', 90, 0.3, 2); if (prev) prev(b, e); };
     const b = G.pShot(p, x, y, a, sp, dmg, o);
     if (!b) return b;
-    b.gc = c; b.hl = heatLv(p);
+    b.gc = c; b.hl = heatLv(p); b.gid = gid;
     if (emit && G.emit) G.emit(p, 'fire', b);
     return b;
   }
@@ -278,13 +445,14 @@
     color: '#4dffd2', sfx: 'shoot_carbine',
     fire(p, w, dmg) {                                                       // same pattern as core's default shot
       const n = Math.max(1, w.count + p.stats.proj), total = n > 1 ? Math.max(w.spread, 0.09 * (n - 1)) : 0;
-      const m = muzzle(p, 16), c = this.color, out = [];
+      const m = gunMuzzle(p, 'carbine'), c = this.color, out = [];
       for (let i = 0; i < n; i++) {
         const a = p.aim + (n > 1 ? -total / 2 + total * i / (n - 1) : 0) + rand(-1, 1) * (n > 1 ? w.spread * 0.12 : w.spread / 2);
-        out.push(mk(p, m.x, m.y, a, w.speed * rand(0.93, 1.05), dmg, shotOpts(p, w, {}), 'bolt', c));
+        out.push(mk(p, m.x, m.y, a, w.speed * rand(0.93, 1.05), dmg, shotOpts(p, w, { onHit: (b) => impactFx(b.x, b.y, c) }), 'bolt', c));
       }
-      flash(m, c, 2);
-      if (w.dmg * n > 45) G.shake(2);
+      muzzleStar(m, p.aim, c, gm('carbine')); flash(m, c, 2);
+      G.particles(p.x - Math.sin(p.aim) * 6, p.y + Math.cos(p.aim) * 6, 1, '#d8fff4', 110, 0.3, 2);   // ejected casing spark
+      G.shake(w.dmg * n > 45 ? 2 : 0.5);                                   // very light kick: it fires fast
       return out;
     },
   };
@@ -296,7 +464,7 @@
     rate: 1.35, dmg: 10, speed: 900, spread: 0.36, count: 9, size: 3.2, life: 0.5, heat: 0.16,
     color: '#ff9a2e', sfx: 'shoot_scatter',
     fire(p, w, dmg) {
-      const n = Math.max(1, w.count + p.stats.proj * 2), c = this.color, m = muzzle(p, 18), out = [];
+      const n = Math.max(1, w.count + p.stats.proj * 2), c = this.color, m = gunMuzzle(p, 'breacher'), out = [];
       for (let i = 0; i < n; i++) {
         const a = p.aim + (i / (n - 1 || 1) - 0.5) * w.spread + rand(-0.04, 0.04);
         out.push(mk(p, m.x, m.y, a, w.speed * rand(0.75, 1.1), dmg, shotOpts(p, w, {
@@ -308,9 +476,9 @@
           },
         }), 'slug', c));
       }
-      const blast = muzzle(p, 44);
+      const blast = gunMuzzle(p, 'breacher', 1, 26);
       G.clearBullets(blast.x, blast.y, 34);
-      flash(m, c, 8); G.shake(3); blastFx(m, p.aim, w.spread, c);
+      flash(m, c, 4); G.shake(3); blastFx(up(m), p.aim, w.spread, c);
       p.vx -= Math.cos(p.aim) * 60; p.vy -= Math.sin(p.aim) * 60;         // recoil
       G.after(0.3, () => { sfx('dash2'); G.particles(p.x, p.y, 2, c, 120, 0.5, 2.5); }); // pump + shell
       return out;
@@ -319,7 +487,7 @@
 
   // ================================================================ 3. Torrent (spin-up minigun)
   W.torrent = {
-    name: 'Torrent', desc: 'Spins up the longer you hold. Shreds at full tilt.',
+    name: 'Sprocket', desc: 'Spins up the longer you hold. Shreds at full tilt.',
     rate: 14, dmg: 6.5, speed: 1000, spread: 0.07, count: 1, size: 2.4, life: 0.8, heat: 0.017,
     color: '#3d9bff', sfx: 'shoot_needle',
     rateMul(p) {
@@ -332,7 +500,7 @@
     fire(p, w, dmg) {
       const s = st(p), n = Math.max(1, w.count + p.stats.proj), c = this.color, out = [];
       s.barrel = ((s.barrel || 0) + 1) % 3;
-      const m = muzzle(p, 18, (s.barrel - 1) * 3);
+      const m = gunMuzzle(p, 'torrent', 1, 0, (s.barrel - 1) * 3);
       for (let i = 0; i < n; i++) {
         const a = p.aim + (i - (n - 1) / 2) * 0.07 + rand(-1, 1) * w.spread * (0.5 + 0.5 * (s.spin || 0));
         out.push(mk(p, m.x, m.y, a, w.speed * rand(0.95, 1.05), dmg, shotOpts(p, w, {}), 'needle', c));
@@ -342,7 +510,7 @@
     },
     drawHeld(ctx, p) {
       const s = st(p); if (!(s.spin > 0.05) || now() - (s.lastShot || 0) > 0.3) return;
-      const m = muzzle(p, 18), r = 5 + 7 * s.spin, spr = G.glow(this.color, r);
+      const M = gm('torrent'), m = gunMuzzle(p, 'torrent'), r = M.w * (0.15 + 0.25 * s.spin), spr = G.glow(this.color, r); m.y -= HAND;
       ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.35 + 0.5 * s.spin;
       ctx.drawImage(spr, m.x - 3 * r, m.y - 3 * r, 6 * r, 6 * r);
     },
@@ -351,7 +519,7 @@
   // ================================================================ 4. Arc Longbow (charge, hold)
   // Hold to draw, release to loose. Full draw pierces; releasing right as it peaks is a "perfect" shot.
   W.longbow = {
-    name: 'Arc Longbow', desc: 'Hold to draw, release to loose. Time the peak.',
+    name: 'Arc Longbow', desc: 'You aim this one. Hold to draw, let go at the peak.',
     rate: 1.15, dmg: 100, speed: 1500, spread: 0, count: 1, size: 4, life: 0.9, heat: 0.14, pierce: 1,
     color: '#ff5fd0', sfx: 'shoot_rail',
     hold(p, w, dmg, dt, held) {
@@ -369,15 +537,20 @@
       if (c < 0.2) return;                                                 // too light a tap: no shot
       const full = c >= 1, perfect = full && now() - (s.peakT || 0) < 0.28;
       const k = (0.25 + 0.75 * Math.pow(c, 1.5)) * (perfect ? 1.2 : 1);
-      const n = Math.max(1, w.count + p.stats.proj), m = muzzle(p, 18), clr = this.color;
+      const n = Math.max(1, w.count + p.stats.proj), m = gunMuzzle(p, 'longbow'), clr = this.color;
       const o = () => shotOpts(p, w, { size: w.size * (full ? 1.4 : 1), pierce: (w.pierce || 0) + p.stats.pierce + (full ? 2 : 0) });
-      const dress = (b) => { if (b) { b.full = full; if (perfect) b.hl = 2; } return b; };
+      const dress = (b) => {
+        if (!b) return b;
+        b.full = full; b.ch = c; if (perfect) b.hl = 2;
+        if (full) { const prev = b.onHit; b.onHit = (bb, e) => { boltHitFx(bb.x, bb.y, clr, perfect); if (prev) prev(bb, e); }; }
+        return b;
+      };
       const fan = (w.splitNock && full) ? [-0.12, 0.12] : [];
       for (let i = 0; i < n; i++) dress(mk(p, m.x, m.y, p.aim + (i - (n - 1) / 2) * 0.08, w.speed * (0.6 + 0.4 * c), dmg * k, o(), 'arrow', clr, true));
       for (const da of fan) dress(mk(p, m.x, m.y, p.aim + da, w.speed * 0.9, dmg * k * 0.5, Object.assign(o(), { size: w.size }), 'arrow', clr, true));
       G.addHeat(p, w.heat * (0.4 + 0.6 * c));
       p.fireCd = 0.25; p.sinceFire = 0;
-      flash(m, clr, full ? 10 : 4); if (perfect) flash(m, '#ffffff', 6); G.shake(full ? 4 : 1); sfx('shoot_rail');
+      flash(m, clr, full ? 4 : 2); if (perfect) { flash(m, '#ffffff', 3); ringFx(m.x, m.y - HAND, clr, 6, 0.2); } G.shake(full ? 4 : 1); sfx('shoot_rail');
       if (perfect) G.text(p.x, p.y - 26, 'PERFECT', '#ffffff');
     },
     drawHeld(ctx, p) {
@@ -387,10 +560,15 @@
       ctx.strokeStyle = peak ? '#ffffff' : G.hexA(this.color, 0.85); ctx.lineWidth = peak ? 3.5 : 2.5;
       ctx.beginPath(); ctx.arc(p.x, p.y, 22, p.aim - Math.PI * c, p.aim + Math.PI * c); ctx.stroke();
       // aim line tightens as the draw fills
-      const m = muzzle(p, 20), L = 90 + 160 * c;
+      const m = up(gunMuzzle(p, 'longbow', 1, 2)), L = 90 + 160 * c;
       ctx.strokeStyle = G.hexA(this.color, 0.15 + 0.35 * c); ctx.lineWidth = 1 + c * 1.5; ctx.setLineDash([6, 8]);
       ctx.beginPath(); ctx.moveTo(m.x, m.y); ctx.lineTo(m.x + Math.cos(p.aim) * L, m.y + Math.sin(p.aim) * L); ctx.stroke();
-      if (full) { const r = peak ? 9 : 6, spr = G.glow(peak ? '#ffffff' : this.color, r); ctx.drawImage(spr, m.x - 3 * r, m.y - 3 * r, 6 * r, 6 * r); }
+      if (full) { const r = gm('longbow').w * (peak ? 0.6 : 0.45), spr = G.glow(peak ? '#ffffff' : this.color, r); ctx.drawImage(spr, m.x - 3 * r, m.y - 3 * r, 6 * r, 6 * r); }
+      ctx.setLineDash([]);
+      // the nocked bolt on the bow, pulled back as the draw fills and charging up
+      const ca = Math.cos(p.aim), sa = Math.sin(p.aim), back = 7 * c;
+      const nb = { x: m.x + ca * (12 - back), y: m.y + sa * (12 - back), vx: ca, vy: sa, t: 1, item: true, nock: true, gid: 'longbow', gc: this.color, ch: 0.2 + 0.8 * c, hl: peak ? 2 : full ? 1 : 0 };
+      ctx.save(); arrowLook(ctx, nb); ctx.restore();
     },
   };
 
@@ -401,15 +579,16 @@
     color: '#8dff3d', sfx: 'shoot_carbine',
     fire(p, w, dmg) {
       const s = st(p); s.side = s.side ? 0 : 1; s.n = (s.n || 0) + 1;
-      const side = s.side ? 9 : -9, m = muzzle(p, 16, side), c = this.color;
+      const m = gunMuzzle(p, 'twinfang', s.side ? 1 : -1), c = this.color;
       const fang = (b, hot) => { if (b) { b.side = s.side ? -1 : 1; if (hot) b.hl = Math.max(b.hl, 1); } return b; };
       // converge on a point ahead, so the two streams cross where you aim
       const tx = p.x + Math.cos(p.aim) * 280, ty = p.y + Math.sin(p.aim) * 280;
       const base = Math.atan2(ty - m.y, tx - m.x);
       const n = Math.max(1, w.count + p.stats.proj), out = [];
-      for (let i = 0; i < n; i++) out.push(fang(mk(p, m.x, m.y, base + (i - (n - 1) / 2) * 0.08 + rand(-1, 1) * w.spread, w.speed, dmg, shotOpts(p, w, {}), 'fang', c)));
+      const bite = () => ({ onHit: (b) => biteFx(b.x, b.y, c, Math.atan2(b.vy, b.vx)) });
+      for (let i = 0; i < n; i++) out.push(fang(mk(p, m.x, m.y, base + (i - (n - 1) / 2) * 0.08 + rand(-1, 1) * w.spread, w.speed, dmg, shotOpts(p, w, bite()), 'viper', c)));
       if (w.fanEvery && s.n % w.fanEvery === 0) {                          // Fanned Hammer trait
-        for (let i = -2; i <= 2; i++) if (i) out.push(fang(mk(p, m.x, m.y, p.aim + i * 0.12, w.speed, dmg * 0.8, shotOpts(p, w, {}), 'fang', c), true));
+        for (let i = -2; i <= 2; i++) if (i) out.push(fang(mk(p, m.x, m.y, p.aim + i * 0.12, w.speed, dmg * 0.8, shotOpts(p, w, bite()), 'viper', c), true));
       }
       flash(m, c, 2);
       return out;
@@ -423,7 +602,7 @@
     rate: 6, dmg: 17, speed: 400, spread: 0.5, count: 1, size: 3, life: 0.2, heat: 0.07,
     color: '#a86bff', sfx: 'shoot_needle',
     fire(p, w, dmg) {
-      const m = muzzle(p, 16), c = this.color, range = w.speed, hl = heatLv(p);
+      const m = gunMuzzle(p, 'stormcoil'), c = this.color, range = w.speed, hl = heatLv(p);
       const zo = { branches: 2 + hl, core: hl ? '#ffffff' : tint(c, 0.3) }, zw = 3.2 + 0.6 * hl;
       const cone = w.spread + (w.home ? 0.25 : 0);
       const n = Math.max(1, w.count + p.stats.proj);
@@ -436,14 +615,14 @@
       const spare = pick.length ? n - pick.length : 0;                     // unused forks hit the main target
       if (!pick.length) {                                                  // fizzle spark
         const b = mk(p, m.x, m.y, p.aim + rand(-0.15, 0.15), 1100, dmg * 0.6, shotOpts(p, w, { life: range / 1100 * 0.6 }), 'spark', c);
-        zap(m.x, m.y, m.x + Math.cos(p.aim) * 60, m.y + Math.sin(p.aim) * 60, c, 1.5, 0.08, { branches: 1, core: zo.core });
+        zap(m.x, m.y - HAND, m.x + Math.cos(p.aim) * 60, m.y + Math.sin(p.aim) * 60, c, 1.5, 0.08, { branches: 1, core: zo.core });
         return [b];
       }
       const jumps = 2 + (w.chains || 0) + (w.bounce || 0), keep = w.chainKeep || 0.7;
       for (const first of pick) {
         const vb = { dmg, x: first.x, y: first.y, vx: 0, vy: 0, size: 3, color: c, owner: p };
         if (G.emit) G.emit(p, 'fire', vb);                                 // crits etc. apply to the arc
-        zap(m.x, m.y, first.x, first.y, c, zw, 0.14, zo);
+        zap(m.x, m.y - HAND, first.x, first.y, c, zw, 0.14, zo);
         G.damageEnemy(first, vb.dmg, p);
         if (w.explode) G.explode(first.x, first.y, w.explode * 0.6, vb.dmg * 0.5, p, c);
         let from = first, d = vb.dmg; const hit = new Set([first]);
@@ -461,13 +640,13 @@
         }
         G.particles(first.x, first.y, 4, c, 160, 0.2, 2);
       }
-      for (let i = 0; i < spare; i++) { zap(m.x, m.y, pick[0].x, pick[0].y, c, 1.6, 0.14, zo); G.damageEnemy(pick[0], dmg * 0.6, p); }
+      for (let i = 0; i < spare; i++) { zap(m.x, m.y - HAND, pick[0].x, pick[0].y, c, 1.6, 0.14, zo); G.damageEnemy(pick[0], dmg * 0.6, p); }
       flash(m, c, 3);
       return [];
     },
     drawHeld(ctx, p, t) {
       if (p.sinceFire > 0.4) return;
-      const m = muzzle(p, 16), r = 5 + Math.sin(t * 40) * 1.5, spr = G.glow(this.color, r);
+      const m = up(gunMuzzle(p, 'stormcoil')), r = 2.4 + Math.sin(t * 40) * 0.5, spr = G.glow(this.color, r);
       ctx.globalCompositeOperation = 'lighter'; ctx.drawImage(spr, m.x - 3 * r, m.y - 3 * r, 6 * r, 6 * r);
     },
   };
@@ -496,11 +675,13 @@
       const rounds = Math.max(1, (w.burst || 3) + (w.count - 1) + p.stats.proj);
       const c = this.color;
       for (let i = 0; i < rounds; i++) {
+        const rk = Math.min(2, i);
         G.after(i * 0.055, () => {
           if (p.downed) return;
-          const m = muzzle(p, 18);
-          const b = mk(p, m.x, m.y, p.aim + rand(-1, 1) * w.spread, w.speed, dmg * bonus, shotOpts(p, w, {}), 'pulse', c, false);
-          if (b && onBeat) { b.beat = true; b.hl = Math.max(b.hl, 1); }
+          const m = gunMuzzle(p, 'pulsar');
+          const b = mk(p, m.x, m.y, p.aim + rand(-1, 1) * w.spread, w.speed, dmg * bonus, shotOpts(p, w, {}), 'star', c, false);
+          if (b) b.rk = rk;
+          if (b && onBeat) { b.beat = true; b.hl = Math.max(b.hl, 1); ringFx(m.x, m.y, '#ffd23a', 18, 0.12); }
           if (b && G.emit) G.emit(p, 'fire', b);
           flash(m, onBeat ? '#ffffff' : c, 2); sfx('shoot_carbine');
         });
@@ -534,14 +715,20 @@
       const s = st(p), max = w.shells || 6, t = now();
       if (s.shells === undefined || t - (s.last || 0) > 1.4) s.shells = max;  // idle: cylinder refills
       s.last = t; s.shells--;
-      const m = muzzle(p, 18), c = this.color, n = Math.max(1, w.count + p.stats.proj), out = [];
+      const m = gunMuzzle(p, 'hailstorm'), c = this.color, n = Math.max(1, w.count + p.stats.proj), out = [];
       for (let i = 0; i < n; i++) {
         out.push(mk(p, m.x, m.y, p.aim + (i - (n - 1) / 2) * 0.14 + rand(-1, 1) * w.spread, w.speed * rand(0.92, 1.05), dmg, shotOpts(p, w, {
           bounce: (w.bounce || 0) + 2, explode: w.explode || 62,
-          tick: (b, dt) => { const k = 1 - 1.5 * dt; b.vx *= k; b.vy *= k; b.spin = (b.spin || 0) + dt * 18; },
-        }), 'shell', c));
+          tick: (b, dt) => {
+            const k = 1 - 1.5 * dt; b.vx *= k; b.vy *= k; b.spin = (b.spin || 0) + dt * 14;
+            const hop = Math.floor(b.t / 0.24), wall = b._vx !== undefined && (b._vx * b.vx < 0 || b._vy * b.vy < 0);
+            if (wall || (b._hop !== undefined && hop !== b._hop)) G.particles(b.x, b.y, wall ? 5 : 3, '#ffb36b', 140, 0.2, 2);   // sparks on every bounce
+            b._hop = hop; b._vx = b.vx; b._vy = b.vy;
+          },
+          onEnd: (b) => nutBits(b.x, b.y, c),
+        }), 'nut', c));
       }
-      flash(m, c, 5); G.shake(2);
+      flash(m, c, 3); G.shake(2);
       if (s.shells <= 0) {                                                 // reload
         s.shells = max; p.fireCd = 0.85 / p.stats.fire; s.reloadT = t;
         G.after(0.4, () => sfx('dash2'));
@@ -582,7 +769,7 @@
       }
       // extra projectiles thicken the main beam (+25% each); Prism adds two side beams
       const extra = w.prism ? 2 : 0, thick = 1 + 0.25 * Math.max(0, (w.count - 1) + p.stats.proj);
-      const m = muzzle(p, 16), beams = [{ a: aim, k: thick }];
+      const m = gunMuzzle(p, 'lumen'), beams = [{ a: aim, k: thick }];
       for (let i = 1; i <= extra; i++) beams.push({ a: aim + (i % 2 ? 1 : -1) * 0.14 * Math.ceil(i / 2), k: 0.5 });
       const maxHits = 1 + (w.pierce || 0) + p.stats.pierce;
       for (const bm of beams) {
@@ -612,11 +799,12 @@
       const s = st(p); if (!s.firing || !s.beams || p.oh) return;
       const r = s.ramp || 0, c = this.color, h = heatLv(p);
       ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
+      ctx.translate(0, -HAND);                                               // drawn at hand height, leaving the drawn tip
       const line = (pts, lw, cc) => { ctx.strokeStyle = cc; ctx.lineWidth = lw; ctx.beginPath(); pts.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.stroke(); };
       for (const bm of s.beams) {
         const pts = cutPath(bm.pts, bm.cut);
-        const wid = ((p.w && p.w.size) || 6) * (0.75 + 0.6 * r) * Math.min(1.6, bm.k);
-        line(pts, wid * 2.6, G.hexA('#bcd4ff', 0.12 + 0.12 * r + 0.08 * h));
+        const wid = gm('lumen').w * (0.5 + 0.32 * r) * Math.min(1.6, bm.k);   // body (1.25 wid) about the prong gap at full burn
+        line(pts, wid * 1.8, G.hexA('#bcd4ff', 0.12 + 0.12 * r + 0.08 * h));
         line(pts, wid * 1.25, G.hexA(c, 0.55 + 0.25 * r));
         line(pts, wid * 0.45, '#ffffff');
         // ripples: thin bright bands sliding outward along the beam
@@ -625,7 +813,7 @@
         for (let i = 1; i < pts.length; i++) {
           const q0 = pts[i - 1], q1 = pts[i], L = Math.hypot(q1.x - q0.x, q1.y - q0.y) || 1, ux = (q1.x - q0.x) / L, uy = (q1.y - q0.y) / L;
           for (let d = (gap - (acc - off) % gap) % gap; d < L; d += gap) {
-            const x = q0.x + ux * d, y = q0.y + uy * d, hw = wid * (1.05 + 0.25 * Math.sin((acc + d) * 0.3 - t * 20));
+            const x = q0.x + ux * d, y = q0.y + uy * d, hw = wid * (0.62 + 0.15 * Math.sin((acc + d) * 0.3 - t * 20));
             ctx.moveTo(x - uy * hw, y + ux * hw); ctx.lineTo(x + uy * hw, y - ux * hw);
           }
           acc += L;
@@ -636,7 +824,7 @@
         for (let k = 0; k < 4; k++) { const a = t * 9 + k * Math.PI / 2, L = 7 + 6 * r; seg(ctx, end.x, end.y, end.x + Math.cos(a) * L, end.y + Math.sin(a) * L, 1.6, G.hexA(c, 0.8)); }
         if (h === 2) crackle(ctx, end.x, end.y, '#ffffff', t);
       }
-      const m = muzzle(p, 16), mr = 4 + 3 * r, spr = G.glow('#dfe8ff', mr);
+      const m = gunMuzzle(p, 'lumen'), mr = 2 + 1.2 * r, spr = G.glow('#dfe8ff', mr);
       ctx.drawImage(spr, m.x - 3 * mr, m.y - 3 * mr, 6 * mr, 6 * mr);
     },
   };

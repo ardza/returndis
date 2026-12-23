@@ -306,6 +306,15 @@
     fury_draught(ctx) { poly(ctx, [[0, -11], [8, -1], [3, -1], [3, 10], [-3, 10], [-3, -1], [-8, -1]]); },
     lodestone(ctx) { ctx.lineWidth = LW * 1.5; ctx.beginPath(); ctx.moveTo(-7, -10); ctx.lineTo(-7, 1); ctx.arc(0, 1, 7, Math.PI, 0, true); ctx.lineTo(7, -10); ctx.stroke(); ctx.lineWidth = LW; },
     swarm_jar(ctx) { for (let i = 0; i < 7; i++) { const a = i * 2.4, r = 2 + i * 1.3; circ(ctx, Math.cos(a) * r, Math.sin(a) * r, 1.8 - i * 0.12, true); } },
+    jumper_cables(ctx) {    // two clamps on one cable, a spark between them
+      ctx.lineWidth = LW * 1.1; ctx.beginPath(); ctx.moveTo(-6, -2); ctx.bezierCurveTo(-7, 13, 7, 13, 6, -2); ctx.stroke(); ctx.lineWidth = LW;
+      for (const s of [-1, 1]) { poly(ctx, [[s * 6 - 2.6, -2], [s * 6 + 2.6, -2], [s * 6 + 3.4, -8], [s * 6 + 0.9, -10.5], [s * 6 + 0.9, -6], [s * 6 - 0.9, -6], [s * 6 - 0.9, -10.5], [s * 6 - 3.4, -8]]); }
+      poly(ctx, [[1.2, -5], [-2.2, 1.2], [-0.2, 1.2], [-1.2, 6], [2.2, 0], [0.2, 0]]);
+    },
+    oil_can(ctx) {          // long-spouted can with a drop
+      poly(ctx, [[-8, 0], [3, 0], [5, 10], [-10, 10]]); line(ctx, [[1, 0], [9, -9]]); line(ctx, [[-5, 0], [-5, -4], [0, -4], [0, 0]]);
+      ctx.beginPath(); ctx.moveTo(9.5, -6.5); ctx.quadraticCurveTo(12.5, -1.5, 9.5, -0.8); ctx.quadraticCurveTo(6.8, -1.5, 9.5, -6.5); ctx.fill();
+    },
   };
   // fallback picture for unknown ids: a hashed 3×3 die pattern
   function defaultGlyph(ctx, id) {
