@@ -427,7 +427,7 @@
   // Sits in the gap between the status strip / toast (ends y = 102) and the big banner (starts y = 165).
   // While a player is behind it, it goes see-through: nobody should lose sight of their robot over a trophy.
   const queue = []; let cur = null, veil = 1; const SHOW = 3;
-  const covers = () => { const c = G.cam; return !!c && G.S && G.S.screen === 'play' && (G.players || []).some((p) => { const x = p.x - c.x, y = p.y - c.y; return x > 270 && x < 690 && y > 50 && y < 200; }); };
+  const covers = () => { const c = G.cam; return !!c && G.S && G.S.screen === 'play' && (G.players || []).some((p) => { const x = p.x - c.x, y = p.y - c.y; return x > 270 && x < 690 && y > 50 && y < 215; }); };
   const update = guard((dt) => {
     dt = num(dt);
     if (G.run) for (const p of G.players || []) if (num(p.echoes) >= 1) raise(sv(), 'hold', Math.floor(p.echoes));

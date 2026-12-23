@@ -503,8 +503,8 @@
         ctx.beginPath(); ctx.moveTo(cx + 10, cy + 4); ctx.lineTo(cx + 15, cy + 10); ctx.lineTo(cx + 10, cy + 16); ctx.lineTo(cx + 5, cy + 10); ctx.closePath();
         ctx.fillStyle = cc; ctx.fill();
       }
-      txt(ctx, fit(ctx, cons.name, cw - 23, 11, 700), cx + 20, cy + 14, 11, C.text, 'left', 700);
-    }
+      txt(ctx, cons.key ? 'READY' : fit(ctx, cons.name, cw - 23, 11, 700), cx + 20, cy + 14, 11, C.text, 'left', 700, 0.5);
+    } else txt(ctx, 'NO GADGET', cx + cw / 2, cy + 14, 9, C.faint, 'center', 700, 0.3);
 
     // owned mods (clean, then glitched), max 10 then +N
     if (mods.length) {
@@ -546,6 +546,16 @@
     txt(ctx, n, x0 + 21, y + 15, 14, C.gold, 'left', 700);
     txt(ctx, TERM('money', 'echoes').toUpperCase(), x0 + 25 + tw(ctx, n, 14, 700), y + 14.5, 11, C.dim, 'left', 700, 0.5);
     if (rc) { reconGlyph(ctx, x0 + w - 28, y + 10, 5, '#ff9fd8'); txt(ctx, '×' + rc, x0 + w - 7, y + 14.5, 12, '#ffc6e8', 'right', 700); }
+    ctx.restore(); return w;
+  }
+  // The gadget you carry, by full name, with the button that uses it
+  function gadgetTag(ctx, p, x, y, i, used) {
+    const c = p.consumable; if (!c || p.downed) return;
+    const col = c.color || C.gold, k = String(c.key || ''), n = String(c.name).toUpperCase(), kw = tw(ctx, k, 12, 700) + 12, w = kw + tw(ctx, n, 12, 700, 0.5) + 16, x0 = i ? x + PW - used - w : x + used;
+    ctx.save();
+    chamfer(ctx, x0, y, w, 20, 5); ctx.fillStyle = C.glass; ctx.fill(); ctx.strokeStyle = A(col, 0.6); ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = col; ctx.fillRect(x0 + 4, y + 3, kw, 14); txt(ctx, k, x0 + 4 + kw / 2, y + 14.5, 12, '#071018', 'center', 700);
+    txt(ctx, n, x0 + kw + 10, y + 14.5, 12, C.text, 'left', 700, 0.5);
     ctx.restore();
   }
   function abilityChip(ctx, x, y, s, f, col, kind) {
@@ -663,7 +673,7 @@
     const coop = !!v.coop || players.length > 1;
     if (players[0]) playerPanel(ctx, players[0], 12, 12, t, 0);
     if (players[1]) playerPanel(ctx, players[1], VW() - 12 - PW, 12, t, 1);
-    if (coop) players.slice(0, 2).forEach((p, i) => walletTag(ctx, p, i ? VW() - 12 - PW : 12, 12 + panelH(p) + 3, i));
+    players.slice(0, 2).forEach((p, i) => { const x = i ? VW() - 12 - PW : 12, y = 12 + panelH(p) + 3; gadgetTag(ctx, p, x, y, i, coop ? walletTag(ctx, p, x, y, i) + 4 : 0); });
 
     // status strip (top centre)
     const sw = 255, sx = (VW() - sw) / 2, sy = 12;
@@ -705,7 +715,7 @@
     // faults (left, under P1)
     const faults = v.faults || [];
     if (faults.length) {
-      let fy = 12 + panelH(players[0]) + 10 + (coop ? 22 : 0);
+      let fy = 12 + panelH(players[0]) + 10 + (coop || players[0] && players[0].consumable ? 22 : 0);
       const fw = 214;
       txt(ctx, 'ACTIVE FAULTS', 14, fy + 10, 11, C.danger, 'left', 700, 2);
       fy += 16;
@@ -1173,7 +1183,7 @@
       ['V / MMB', 'Melee'], ['F', 'Interact'], ['Q', 'Use gadget'], ['Esc', 'Pause']];
     // PlayStation name first, Xbox equivalent shown dim on the right
     const pad = [['L-Stick', 'Move', ''], ['R-Stick', 'Aim by hand (hold)', ''], ['R2', 'Fire', 'RT'], ['L2 / R1', 'Alt-fire', 'LT / RB'], ['Cross / Circle', 'Dash · Vault', 'A / B'],
-      ['Square', 'Interact · Melee', 'X'], ['R3 (click)', 'Use gadget', 'R3'], ['Options', 'Pause', 'Menu']];
+      ['Square', 'Interact · Melee', 'X'], ['Triangle', 'Use gadget', 'Y'], ['Options', 'Pause', 'Menu']];
     const RH = 19;
     const col = (list, cx, head, sub) => {
       txt(ctx, head, cx, y + 44, 11, C.p1, 'left', 700, 2);
@@ -1192,7 +1202,7 @@
     // notes
     let oy = y + 55 + 9 * RH + 6;
     {
-      txt(ctx, fit(ctx, 'Auto-aim does the rest. Hold fire.', w - 32, 11, 700), x + 16, oy + 8, 11, C.p1, 'left', 700);
+      txt(ctx, fit(ctx, 'Hold fire to shoot. Aiming is automatic.', w - 32, 11, 700), x + 16, oy + 8, 11, C.p1, 'left', 700);
       oy += 15;
     }
     txt(ctx, fit(ctx, 'Dash into low cover to vault it.  Hold interact by a downed partner to revive.', w - 32, 11, 600), x + 16, oy + 8, 11, C.dim, 'left', 600);

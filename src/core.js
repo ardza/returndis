@@ -199,6 +199,10 @@ function autoAim(p, inp, dt) {
   else if (inp.mouseAim != null) { if (mouse.mv > 5) { p.manT = 0.8; p.manPad = false; } if (p.manT > 0 && !p.manPad) p.manA = inp.mouseAim; }
   p.manual = (p.manT = (p.manT || 0) - dt) > 0;
   if (p.manual) { p.tgt = null; p.tgtT = 0; p.aim += angDiff(p.aim, p.manA) * (1 - Math.exp(-dt * 40)); return; }
+  // Lock on only while attacking (and a moment after); otherwise the robot faces where it runs. The first shot snaps straight to the target.
+  const was = p.lockT > 0, act = inp.fire || inp.firePress || inp.alt || inp.melee; p.lockT = act ? 0.35 : Math.max(0, (p.lockT || 0) - dt);
+  if (!(p.lockT > 0)) { p.tgt = null; p.tgtT = 0; if (Math.hypot(inp.mx, inp.my) > 0.2) p.aim += angDiff(p.aim, Math.atan2(inp.my, inp.mx)) * (1 - Math.exp(-dt * 14)); return; }
+  if (!was) p.tgtT = 0;
   p.tgtT = (p.tgtT || 0) - dt;
   if (p.tgtT <= 0 || !p.tgt || p.tgt.dead) { p.tgtT = 0.1; p.tgt = pickTarget(p); }
   let want = null; const e = p.tgt;
@@ -207,7 +211,7 @@ function autoAim(p, inp, dt) {
     const sp = (p.w && p.w.speed) || 900, tt = Math.min(0.45, dist(p, e) / Math.max(500, sp));
     want = Math.atan2(e.y + (e.evy || 0) * tt - p.y, e.x + (e.evx || 0) * tt - p.x);
   } else if (Math.hypot(inp.mx, inp.my) > 0.2) want = Math.atan2(inp.my, inp.mx);
-  if (want != null) p.aim += angDiff(p.aim, want) * (1 - Math.exp(-dt * (e ? 30 : 14)));
+  if (want != null) p.aim += angDiff(p.aim, want) * (e && !was ? 1 : 1 - Math.exp(-dt * (e ? 30 : 14)));
 }
 function readPlayerInput(p) {
   const d = devicesFor(p.id, players.length);
@@ -233,14 +237,14 @@ function readPlayerInput(p) {
     const P = pads[d.pad];
     if (Math.hypot(P.lx, P.ly) > 0.22) { inp.mx += P.lx; inp.my += P.ly; }
     const rm = Math.hypot(P.rx, P.ry);
-    if (rm > 0.3 || P.rt > 0.3 || Math.hypot(P.lx, P.ly) > 0.3 || [0, 1, 2, 3, 4, 5, 6, 7, 11].some(i => P.btn(i))) p.dev = 'pad';
+    if (rm > 0.3 || P.rt > 0.3 || Math.hypot(P.lx, P.ly) > 0.3 || [0, 1, 2, 3, 4, 5, 6, 7].some(i => P.btn(i))) p.dev = 'pad';
     if (rm > 0.3) { inp.aimA = Math.atan2(P.ry, P.rx); p.aimSrc = 'pad'; }
     const rtDown = P.rt > 0.3 || P.btn(7);
     const twin = false; inp.hint = rm > 0.35 ? Math.atan2(P.ry, P.rx) : null;
     inp.fire ||= rtDown || twin; inp.firePress ||= P.edge(7) || (twin && !p._rsHeld);
     p._rsHeld = rm > 0.75;
     inp.alt ||= P.btn(5) || P.btn(6); inp.dash ||= P.edge(0) || P.edge(1) || P.edge(4);
-    if (P.edge(2)) { if (p.near || p.canRev) inp.interact = true; else inp.melee = true; } inp.hold ||= P.btn(2); inp.use ||= P.edge(11);     // Square: interact when there is something to use, melee otherwise 
+    if (P.edge(2)) { if (p.near || p.canRev) inp.interact = true; else inp.melee = true; } inp.hold ||= P.btn(2); inp.use ||= P.edge(3);     // Square: interact when there is something to use, melee otherwise 
     if (p.aimSrc === 'pad' && rm <= 0.3 && !d.kbm) { const e = G.nearestEnemy(p.x, p.y, 120); if (e) inp.aimA = angTo(p, e); }
   }
   return inp;
@@ -1492,13 +1496,13 @@ function fallbackPlayer(p) {
   ctx.shadowBlur = 0; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, 0, 2.5, 0, TAU); ctx.fill(); ctx.restore();
 }
 const onPad = p => { const d = devicesFor(p.id, players.length); return d.pad != null && (!d.kbm || p.dev === 'pad'); };
-const gadgetKey = p => !p ? 'Q or R3' : onPad(p) ? 'R3' : p.id === 1 && devicesFor(1, players.length).kb2 ? 'L' : 'Q';
+const gadgetKey = p => !p ? 'Q or Triangle / Y' : onPad(p) ? 'Triangle / Y' : p.id === 1 && devicesFor(1, players.length).kb2 ? 'L' : 'Q';
 const interactKey = p => onPad(p) ? 'Square / X' : (p.id === 1 && devicesFor(1, players.length).kb2 ? 'Enter' : 'F');
 function drawRevive(p) {
   ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(p.x, p.y, 26, 0, TAU); ctx.stroke();
   ctx.strokeStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, 26, -Math.PI / 2, -Math.PI / 2 + TAU * p.revive); ctx.stroke();
   const h = players.find(q => q.canRev && !q.downed);
-  if (h) { ctx.font = '700 13px Rajdhani, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(4,8,14,0.9)'; ctx.fillStyle = '#fff'; const s = 'HOLD ' + interactKey(h) + ' TO REVIVE'; ctx.strokeText(s, p.x, p.y + 46); ctx.fillText(s, p.x, p.y + 46); }
+  if (h) { ctx.font = '700 13px Rajdhani, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(4,8,14,0.9)'; ctx.fillStyle = '#fff'; const s = 'HOLD ' + interactKey(h).toUpperCase() + ' TO REVIVE'; ctx.strokeText(s, p.x, p.y + 46); ctx.fillText(s, p.x, p.y + 46); }
   ctx.restore();
 }
 function hudView() {
@@ -1508,7 +1512,7 @@ function hudView() {
       heat: p.heat, overheat: p.oh ? { prog: p.oh.t / p.oh.dur, winA: p.oh.a, winB: p.oh.b } : null, overclockT: Math.max(0, p.overclockT),
       altName: p.weapon.alt && G.ALTS[p.weapon.alt] ? G.ALTS[p.weapon.alt].name : '—', altFrac: p.weapon.alt && G.ALTS[p.weapon.alt] ? clamp(1 - p.altCd / ((G.ALTS[p.weapon.alt].cd || 8) * p.stats.altCd), 0, 1) : 0,
       dashFrac: clamp(1 - p.dashCd / p.stats.dashCd, 0, 1), meleeFrac: clamp(1 - p.meleeCd / 0.65, 0, 1),
-      consumable: p.consumable && G.CONSUMABLES[p.consumable] ? { name: G.CONSUMABLES[p.consumable].name, color: G.CONSUMABLES[p.consumable].color || '#9fffb0' } : null })),
+      consumable: p.consumable && G.CONSUMABLES[p.consumable] ? { name: G.CONSUMABLES[p.consumable].name, color: G.CONSUMABLES[p.consumable].color || '#9fffb0', key: gadgetKey(p) } : null })),
     echoes: Math.floor(players[0].echoes), vestige: Math.floor(run.vestige), floorIdx: run.floor, floorName: run.theme.name, loop: run.loop, recon: players[0].recon || 0,
     boss: run.boss && run.boss.spawnT <= 0 ? { name: run.boss.def.name, title: run.boss.def.title || '', frac: Math.max(0, run.boss.hp / run.boss.maxHp), phase: run.boss.phase || 0 } : null,
     faults: [].concat(...players.map(p => p.faults.map(f => { const d = G.FAULTS[f.id] || {}; return { name: d.name, desc: d.desc, prog: Math.floor(f.prog), n: d.clear ? d.clear.n : 1, type: d.clear ? d.clear.type : 'kills' }; }))),

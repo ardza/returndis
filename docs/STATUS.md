@@ -58,6 +58,9 @@ still holding Monday shut so everyone can get out. The robots were built on the 
    - `kill` events always say `alt: false`, so there is no alt-fire achievement.
    - Optional breakable objects (`G.rooms.breakables`) were never started.
    - Check in play: radio line pacing, controller input in story screens, the win-5 and win-7 endings, light at portals and explosions.
+9. **Super move (owner's idea, for later):** a meter that fills up as you play. When it is full, click both sticks (L3 + R3, which are free) for something powerful
+   and cool. In co-op, both players clicking their sticks together should do a bigger, shared version. Each player fills their own meter.
+   Not designed yet: what fills it, what it does, and its keyboard keys.
 
 ## Good to know
 
