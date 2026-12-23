@@ -135,7 +135,7 @@ those are shared (core ignores both now). Check with `tools/coop-fairness.js`.
 - Scenes are `{ start(), update(dt, input), draw(ctx, t), done }`. Progress is in `G.save.story`.
 
 ## Rooms and hazards (`rooms.js`)
-- `pick` returns `{ name, w, h, blocks, hazards, caches, ... }`. Hazards are `{ type, x, y, ... }`, with `init(h)`, `update(h, dt, { room, run })`, `draw(ctx, h, t)`.
+- `pick` returns `{ name, w, h, obstacles, hazards, caches }`. Hazards are `{ type, x, y, ... }`, with `init(h)`, `update(h, dt, { room, run })`, `draw(ctx, h, t)`.
 - Check layouts with `node tools/check-rooms.js`.
 
 ## Menus (`ui.js`)
