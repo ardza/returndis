@@ -1,4 +1,4 @@
-// LOOPBORN — the playable robots: a small real-time 3D rig drawn with Canvas 2D.
+// NUTS & BOLTZ — the playable robots: a small real-time 3D rig drawn with Canvas 2D.
 //
 // Every body part is a low-poly convex solid ("loft"). A skeleton is posed in world space (x right, y down the
 // floor, z up), limbs are solved with two-bone IK, everything is projected with  sx = x, sy = y * KY - z,
@@ -202,23 +202,32 @@
     }
   }
   // The whole-figure outline is a fill of every part grown by the line width: the same picture as thick strokes for much less work.
-  const QX = new Float64Array(64), QY = new Float64Array(64);
-  function grown(c, it, w, tol) {
-    let n = 0; for (let k = it.l0; k < it.l1 && n < 64; k++) { const v = LP[k], x = SX[v], y = SY[v]; if (!n || abs(x - QX[n - 1]) + abs(y - QY[n - 1]) > tol) { QX[n] = x; QY[n++] = y; } }
+  const QX = new Float64Array(64), QY = new Float64Array(64), RX = new Float64Array(6000), RY = new Float64Array(6000), RU = new Float64Array(6000), RV = new Float64Array(6000), RE = []; let nr = 0;
+  const areaOf = (k0, k1) => { let ar = 0; for (let k = k0, p = LP[k1 - 1]; k < k1; k++) { const v = LP[k]; ar += SX[p] * SY[v] - SX[v] * SY[p]; p = v; } return ar; };
+  function grow(it, tol) {                                 // the biggest loop is the outside; loops running the other way are holes and shrink
+    let a = it.l0, top = 0; for (let k = it.l0; k <= it.l1; k++) if (k === it.l1 || LP[k] === CUT) { const ar = k > a ? areaOf(a, k) : 0; if (abs(ar) > abs(top)) top = ar; a = k + 1; }
+    a = it.l0; for (let k = it.l0; k <= it.l1; k++) if (k === it.l1 || LP[k] === CUT) { growLoop(a, k, tol, top < 0); a = k + 1; }
+  }
+  const CLOTHS = []; let nc = 0;                           // cloth panels, four points each
+  function growCloth(ox, oy, tol, nv, nl) {
+    for (let i = 0; i < nc && nr < 5600; i++) { for (let j = 0; j < 4; j++) { const q = CLOTHS[i][j]; SX[nv + j] = ox + q[0]; SY[nv + j] = oy + q[1] * KY - q[2]; LP[nl + j] = nv + j; } growLoop(nl, nl + 4, tol, areaOf(nl, nl + 4) < 0); }
+  }
+  function growLoop(k0, k1, tol, flip) {                   // corner points with their outward directions, shared by both line widths
+    let n = 0; for (let i = 0; i < k1 - k0 && n < 64; i++) { const v = LP[flip ? k1 - 1 - i : k0 + i], x = SX[v], y = SY[v]; if (!n || abs(x - QX[n - 1]) + abs(y - QY[n - 1]) > tol) { QX[n] = x; QY[n++] = y; } }
     while (n > 2 && abs(QX[0] - QX[n - 1]) + abs(QY[0] - QY[n - 1]) <= tol) n--;
-    const sg = it.ar > 0 ? w : -w; let ex = QX[0] - QX[n - 1], ey = QY[0] - QY[n - 1], l = hypot(ex, ey) || 1, ax = ey / l, ay = -ex / l, first = true;
+    if (n < 3) return; const sg = 1; let ex = QX[0] - QX[n - 1], ey = QY[0] - QY[n - 1], l = sqrt(ex * ex + ey * ey) || 1, ax = ey / l * sg, ay = -ex / l * sg;
     for (let i = 0; i < n; i++) {
-      const x = QX[i], y = QY[i], j = i + 1 === n ? 0 : i + 1; ex = QX[j] - x; ey = QY[j] - y; l = hypot(ex, ey) || 1; const bx = ey / l, by = -ex / l, d = ax * bx + ay * by;
-      const go = (u, v) => { if (first) { c.moveTo(x + u * sg, y + v * sg); first = false; } else c.lineTo(x + u * sg, y + v * sg); };
-      if (d > 0.55 || (ax * by - ay * bx) * sg < 0) go((ax + bx) / max(0.5, 1 + d), (ay + by) / max(0.5, 1 + d));
-      else {                                               // sharp corner: round it off
-        let mx = ax + bx, my = ay + by, q = hypot(mx, my); if (q < 0.05) { mx = -ay * sign(sg); my = ax * sign(sg); q = 1; } mx /= q; my /= q;
-        const r1 = hypot(ax + mx, ay + my) || 1, r2 = hypot(bx + mx, by + my) || 1; go(ax, ay); go((ax + mx) / r1, (ay + my) / r1); go(mx, my); go((bx + mx) / r2, (by + my) / r2); go(bx, by);
-      }
+      const x = QX[i], y = QY[i], j = i + 1 === n ? 0 : i + 1; ex = QX[j] - x; ey = QY[j] - y; l = sqrt(ex * ex + ey * ey) || 1; const bx = ey / l * sg, by = -ex / l * sg, d = ax * bx + ay * by;
+      let mx = ax + bx, my = ay + by, q = sqrt(mx * mx + my * my); if (q < 0.05) { mx = by; my = -bx; q = 1; }
+      if ((ax * by - ay * bx) * sg < -0.02) { add(x, y, ax, ay); add(x, y, 0, 0); add(x, y, bx, by); }                // dent: keep both sides whole
+      else if (d > 0.55) { const e = 1 / (1 + d); add(x, y, (ax + bx) * e, (ay + by) * e); }
+      else { mx /= q; my /= q; add(x, y, ax, ay); if (d < 0) unit(x, y, ax + mx, ay + my); add(x, y, mx, my); if (d < 0) unit(x, y, bx + mx, by + my); add(x, y, bx, by); }      // sharp corner: round it off
       ax = bx; ay = by;
     }
-    c.closePath();
+    RE.push(nr);
   }
+  const add = (x, y, u, v) => { RX[nr] = x; RY[nr] = y; RU[nr] = u; RV[nr++] = v; };
+  const unit = (x, y, u, v) => { const l = sqrt(u * u + v * v) || 1; add(x, y, u / l, v / l); };
   function flush(ctx, ox, oy, pal, ghost) {
     let nv = 0, nl = 0, nk = 0;
     for (let i = 0; i < ni; i++) {
@@ -245,9 +254,11 @@
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
     // whole-figure outline: a thin accent rim, then ink
     const zoom = ctx.getTransform().a, big = zoom > 4 ? 0.55 : 1;       // finer lines when enlarged (locker preview)
-    buried(); const tol = 0.45 / max(1, zoom);
+    buried(); nr = 0; RE.length = 0; const tol = 0.45 / max(1, zoom); for (let i = 0; i < ni; i++) if (!items[i].fn && !items[i].in && nr < 5600) grow(items[i], tol); growCloth(ox, oy, tol, nv, nl);
     for (const [w, col] of [[1.7 * big, pal.rim], [1.1 * big, INK]]) {
-      ctx.fillStyle = col; ctx.beginPath(); for (let i = 0; i < ni; i++) if (!items[i].fn && !items[i].in && items[i].one) grown(ctx, items[i], w, tol); ctx.fill();
+      ctx.fillStyle = col; ctx.beginPath(); let k = 0;
+      for (const e of RE) { ctx.moveTo(RX[k] + RU[k] * w, RY[k] + RV[k] * w); for (k++; k < e; k++) ctx.lineTo(RX[k] + RU[k] * w, RY[k] + RV[k] * w); ctx.closePath(); }
+      ctx.fill();
     }
     if (ghost) { ghost.path = new Path2D(); for (let i = 0; i < ni; i++) if (!items[i].fn) loop(ghost.path, items[i]); }
     order.length = 0; for (let i = 0; i < ni; i++) order.push(items[i]); order.sort((a, b) => a.d - b.d);
@@ -833,9 +844,9 @@
           const fl = sin(t * 5 + i * 1.7 - r) * 0.35 * k * (1 + sp); q[0] += sx + c * fl; q[1] += sy + s * fl; q[2] += lift;
           if (D.on === 'pel') {
             const dx = q[0] - fr.o[0], dy = q[1] - fr.o[1], l = hypot(dx, dy) || 1, ux = dx / l, uy = dy / l; let out = l;
-            for (const g of st.legs) { if (abs(g[2] - q[2]) > 6) continue; const gx = g[0] - fr.o[0], gy = g[1] - fr.o[1], d = gx * ux + gy * uy; if (d + 2 > out && abs(gx * uy - gy * ux) < 4) out = d + 2; }
+      for (const g of st.legs) { if (abs(g[2] - q[2]) > 6) continue; const gx = g[0] - fr.o[0], gy = g[1] - fr.o[1], d = gx * ux + gy * uy; if (d + 2 > out && abs(gx * uy - gy * ux) < 4) out = d + 2; }
             if (q[2] < 0.6) { out += min(2.4, 0.6 - q[2]); q[2] = 0.6; }
-            q[0] += ux * (out - l); q[1] += uy * (out - l);
+            const by = (out - l) * (1 - smooth(clamp(root.tuck * 2.5, 0, 1))); q[0] += ux * by; q[1] += uy * by;    // no push while tucked: 'outward' means nothing upside down
           }
         }
         row.push(q);
@@ -844,11 +855,11 @@
     }
     for (let r = 0; r < R - 1; r++) for (let i = 0; i < N; i++) {
       const j = (i + 1) % cols, A = P[r][i], B = P[r][j], C2 = P[r + 1][j], E = P[r + 1][i], n = norm(cross(sub(E, A), sub(B, A))), vis = n[1] + KY * n[2] > 0, f = vis ? 1 : -1;
-      const tone = clamp(toneOf(f * (n[0] * LX + n[1] * LY + n[2] * LZ)) - (vis ? 0 : 1), 0, 5), key = (vis ? D.mat : D.lining) * TONES + tone, last = r === R - 2, e0 = !full && i === 0, e1 = !full && i === N - 1;
+      const tone = clamp(toneOf(f * (n[0] * LX + n[1] * LY + n[2] * LZ)) - (vis ? 0 : 1), 0, 5), key = (vis ? D.mat : D.lining) * TONES + tone, last = r === R - 2; CLOTHS[nc++] = [A, B, C2, E]; const e0 = !full && i === 0, e1 = !full && i === N - 1;
       putFn((ctx, ox, oy, pal) => {
         const Q = (q) => ctx.lineTo(ox + q[0], oy + q[1] * KY - q[2]);
         ctx.beginPath(); if (last) { Q(E); Q(C2); } if (e0) { ctx.moveTo(ox + A[0], oy + A[1] * KY - A[2]); Q(E); } if (e1) { ctx.moveTo(ox + B[0], oy + B[1] * KY - B[2]); Q(C2); }
-        if (last || e0 || e1) { ctx.strokeStyle = INK; ctx.lineWidth = 1.8; ctx.stroke(); }
+        if (last || e0 || e1) { ctx.strokeStyle = INK; ctx.lineWidth = 1.3; ctx.stroke(); }
         ctx.beginPath(); Q(A); Q(B); Q(C2); Q(E); ctx.closePath(); ctx.fillStyle = ctx.strokeStyle = pal.c[key]; ctx.fill(); ctx.lineWidth = 0.4; ctx.stroke();
         if (last && vis) { ctx.beginPath(); Q(mixV(A, E, 0.86)); Q(mixV(B, C2, 0.86)); ctx.strokeStyle = pal.glow; ctx.lineWidth = 0.9; ctx.stroke(); }
       }, depth(mixV(A, C2, 0.5)) + (vis ? bias : -bias));
@@ -857,7 +868,7 @@
 
   // Build every part of the figure from the pose vector.
   function build(P, st, L, p, dt, t) {
-    nf = 0; ni = 0;
+    nf = 0; ni = 0; nc = 0;
     const suit = part('s', SUITS, L.suit), hd = part('h', HEADS, L.helmet), px = num(p.x), py = num(p.y), pz = num(p.z);
     const pel = bodyFrame(P[PYAW], P[PTX], P[PTY], [P[X_], P[Y_], P[Z_]]);
     const chest = bodyFrame(P[CYAW], P[CTX], P[CTY], at(pel, 0, 0, 1.6));
