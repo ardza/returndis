@@ -1,4 +1,4 @@
-// LOOPBORN desktop - crash-safe save files in userData/saves/<key>.json.
+// NUTS & BOLTZ desktop - crash-safe save files in userData/saves/<key>.json.
 // Every function returns a value and never throws (it is called over IPC).
 'use strict';
 

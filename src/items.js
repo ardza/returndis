@@ -1,4 +1,4 @@
-// LOOPBORN — items: relics, grafts, faults, consumables, alt-fires, weapon traits.
+// NUTS & BOLTZ — items: relics, grafts, faults, consumables, alt-fires, weapon traits.
 //
 // Extra player fields this file relies on (core should honour / tolerate them):
 //   p.tempDmg    = { mult, t }  damage-boost consumable. Core multiplies player damage by `mult`

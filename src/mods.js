@@ -1,5 +1,5 @@
 /*
- * LOOPBORN — mods.js
+ * NUTS & BOLTZ — mods.js
  *
  * Vector art for the item systems:
  *   Mods          (G.RELICS)      clean suit hardware, all upside

@@ -1,6 +1,6 @@
-# LOOPBORN: project guide
+# NUTS & BOLTZ: project guide
 
-LOOPBORN (working title) is a top-down 2D twin-stick bullet-hell roguelite with a time loop, for one player
+NUTS & BOLTZ is a top-down 2D twin-stick bullet-hell roguelite with a time loop, for one player
 or two on the same screen. It is plain browser JavaScript with Canvas 2D and no build step, and it also ships as a Windows .exe.
 
 **Read next:** `docs/STATUS.md` (what is done, what is left, known problems), then `src/CONTRACT.md` (how the files talk to each other).
@@ -10,6 +10,9 @@ or two on the same screen. It is plain browser JavaScript with Canvas 2D and no 
 
 These are settled. Don't reopen them; build on them.
 
+- **Name:** NUTS & BOLTZ, with an ampersand (never the word "and") and a Z. It was called LOOPBORN; that word survives only in save keys,
+  `window.loopbornDesktop` and ids, which must not change. File names use `NutsBoltz`.
+- **Menu theme:** a warm robot workshop (steel plates, hex nuts, bolts, lamp light). The owner disliked the neon sci-fi menus.
 - **Feel:** systems work like Returnal (time loop, dash, alt-fire, overheat timing, risky items, shops), but nothing is copied:
   no Returnal names, enemies, bosses, maps, guns, text or art. "Very similar, not the same."
 - **Co-op:** optional, same screen only. No online play.
@@ -80,4 +83,4 @@ In the browser console, `G._dbg` exposes the game's insides (`newRun`, `startFlo
 - Saved games store item and gun **ids**. Never rename ids (some, such as `gutvine`, no longer match the display name). Change `name` instead.
 - `p.overclockT`, `p.oh`, `p.meleeCd`, `p.altCd` and `p.dashT` are read by items. Don't rename them.
 - Everything is drawn and synthesised in code; there are no image or sound files. Keep it original.
-- Every push to a `claude/**` branch builds the .exe on GitHub (Actions → Build Windows exe → LOOPBORN-windows).
+- Every push to a `claude/**` branch builds the .exe on GitHub (Actions → Build Windows exe → NutsBoltz-windows).

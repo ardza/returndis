@@ -1,4 +1,4 @@
-// LOOPBORN — art.js
+// NUTS & BOLTZ — art.js
 // Procedural Canvas 2D art: cached room renders (floor, walls, doors, room motifs, block contact shadows),
 // 3/4-view blocks, door barriers, the animated exo-suit hero, dash trails, pickups, pedestals,
 // the exit rift and the aim cursor. Registers G.art (see src/CONTRACT.md). No images.

@@ -1,4 +1,4 @@
-// LOOPBORN desktop - preload bridge (contextIsolation + sandbox stay on).
+// NUTS & BOLTZ desktop - preload bridge (contextIsolation + sandbox stay on).
 // Exposes window.loopbornDesktop. Nothing here ever throws into the page.
 'use strict';
 

@@ -1,5 +1,5 @@
 /*
- * LOOPBORN — feats.js
+ * NUTS & BOLTZ — feats.js
  *
  * Achievements and the item unlocks they give.
  *
@@ -85,7 +85,7 @@
     { id: 'time_trial', cat: 'mastery', icon: 'timer', name: 'Time Trial', desc: 'Escape in under 25 minutes.', stat: 'winFast', goal: 1, give: ['character:10'] },
     { id: 'held_together', cat: 'mastery', icon: 'glitch', name: 'Held Together by Bugs', desc: 'Escape while carrying 3 or more glitched mods.', stat: 'winGlitched', goal: 1, give: ['character:8'] },
     { id: 'suit_up', cat: 'mastery', icon: 'jet', name: 'Suit Up', desc: 'Clear a room unhit at maximum Flow, using a vault and an Overclock.', stat: 'suitUp', goal: 1, give: ['character:18'] },
-    { id: 'loopborn', cat: 'mastery', icon: 'star', name: 'Loopborn', desc: 'Earn 35 other achievements.', stat: 'earned', goal: 35, give: ['character:17'] },
+    { id: 'loopborn', cat: 'mastery', icon: 'star', name: 'Nuts & Boltz', desc: 'Earn 35 other achievements.', stat: 'earned', goal: 35, give: ['character:17'] },
     // ---- co-op (trophies)
     { id: 'better_together', cat: 'coop', icon: 'duo', name: 'Better Together', desc: 'Clear 5 combat rooms with a partner.', stat: 'coopRooms', goal: 5, give: [] },
     { id: 'jump_start', cat: 'coop', icon: 'plus', name: 'Jump Start', desc: 'Revive a fallen partner.', stat: 'revives', goal: 1, give: [] },

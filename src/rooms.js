@@ -1,4 +1,4 @@
-// LOOPBORN — level design: room layouts, floor hazards and echo caches.
+// NUTS & BOLTZ — level design: room layouts, floor hazards and echo caches.
 // Core calls G.rooms.pick(room, floor, rng) once per room when a floor is generated, and
 // G.rooms.hazards[type].init/update/draw for the hazards a layout returns.
 //

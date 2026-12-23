@@ -1,5 +1,5 @@
 /*
- * LOOPBORN — story.js
+ * NUTS & BOLTZ — story.js
  *
  * The goal, in one sentence: beat the three guardians, bring back nine ship parts,
  * and fly the whole town of Tarry out of a Monday that keeps repeating.

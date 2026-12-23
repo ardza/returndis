@@ -1,5 +1,5 @@
 /*
- * LOOPBORN — audio.js
+ * NUTS & BOLTZ — audio.js
  *
  * Every sound in the game is synthesized at runtime with the Web Audio API.
  * No external assets.

@@ -27,7 +27,7 @@ back to back while surrounded; the flood rising behind the town clock; a hero sh
 | One | Tell them anyway. |
 | Odile | Bring me back something shiny. |
 | Narrator | From the makers of Monday. Comes, Monday. |
-| Narrator | LOOPBORN. Die. Breakfast. Repeat. |
+| Narrator | NUTS & BOLTZ. Die. Breakfast. Repeat. |
 
 **Voices:** made with the free Kokoro voice generator (`kokoro-onnx` on PyPI, model files from its GitHub releases). It has 54 voices in several accents,
 and pitch, speed and effects can be changed. Check its licence before release.

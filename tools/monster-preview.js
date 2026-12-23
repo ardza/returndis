@@ -196,7 +196,7 @@ function floorSheet(cfg) {
   const cv = document.createElement('canvas'); cv.width = W * S; cv.height = H * S;
   const g = cv.getContext('2d'); g.scale(S, S);
   MP.bg(g, W, H, fi);
-  MP.label(g, `LOOPBORN — ${title}: creatures (3/4 view, 2x)`, 24, 44, '#eefaf4', 26, 700);
+  MP.label(g, `NUTS & BOLTZ — ${title}: creatures (3/4 view, 2x)`, 24, 44, '#eefaf4', 26, 700);
   const POSES = [Math.PI / 2, 0, -Math.PI / 2, 0.6];
   types.forEach((t, i) => {
     const def = G.ENEMIES[t], y = top + i * rowH;
@@ -250,7 +250,7 @@ function floorSheet(cfg) {
   const save = (name, url) => { fs.writeFileSync(path.join(out, name), Buffer.from(url.split(',')[1], 'base64')); console.log('wrote', path.join(out, name)); };
   const fn = (f) => `(${f.toString()})`;
   if (todo.includes('windups')) {
-    const url = await p.evaluate(`${fn(windupSheet)}(${JSON.stringify(FLOORS.floor1.types)}, 0, 'LOOPBORN — wind-ups, The Verdant Wreck')`);
+    const url = await p.evaluate(`${fn(windupSheet)}(${JSON.stringify(FLOORS.floor1.types)}, 0, 'NUTS & BOLTZ — wind-ups, The Verdant Wreck')`);
     save('windups.png', url);
   }
   for (const k of ['floor1', 'floor2', 'floor3']) {

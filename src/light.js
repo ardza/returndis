@@ -1,4 +1,4 @@
-// LOOPBORN — dynamic lighting and screen atmosphere.
+// NUTS & BOLTZ — dynamic lighting and screen atmosphere.
 //   G.light.draw(ctx, v)  room coordinates, after the scene and before bullets / particles / text
 //   G.light.post(ctx, v)  screen coordinates, after the world and before the HUD
 //   G.light.quality       0 off, 1 low, 2 high

@@ -1,4 +1,4 @@
-// LOOPBORN — weapons. Fills G.WEAPONS (mutated in place: core holds the reference).
+// NUTS & BOLTZ — weapons. Fills G.WEAPONS (mutated in place: core holds the reference).
 //
 // Every gun is a sidegrade: roughly 85–125 single-target DPS at Mk I.
 // Firing stats `w` = { rate, dmg, speed, spread, count, size, life, pierce, explode, heat, home, bounce }

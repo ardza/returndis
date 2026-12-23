@@ -1,4 +1,4 @@
-// LOOPBORN — enemies.js
+// NUTS & BOLTZ — enemies.js
 // Regular enemy types, per-floor spawn pools and the three floor bosses.
 // Registers into G.ENEMIES, G.POOLS and G.BOSSES (see src/CONTRACT.md).
 //
@@ -680,58 +680,8 @@
     return [P(0, -0.35), P(0.35, -0.9), P(0.7, -0.75), P(1, 0), P(0.7, 0.75), P(0.35, 0.9), P(0, 0.35)];
   }
 
-  // ------------------------------------------------------------------
-  // Legacy flat (top-down) helpers, still used by the floor 1/2 creatures
-  // until they are rebuilt in the 3/4 rig.
-  // ------------------------------------------------------------------
-  function glow(ctx, col, x, y, r, scale, alpha) {
-    halo(ctx, col, x, y, r * 2.4 * (scale || 1), alpha == null ? 0.9 : alpha);
-  }
-  function polyPath(ctx, n, r, rot) {
-    ctx.beginPath();
-    for (let i = 0; i < n; i++) {
-      const a = rot + (i * TAU) / n;
-      if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-      else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-    }
-    ctx.closePath();
-  }
-  function starPath(ctx, n, ro, ri, rot) {
-    ctx.beginPath();
-    for (let i = 0; i < n * 2; i++) {
-      const a = rot + (i * Math.PI) / n;
-      const rr = i % 2 ? ri : ro;
-      if (i === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
-      else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
-    }
-    ctx.closePath();
-  }
-  function circlePath(ctx, x, y, r) {
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, TAU);
-  }
-  // Dark saturated fill + bright rim of the current path, with a tinted hit flash.
-  function neon(ctx, flash, col, fillA, lw) {
-    lw = lw || 2.5;
-    const m = mat(col);
-    ctx.fillStyle = m.dark;
-    ctx.fill();
-    ctx.fillStyle = G.hexA(col, (fillA == null ? 0.22 : fillA) * 0.8);
-    ctx.fill();
-    if (flash) {
-      const ga = ctx.globalAlpha;
-      ctx.globalAlpha = ga * 0.5;
-      ctx.fillStyle = m.flash;
-      ctx.fill();
-      ctx.globalAlpha = ga;
-    }
-    ctx.strokeStyle = col;
-    ctx.lineWidth = lw;
-    ctx.stroke();
-  }
-
   // ==================================================================
-  // FLOOR 0 — THE VERDANT WRECK  (3/4-view creatures)
+  // FLOOR 1 — THE VERDANT WRECK  (3/4-view creatures; floor index 0)
   // ==================================================================
 
   // --- Sporeling: hovering frilled spore-pod. Strafes at mid range; frills open, then an aimed 3-way fan. ---
@@ -925,7 +875,7 @@
         // light runs up the arm from base to tip, then the tip swells
         const lit = an.ant * (pts.length + 1);
         for (let i = 1; i < pts.length - 1; i++) {
-          if (i < lit) ell(pts[i], r * 0.1, r * 0.1, r * 0.1, 0, 0, MG, { glow: C.orange, bias: 2 });
+          if (i < lit) ell(pts[i], r * 0.1, r * 0.1, r * 0.1, 0, 0, MG, { glow: i + 1 >= lit ? C.orange : null, bias: 2 });
         }
         const ts = r * (0.14 + 0.34 * clamp(an.ant * 1.4 - 0.4, 0, 1));
         ell(pts[pts.length - 1], ts, ts, ts, 0, 0, an.ant > 0.3 ? MG : MO, { glow: an.ant > 0.3 ? C.orange : null, bias: 3 });
@@ -1156,7 +1106,7 @@
   };
 
   // ==================================================================
-  // FLOOR 2 — THE GLASS EXPANSE  (3/4-view creatures)
+  // FLOOR 2 — THE GLASS EXPANSE  (3/4-view creatures; floor index 1)
   // Rafi's mirror field, left running under the stars: bronze, sandstone,
   // amber glass. Bullets stay warm (ember / rose / hot pink / amber).
   // ==================================================================
@@ -1621,10 +1571,75 @@
   };
 
   // ==================================================================
-  // FLOOR 3 creatures (flat art; 3/4 rebuild next)
+  // FLOOR 3 — THE UNDERTOW  (3/4-view creatures; floor index 2)
+  // Drowned ruins at the bottom of the shaft: old time pooled like water.
+  // Inky blues, bruised violets, tarnished brass, bone. Bullets stay warm.
   // ==================================================================
 
-  // --- Lurewisp (floor 2): keeps away, launches slow homing orbs, then a quick fan. ---
+  // Oriented box from shaded polygons; only the faces turned to the camera are queued.
+  // c: centre offset; ax/ay/az: unit axes (offsets); hx/hy/hz: half sizes. Returns face centres.
+  function box(c, ax, ay, az, hx, hy, hz, m, bias, lw) {
+    const F = [[ax, hx, ay, hy, az, hz], [ay, hy, ax, hx, az, hz], [az, hz, ax, hx, ay, hy]];
+    for (const [n, hn, u, hu, v, hv] of F) {
+      for (const s of [-1, 1]) {
+        const nx = n.x * s, ny = n.y * s, nz = n.z * s;
+        if (ny + 0.6 * nz <= 0.01) continue;
+        const fc = { x: c.x + nx * hn, y: c.y + ny * hn, z: c.z + nz * hn };
+        poly([lin(lin(fc, u, 1, hu), v, 1, hv), lin(lin(fc, u, 1, -hu), v, 1, hv), lin(lin(fc, u, 1, -hu), v, 1, -hv), lin(lin(fc, u, 1, hu), v, 1, -hv)], m, bias || 0, lw);
+      }
+    }
+  }
+  // Project a circle in the plane (u, v) around p into a flat screen-point list.
+  function ring2(p, u, v, R, n, rot) {
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const a = (rot || 0) + (i * TAU) / n;
+      const q = lin(lin(p, u, 1, Math.cos(a) * R), v, 1, Math.sin(a) * R);
+      out.push(SX(q), SY(q));
+    }
+    return out;
+  }
+  function pathPts(g, P, close) {
+    g.beginPath();
+    g.moveTo(P[0], P[1]);
+    for (let i = 2; i < P.length; i += 2) g.lineTo(P[i], P[i + 1]);
+    if (close) g.closePath();
+  }
+
+  // --- Lurewisp: a drowned anglerfish that hangs in the dark. The lure on its stalk
+  // swells and draws back before it throws homing orbs; its jaw gapes before the fan. ---
+  const LURE_STALK = { n: 5, seg: 0.32, stiff: 5, wig: 0.15, wigP: 0.1, freq: 2, curlP: -0.38, floor: 4 };
+  const LURE_TAIL = { n: 4, seg: 0.34, stiff: 6, wig: 0.5, freq: 4, floor: 4 };
+  const LURE_M = { body: '#4a3a6e', belly: '#8a74a8', fin: '#6d4f8e', jaw: '#3a2c58', tooth: '#ebe0cc', stalk: '#5a4680' };
+  function lureThink(e, dt, rate) {
+    keepRange(e, dt, 290, 55, 60 * e.sd);
+    if (e.hitWall) e.sd = -e.sd;
+    e.face = lerpAng(e.face, aimAt(e), Math.min(1, dt * 4));
+    e.cd -= dt;
+    if (e.cd <= 0) {
+      if (!inRange(e)) e.cd = 0.4;
+      else {
+        e.cd = 2.8 / rate;
+        e.cd2 = 1.1 / rate;
+        const n = e.elite ? 3 : 2;
+        const a = aimAt(e);
+        const spread = n === 2 ? 1.1 : 1.0;
+        if (room(n)) {
+          for (let i = 0; i < n; i++) {
+            G.eShot(e.x, e.y, a + (i - (n - 1) / 2) * spread, 120, 10, C.orchid, { home: 2.2, homeT: 1.4, life: 6, dmg: 14 });
+          }
+        }
+        kick(e, 1.2);
+      }
+    }
+    if (e.cd2 > 0) {
+      e.cd2 -= dt;
+      if (e.cd2 <= 0) {
+        if (room(3)) G.fan(e.x, e.y, aimAt(e), 3, 0.2, 180, 6, C.gold);
+        kick(e, 0.7);
+      }
+    }
+  }
   G.ENEMIES.lurewisp = {
     name: 'Lurewisp', hp: 60, r: 13, speed: 55, color: C.orchid, bc: C.orchid, echo: 4,
     init(e) {
@@ -1632,51 +1647,125 @@
       e.cd2 = -1;
       e.sd = e.seed % 2 < 1 ? 1 : -1;
       e.face = 0;
+      A(e);
     },
     update(e, dt, rate) {
-      keepRange(e, dt, 290, 55, 60 * e.sd);
-      if (e.hitWall) e.sd = -e.sd;
-      e.face = lerpAng(e.face, aimAt(e), Math.min(1, dt * 4));
-      e.cd -= dt;
-      if (e.cd <= 0) {
-        if (!inRange(e)) e.cd = 0.4;
-        else {
-          e.cd = 2.8 / rate;
-          e.cd2 = 1.1 / rate;
-          const n = e.elite ? 3 : 2;
-          const a = aimAt(e);
-          const spread = n === 2 ? 1.1 : 1.0;
-          if (room(n)) {
-            for (let i = 0; i < n; i++) {
-              G.eShot(e.x, e.y, a + (i - (n - 1) / 2) * spread, 120, 10, C.orchid, { home: 2.2, homeT: 1.4, life: 6, dmg: 14 });
-            }
-          }
-        }
-      }
-      if (e.cd2 > 0) {
-        e.cd2 -= dt;
-        if (e.cd2 <= 0 && room(3)) G.fan(e.x, e.y, aimAt(e), 3, 0.2, 180, 6, C.gold);
-      }
+      const an = A(e);
+      lureThink(e, dt, rate);
+      an.antT = inRange(e) ? clamp(1 - e.cd / 0.7, 0, 1) : 0;
+      an.auxT = e.cd2 > 0 ? clamp(1 - e.cd2 / 0.45, 0, 1) : 0;
+      animate(e, dt, { face: e.face, turn: 10, stride: e.r * 2, antRate: 8, auxRate: 12 });
+      const z = G.ENEMIES.lurewisp.hover(e);
+      const r = e.r;
+      const pitch = 1.15 + 0.75 * an.ant - 1.1 * Math.max(0, an.rec);
+      const s0 = wpt(e, 0.15 * r, 0, z + 0.62 * r);
+      chain(e, 0, LURE_STALK, s0.x, s0.y, s0.z, an.face, pitch, dt, 0, 1 - an.ant);
+      const t0 = wpt(e, -0.8 * r, 0, z);
+      chain(e, 1, LURE_TAIL, t0.x, t0.y, t0.z, an.face + Math.PI, 0.1, dt, 1, 1 + clamp(an.spd / 60, 0, 1));
+    },
+    hover(e) {
+      const an = A(e);
+      return e.r * 1.9 + Math.sin(an.t * 1.7) * e.r * 0.2 + an.ant * e.r * 0.25;
     },
     draw(ctx, e) {
-      const r = e.r, f = e.flash > 0;
-      glow(ctx, C.orchid, e.x, e.y, r, 1);
+      const an = A(e), r = e.r, z = G.ENEMIES.lurewisp.hover(e);
+      const MB = mat(LURE_M.body), MBe = mat(LURE_M.belly), MF = mat(LURE_M.fin), MJ = mat(LURE_M.jaw), MT = mat(LURE_M.tooth), MS = mat(LURE_M.stalk);
+      shadow(ctx, e, r * 0.95, z);
+      chargeRing(ctx, e, r * 1.3, Math.max(an.ant, an.aux), an.aux > an.ant ? C.gold : C.orchid, an.t);
+      const jt = tremble(e, Math.max(an.ant, an.aux) * 0.8, 1.2);
       ctx.save();
-      ctx.translate(e.x, e.y);
-      ctx.rotate(e.face || 0);
-      ctx.beginPath();
-      ctx.moveTo(-r, 0);
-      ctx.quadraticCurveTo(0, -r * 1.2, r, 0);
-      ctx.quadraticCurveTo(0, r * 1.2, -r, 0);
-      ctx.closePath();
-      neon(ctx, f, C.orchid, 0.22, 2.5);
-      circlePath(ctx, r * 0.15, 0, r * 0.3);
-      neon(ctx, f, C.gold, 0.85, 1.5);
+      ctx.translate(jt.x, jt.y);
+      rig(ctx, e, an.face);
+      const bp = 0.25 * an.ant - 0.15 * an.aux; // rears up for the orbs, dips for the fan
+      // body: big round head, pale belly
+      ell(L(0, 0, z), r * 0.85, r * 0.72, r * 0.7, an.face, bp, MB);
+      ell(L(0.1 * r, 0, z - r * 0.32), r * 0.6, r * 0.5, r * 0.32, an.face, bp, MBe, { bias: -1 });
+      // jaw: underslung, gapes wide before the fan
+      const open = clamp(0.15 + 0.95 * an.aux + 0.3 * an.ant - 0.6 * Math.max(0, an.rec), 0, 1.1);
+      const jp = bp - 0.1 - open * 0.7;
+      const J0 = L(0.25 * r, 0, z - 0.25 * r);
+      const jf = L(Math.cos(jp), 0, Math.sin(jp));
+      if (open > 0.2) ell(L(0.55 * r, 0, z - 0.12 * r), r * 0.32, r * 0.42, r * 0.22 * open, an.face, bp, mat('#1a0f24'), { bias: 1 });
+      ell(add3(J0, jf, r * 0.45), r * 0.5, r * 0.55, r * 0.18, an.face, jp, MJ, { bias: 0.5 });
+      // teeth on lip and jaw
+      for (let k = 0; k < 5; k++) {
+        const b = (k - 2) * 0.22 * r;
+        const up = L(0.78 * r, b, z - 0.08 * r);
+        poly([add3(up, L(0, 1, 0), -r * 0.06), add3(up, L(0, 1, 0), r * 0.06), add3(up, L(0.2, 0, -1), r * 0.22)], MT, 3, 0.8);
+        const lo = add3(add3(J0, jf, r * 0.82), L(0, 1, 0), b * 0.9);
+        poly([add3(lo, L(0, 1, 0), -r * 0.05), add3(lo, L(0, 1, 0), r * 0.05), add3(lo, L(0, 0, 1), r * 0.18 * (0.4 + open))], MT, 3, 0.8);
+      }
+      // pectoral fins row slowly
+      for (const s of [-1, 1]) {
+        const a = 0.3 + Math.sin(an.t * 3 + (s > 0 ? 0 : 1)) * 0.35;
+        poly(leaf(L(-0.1 * r, s * 0.62 * r, z - 0.1 * r), L(-0.55, s * Math.cos(a) * 0.8, Math.sin(a) * 0.5), L(1, 0, 0), L(0, 0, 1), r * 0.8, r * 0.32, r * 0.05), MF, 0, 1.2);
+      }
+      // dorsal spines
+      for (let k = 0; k < 3; k++) {
+        const p = L(-(0.2 + 0.22 * k) * r, 0, z + (0.62 - 0.1 * k) * r);
+        poly([p, add3(p, L(-0.6, 0, 1), r * (0.35 - 0.06 * k)), add3(p, L(-1, 0, 0), r * 0.2)], MF, 0, 1.1);
+      }
+      // tail with a fan fin
+      const tc = an.ch[1];
+      if (tc) {
+        const pts = tc.map(off);
+        tube(pts, taper(pts.length, r * 0.42, r * 0.12), MB);
+        const p = pts[pts.length - 1], q = pts[pts.length - 2];
+        const dx = p.x - q.x, dy = p.y - q.y, dl = Math.hypot(dx, dy) || 1;
+        poly([p, { x: p.x + (dx / dl) * r * 0.6 - (dy / dl) * r * 0.1, y: p.y + (dy / dl) * r * 0.6 + (dx / dl) * r * 0.1, z: p.z + r * 0.45 }, { x: p.x + (dx / dl) * r * 0.35, y: p.y + (dy / dl) * r * 0.35, z: p.z }, { x: p.x + (dx / dl) * r * 0.6 + (dy / dl) * r * 0.1, y: p.y + (dy / dl) * r * 0.6 - (dx / dl) * r * 0.1, z: p.z - r * 0.45 }], MF, 0, 1.2);
+      }
+      // the lure: stalk + bulb; swells and brightens to throw
+      const sc = an.ch[0];
+      if (sc) {
+        const pts = sc.map(off);
+        tube(pts, taper(pts.length, r * 0.13, r * 0.06), MS);
+        const bs = r * (0.2 + 0.28 * an.ant);
+        ell(pts[pts.length - 1], bs, bs, bs * 1.1, 0, 0, an.ant > 0.4 ? mat(C.pale) : mat(C.orchid), { glow: C.orchid, bias: 3 });
+      }
+      // small milky eyes high on the head
+      for (const s of [-1, 1]) eye(L(0.5 * r, s * 0.42 * r, z + 0.32 * r), r * 0.11, L(0.6, s * 0.75, 0.4), '#e6d6ff', blink(e));
+      paint(ctx);
       ctx.restore();
+      e.artH = z + r * 1.5;
     },
   };
 
-  // --- Gyre (floor 2): counter-rotating twin spirals in on/off cycles. ---
+  // --- Gyre: a knot of old time. A drowned ammonite shell hanging between two tarnished
+  // rings that turn opposite ways. To charge, the rings swell and stand up like a
+  // gyroscope, their lanterns light and its tentacles flare; while firing they spin hard. ---
+  const GYRE_TEN = { n: 4, seg: 0.32, stiff: 6, wig: 0.35, wigP: 0.2, freq: 3, curlP: -0.15, floor: 3 };
+  const GYRE_M = { shell: '#b39a7e', band: '#6d5578', ring: '#a98448', ten: '#6a4f7a', lamp: '#ffb03a' };
+  function gyreThink(e, dt, rate) {
+    wander(e, dt, 20);
+    e.rot += dt * (e.on ? 2.4 : 0.6);
+    if (!e.on) {
+      e.cd -= dt;
+      if (e.cd <= 0) {
+        if (!inRange(e)) { e.cd = 0.4; return; }
+        e.on = true;
+        e.st = 2.0;
+        e.fire = 0;
+      }
+      return;
+    }
+    e.a += 1.9 * dt;
+    e.fire -= dt;
+    const arms = e.elite ? 3 : 2;
+    while (e.fire <= 0) {
+      e.fire += 0.16 / rate;
+      if (!room(arms * 2)) continue;
+      for (let k = 0; k < arms; k++) {
+        G.eShot(e.x, e.y, e.a + (k * TAU) / arms, 130, 6, C.amber);
+        G.eShot(e.x, e.y, -e.a + (k * TAU) / arms + Math.PI / arms, 130, 6, C.pink);
+      }
+    }
+    e.st -= dt;
+    if (e.st <= 0) {
+      e.on = false;
+      e.cd = 1.8 / rate;
+      kick(e, 0.8);
+    }
+  }
   G.ENEMIES.gyre = {
     name: 'Gyre', hp: 85, r: 17, speed: 20, color: C.amber, bc: C.amber, echo: 5,
     init(e) {
@@ -1685,53 +1774,125 @@
       e.a = Math.random() * TAU;
       e.fire = 0;
       e.rot = 0;
+      A(e);
     },
     update(e, dt, rate) {
-      wander(e, dt, 20);
-      e.rot += dt * (e.on ? 2.4 : 0.6);
-      if (!e.on) {
-        e.cd -= dt;
-        if (e.cd <= 0) {
-          if (!inRange(e)) { e.cd = 0.4; return; }
-          e.on = true;
-          e.st = 2.0;
-          e.fire = 0;
-        }
-        return;
-      }
-      e.a += 1.9 * dt;
-      e.fire -= dt;
-      const arms = e.elite ? 3 : 2;
-      while (e.fire <= 0) {
-        e.fire += 0.16 / rate;
-        if (!room(arms * 2)) continue;
-        for (let k = 0; k < arms; k++) {
-          G.eShot(e.x, e.y, e.a + (k * TAU) / arms, 130, 6, C.amber);
-          G.eShot(e.x, e.y, -e.a + (k * TAU) / arms + Math.PI / arms, 130, 6, C.pink);
-        }
-      }
-      e.st -= dt;
-      if (e.st <= 0) {
-        e.on = false;
-        e.cd = 1.8 / rate;
+      const an = A(e);
+      gyreThink(e, dt, rate);
+      an.antT = e.on ? 1 : inRange(e) ? clamp(1 - e.cd / 0.7, 0, 1) : 0;
+      an.auxT = e.on ? 1 : 0;
+      animate(e, dt, { turn: 2, stride: e.r * 2, antRate: 7, auxRate: 6 });
+      an.spin = (an.spin || 0) + dt * (0.6 + 1.2 * an.ant + 2.6 * an.aux);
+      const z = G.ENEMIES.gyre.hover(e), r = e.r;
+      for (let i = 0; i < 4; i++) {
+        const a = ((i - 1.5) / 1.5) * 0.9;
+        const p = wpt(e, r * 0.75, Math.sin(a) * r * 0.35, z - r * 0.15 + Math.cos(a) * r * 0.05 - r * 0.2);
+        chain(e, i, GYRE_TEN, p.x, p.y, p.z, an.face + a * 0.6, -0.9 + 0.8 * an.ant, dt, i, 1 + an.aux);
       }
     },
+    hover(e) {
+      const an = A(e);
+      return e.r * 2.0 + Math.sin(an.t * 1.3) * e.r * 0.15;
+    },
     draw(ctx, e) {
-      const r = e.r, f = e.flash > 0;
-      glow(ctx, C.amber, e.x, e.y, r, e.on ? 1.4 : 1);
+      const an = A(e), r = e.r, z = G.ENEMIES.gyre.hover(e);
+      const MS = mat(GYRE_M.shell), MBd = mat(GYRE_M.band), MR = mat(GYRE_M.ring), MT = mat(GYRE_M.ten), ML = mat(GYRE_M.lamp);
+      shadow(ctx, e, r * 1.1, z);
+      chargeRing(ctx, e, r * 1.6, an.ant * (1 - an.aux), C.amber, an.t);
+      if (an.ant > 0.05) halo(ctx, C.amber, e.x, e.y - z, r * (1.8 + an.ant), 0.35 * an.ant);
+      const jt = tremble(e, an.ant * (1 - an.aux) * 0.7, 1.2);
       ctx.save();
-      ctx.translate(e.x, e.y);
-      polyPath(ctx, 3, r * 0.95, e.rot);
-      neon(ctx, f, C.amber, 0.18, 2.5);
-      polyPath(ctx, 3, r * 0.95, -e.rot + Math.PI);
-      neon(ctx, f, C.pink, 0.18, 2.5);
-      polyPath(ctx, 6, r * 0.3, e.rot * 0.5);
-      neon(ctx, f, C.pale, e.on ? 0.9 : 0.5, 1.5);
+      ctx.translate(jt.x, jt.y);
+      rig(ctx, e, an.face);
+      // ammonite shell: chambers on a shrinking spiral in the forward/up plane
+      const S = L(-0.1 * r, 0, z + 0.15 * r);
+      for (let i = 0; i < 8; i++) {
+        const th = -0.35 + i * 0.75;
+        const R = r * 0.62 * Math.pow(0.84, i);
+        const s = r * 0.5 * Math.pow(0.83, i);
+        const p = lin(S, L(Math.cos(th), 0, Math.sin(th)), 1, R);
+        ell(p, s, s * 0.85, s, an.face, th + Math.PI / 2, i % 2 ? MBd : MS, { bias: -i * 0.1 });
+      }
+      // aperture rim, eye, tentacles
+      ell(L(0.55 * r, 0, z - 0.05 * r), r * 0.18, r * 0.45, r * 0.42, an.face, 0, MBd, { bias: 1 });
+      for (const c of an.ch) if (c) tube(c.map(off), taper(c.length, r * 0.16, r * 0.05), MT);
+      eye(L(0.72 * r, 0, z + 0.05 * r), r * (0.15 + 0.04 * an.ant), L(1, 0, 0.2), C.amber, an.ant > 0.2 ? 1 : blink(e));
+      // two counter-rotating rings; they swell and stand upright to charge
+      const RR = r * (1.25 + 0.3 * an.ant);
+      for (const s of [-1, 1]) {
+        const tilt = s * lerp(0.5, 1.05, an.ant);
+        const yaw = s * an.spin * 0.35;
+        const e1 = L(Math.cos(yaw), Math.sin(yaw) * Math.cos(tilt), Math.sin(yaw) * Math.sin(tilt));
+        const e2 = L(-Math.sin(yaw), Math.cos(yaw) * Math.cos(tilt), Math.cos(yaw) * Math.sin(tilt));
+        const P = [];
+        for (let j = 0; j <= 12; j++) {
+          const a = (j * TAU) / 12;
+          P.push(lin(lin(S, e1, 1, Math.cos(a) * RR), e2, 1, Math.sin(a) * RR));
+        }
+        const RW = [r * 0.13, r * 0.13, r * 0.13, r * 0.13, r * 0.13];
+        for (let q = 0; q < 3; q++) tube(P.slice(q * 4, q * 4 + 5), RW, MR);
+        // lanterns riding the ring
+        for (let k = 0; k < 3; k++) {
+          const a = s * an.spin * 1.6 + (k * TAU) / 3;
+          const p = lin(lin(S, e1, 1, Math.cos(a) * RR), e2, 1, Math.sin(a) * RR);
+          const ls = r * (0.13 + 0.07 * an.ant);
+          ell(p, ls, ls, ls * 1.2, 0, 0, an.ant > 0.3 ? mat(C.pale) : ML, { glow: an.ant > 0.3 ? (s > 0 ? C.amber : C.pink) : null, bias: 1 });
+        }
+      }
+      paint(ctx);
       ctx.restore();
+      e.artH = z + r * 1.4;
     },
   };
 
-  // --- Riptide (floor 2): chains three short telegraphed dashes, fan after each, ring at the end. ---
+  // --- Riptide: the black water that can't wait. A manta of ink skimming low with a whip
+  // tail. Wind-up: rears its front up and holds its wings high, back-spots and eyes
+  // light, then flashes and goes. It dashes with wings swept back, three times, then
+  // sags to the floor panting. ---
+  const RIP_TAIL = { n: 6, seg: 0.38, stiff: 6, wig: 0.35, freq: 5, floor: 3 };
+  const RIP_M = { body: '#262d50', belly: '#5a4474', fin: '#33305c', spot: '#ff3d6e', barb: '#e8dcf0' };
+  function ripThink(e, dt, rate) {
+    if (e.state === 'stalk') {
+      keepRange(e, dt, 200, 70, 50 * e.sd);
+      if (e.hitWall) e.sd = -e.sd;
+      e.face = lerpAng(e.face, aimAt(e), Math.min(1, dt * 5));
+      e.st -= dt;
+      if (e.st <= 0) {
+        if (!inRange(e)) e.st = 0.4;
+        else {
+          e.k = 0;
+          startWind(e, 0.55, 140, 300, 60);
+        }
+      }
+    } else if (e.state === 'wind') {
+      brake(e, dt, 10);
+      e.st -= dt;
+      if (e.st <= 0) e.state = 'dash';
+    } else if (e.state === 'dash') {
+      if (dashStep(e, dt, 600, 0.5)) {
+        e.k++;
+        const n = e.elite ? 7 : 5;
+        if (room(n)) G.fan(e.x, e.y, aimAt(e), n, 0.2, 180, 7, C.red);
+        G.particles(e.x, e.y, 8, C.red, 160, 0.35, 2);
+        kick(e, 1);
+        if (e.k >= 3) {
+          const m = e.elite ? 18 : 14;
+          if (room(m)) G.ring(e.x, e.y, m, Math.random() * TAU, 140, 7, C.rose);
+          e.state = 'recover';
+          e.st = 0.9;
+        } else {
+          startWind(e, 0.32, 140, 300, 60);
+        }
+      }
+    } else {
+      brake(e, dt, 8);
+      e.st -= dt;
+      if (e.st <= 0) {
+        e.state = 'stalk';
+        e.st = rnd(1.6, 2.4) / rate;
+      }
+    }
+  }
   G.ENEMIES.riptide = {
     name: 'Riptide', hp: 70, r: 14, speed: 70, color: C.red, bc: C.red, echo: 5,
     init(e) {
@@ -1740,66 +1901,91 @@
       e.k = 0;
       e.sd = e.seed % 2 < 1 ? 1 : -1;
       e.face = 0;
+      A(e);
     },
     update(e, dt, rate) {
-      if (e.state === 'stalk') {
-        keepRange(e, dt, 200, 70, 50 * e.sd);
-        if (e.hitWall) e.sd = -e.sd;
-        e.face = lerpAng(e.face, aimAt(e), Math.min(1, dt * 5));
-        e.st -= dt;
-        if (e.st <= 0) {
-          if (!inRange(e)) e.st = 0.4;
-          else {
-            e.k = 0;
-            startWind(e, 0.55, 140, 300, 60);
-          }
-        }
-      } else if (e.state === 'wind') {
-        brake(e, dt, 10);
-        e.st -= dt;
-        if (e.st <= 0) e.state = 'dash';
-      } else if (e.state === 'dash') {
-        if (dashStep(e, dt, 600, 0.5)) {
-          e.k++;
-          const n = e.elite ? 7 : 5;
-          if (room(n)) G.fan(e.x, e.y, aimAt(e), n, 0.2, 180, 7, C.red);
-          G.particles(e.x, e.y, 8, C.red, 160, 0.35, 2);
-          if (e.k >= 3) {
-            const m = e.elite ? 18 : 14;
-            if (room(m)) G.ring(e.x, e.y, m, Math.random() * TAU, 140, 7, C.rose);
-            e.state = 'recover';
-            e.st = 0.9;
-          } else {
-            startWind(e, 0.32, 140, 300, 60);
-          }
-        }
-      } else {
-        brake(e, dt, 8);
-        e.st -= dt;
-        if (e.st <= 0) {
-          e.state = 'stalk';
-          e.st = rnd(1.6, 2.4) / rate;
-        }
-      }
+      const an = A(e);
+      ripThink(e, dt, rate);
+      an.antT = e.state === 'wind' ? 1 : 0;
+      an.auxT = e.state === 'dash' ? 1 : 0;
+      an.tired = lerp(an.tired || 0, e.state === 'recover' ? 1 : 0, Math.min(1, dt * 5));
+      animate(e, dt, { face: e.face, turn: e.state === 'stalk' ? 8 : 20, stride: e.r * 2.5, antRate: 14, auxRate: 14, sref: 600 });
+      const z = G.ENEMIES.riptide.hover(e);
+      const p = wpt(e, -0.8 * e.r, 0, z);
+      chain(e, 0, RIP_TAIL, p.x, p.y, p.z, an.face + Math.PI, 0.1 + 0.3 * an.ant, dt, 0, 1 + an.aux);
+    },
+    hover(e) {
+      const an = A(e), tr = an.tired || 0;
+      return e.r * (0.8 + 0.45 * an.ant - 0.5 * tr) + Math.sin(an.t * 2.2) * e.r * 0.12 * (1 - tr);
     },
     draw(ctx, e) {
-      const r = e.r, t = e.t || 0, f = e.flash > 0;
-      if (e.state === 'wind') drawLane(ctx, e.x, e.y, e.tx, e.ty, 1 - e.st / e.wind, C.red, r * 2, t);
-      glow(ctx, C.red, e.x, e.y, r, 1);
+      const an = A(e), r = e.r, z = G.ENEMIES.riptide.hover(e), tr = an.tired || 0;
+      const MB = mat(RIP_M.body), MBe = mat(RIP_M.belly), MF = mat(RIP_M.fin), MSp = mat(RIP_M.spot), MBb = mat(RIP_M.barb);
+      const wk = e.state === 'wind' ? clamp(1 - e.st / e.wind, 0, 1) : 0;
+      if (e.state === 'wind') drawLane(ctx, e.x, e.y, e.tx, e.ty, wk, C.red, r * 2, an.t);
+      shadow(ctx, e, r * 1.4, z);
+      const jt = tremble(e, an.ant, 1.3);
       ctx.save();
-      ctx.translate(e.x, e.y);
-      ctx.rotate(e.face || 0);
-      for (let i = 0; i < 2; i++) {
-        const o = -i * r * 0.7;
-        ctx.beginPath();
-        ctx.moveTo(o + r * 1.3, 0);
-        ctx.lineTo(o - r * 0.4, r * 0.95);
-        ctx.lineTo(o - r * 0.05, 0);
-        ctx.lineTo(o - r * 0.4, -r * 0.95);
-        ctx.closePath();
-        neon(ctx, f, i ? C.rose : C.red, 0.3, 2.2);
+      ctx.translate(jt.x, jt.y);
+      rig(ctx, e, an.face);
+      const pit = 0.4 * an.ant - 0.12 * an.aux;
+      const zf = (a) => z + Math.sin(pit) * a; // front rises when rearing
+      // body
+      ell(L(0, 0, z), r * 0.9, r * 0.46, r * 0.26, an.face, pit, MB);
+      ell(L(0.05 * r, 0, z - r * 0.12), r * 0.7, r * 0.36, r * 0.12, an.face, pit, MBe, { bias: -1 });
+      // wings: flap at rest, held high to wind up, swept back to dash, slumped when tired
+      const fr = 5 - 2.5 * tr;
+      const amp = (1 - an.ant) * (1 - an.aux * 0.7) * (1 - tr * 0.5);
+      const hold = an.ant * r * 0.9 - tr * z * 0.9;
+      const sweep = an.aux * r * 0.9, span = 1 - 0.3 * an.aux;
+      for (const s of [-1, 1]) {
+        const f1 = Math.sin(an.t * fr) * r * 0.3 * amp + hold * 0.6;
+        const f2 = Math.sin(an.t * fr - 0.9) * r * 0.75 * amp + hold;
+        const F = L(0.5 * r, s * 0.3 * r, zf(0.5 * r));
+        const MFw = L((0.4 - 0.4 * an.aux) * r, s * 1.0 * r * span, zf(0.4 * r) + f1);
+        const M = L(-0.15 * r - sweep * 0.5, s * 1.15 * r * span, zf(-0.15 * r) + f1);
+        const T = L(-0.45 * r - sweep, s * 1.95 * r * span, Math.max(1, zf(-0.45 * r) + f2));
+        const Bk = L(-0.6 * r, s * 0.25 * r, zf(-0.6 * r));
+        poly([F, MFw, M, Bk], MF, 0, 1.4);
+        poly([MFw, T, M], MF, 0.2, 1.4);
       }
+      // cephalic horns curl in to dash
+      for (const s of [-1, 1]) {
+        const b0 = L(0.8 * r, s * 0.22 * r, zf(0.8 * r));
+        const cu = 0.15 + 0.3 * an.aux;
+        poly([b0, L(1.25 * r, s * (0.3 - cu * 0.3) * r, zf(1.2 * r) - r * 0.08), L(1.15 * r, s * (0.15 - cu * 0.2) * r, zf(1.1 * r) - r * 0.2), L(0.85 * r, s * 0.12 * r, zf(0.85 * r) - r * 0.1)], MF, 1, 1.2);
+      }
+      // glowing spots along the back light up in the wind-up
+      for (let k = 0; k < 4; k++) {
+        const s = r * (0.09 + 0.05 * an.ant);
+        ell(L((0.35 - k * 0.25) * r, (k % 2 ? 0.12 : -0.12) * r, zf((0.35 - k * 0.25) * r) + r * 0.22), s, s, s * 0.6, an.face, 0, MSp, { glow: an.ant > 0.3 || an.aux > 0.3 ? C.red : null, bias: 1 });
+      }
+      for (const s of [-1, 1]) eye(L(0.62 * r, s * 0.28 * r, zf(0.62 * r) + r * 0.16), r * (0.1 + 0.04 * an.ant), L(0.6, s * 0.7, 0.5), C.red, an.ant > 0.2 ? 1 : 1 - 0.6 * tr);
+      // whip tail with a barb
+      const c = an.ch[0];
+      if (c) {
+        const pts = c.map(off);
+        tube(pts, taper(pts.length, r * 0.2, r * 0.05), MB);
+        const p = pts[pts.length - 1], q = pts[pts.length - 2];
+        const dx = p.x - q.x, dy = p.y - q.y, dl = Math.hypot(dx, dy) || 1;
+        poly([{ x: p.x + (dx / dl) * r * 0.4, y: p.y + (dy / dl) * r * 0.4, z: p.z }, { x: p.x - (dy / dl) * r * 0.18, y: p.y + (dx / dl) * r * 0.18, z: p.z + r * 0.08 }, { x: p.x, y: p.y, z: p.z }, { x: p.x + (dy / dl) * r * 0.18, y: p.y - (dx / dl) * r * 0.18, z: p.z + r * 0.08 }], MBb, 1, 1.2);
+      }
+      paint(ctx);
       ctx.restore();
+      if (e.state === 'wind' && e.st < 0.1) flare(ctx, e.x, e.y - z, r * 1.3, 1 - e.st / 0.1, C.red);
+      // tired: bubbles of breath
+      if (tr > 0.3) {
+        const k = (an.t * 1.5) % 1;
+        ctx.save();
+        ctx.globalAlpha *= tr * (1 - k);
+        ctx.strokeStyle = '#e6d8f0';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(e.x + Math.cos(an.face) * r, e.y - z - r * 0.4 - k * r * 1.2, 2 + k * 3, 0, TAU);
+        ctx.stroke();
+        ctx.restore();
+      }
+      e.artH = z + r * (0.6 + 0.9 * an.ant);
     },
   };
 
@@ -2673,8 +2859,21 @@
   };
 
   // ==================================================================
-  // BOSS 2 — THE RECURRENT (floor 2)   (flat art; 3/4 rebuild pending)
+  // BOSS 2 — THE RECURRENT (floor 3)
+  // Really Tally, the kind old Loop Terminal, ten thousand years on: a hunched
+  // brass cabinet that tore itself off its bolts, cables trailing, a clock face
+  // stopped at 6:12, tally marks scratched down its side. Its two long arms cup
+  // one small warm light in front of it: Monday, still held shut.
+  // Wind-up: the key in its back spins, it straightens, and the arms lift wide
+  // (the light hangs alone). Phase 2: the dial glass cracks. Phase 3: the hands
+  // run backwards and the light it holds burns bright.
   // ==================================================================
+  const TALLY_CABLE = { n: 5, seg: 0.34, stiff: 3, wig: 0.15, freq: 1.2, floor: 3 };
+  const TALLY_COL = [
+    { brass: '#8c6c3e', panel: '#6a5844', patina: '#5e7a5e', dark: '#3a2e26', dial: '#e6dac0', cable: '#2e2a34', glow: C.magenta, held: C.gold },
+    { brass: '#93703a', panel: '#6e5640', patina: '#6a7a52', dark: '#3c2e22', dial: '#e8d6b0', cable: '#30282a', glow: C.gold, held: C.gold },
+    { brass: '#a48450', panel: '#7a6450', patina: '#7a8460', dark: '#44362a', dial: '#f2e6cc', cable: '#3a3034', glow: C.pale, held: C.pale },
+  ];
   const RECUR = {
     thresholds: [0.66, 0.33],
     speed: 75,
@@ -2682,6 +2881,23 @@
     phaseCol: [C.magenta, C.gold, C.pale],
     phaseCol2: [C.orange, C.pink, C.orange],
     phaseText: ['', 'THE LOOP TIGHTENS', 'IT WAS ALWAYS HERE'],
+    face(b) {
+      return b.dashAng != null ? b.dashAng : undefined;
+    },
+    anim(b, dt) {
+      const an = b.an, r = b.r;
+      const z0 = RECUR.lift(b);
+      for (let k = 0; k < 4; k++) {
+        const a = (k * TAU) / 4 + 0.6;
+        const p = wpt(b, Math.cos(a) * r * 0.45, Math.sin(a) * r * 0.45, z0 - r * 0.2);
+        chain(b, k, TALLY_CABLE, p.x, p.y, p.z, an.face + Math.PI + (k - 1.5) * 0.5, -1.0, dt, k * 1.3);
+      }
+      an.key = (an.key || 0) + dt * (0.5 + 9 * (b.cur ? 0.3 : an.ant) + 2 * an.aux);
+    },
+    lift(b) {
+      const an = A(b);
+      return b.r * (0.55 + 0.1 * Math.sin(an.t * 1.1) + 0.15 * an.ant);
+    },
     phases: [
       [
         spiral({ arms: 3, iv: 0.12, spin: 1.3, speed: 140, r: 7, col: C.magenta, col2: C.gold, counter: true, dur: 3.4 }),
@@ -2717,40 +2933,237 @@
       ],
     ],
   };
-  const RECUR_COLS = [
-    [C.violet, C.magenta],
-    [C.magenta, C.gold],
-    [C.gold, C.pale],
-  ];
   G.BOSSES[2] = {
     name: 'THE RECURRENT', title: 'That Which Was Always Here', hp: 3000, r: 48,
     color: C.violet, bc: C.magenta,
     init(b) { bossInit(b); },
     update(b, dt, rate) { bossUpdate(b, dt, rate, RECUR); },
     draw(ctx, b) {
-      const r = b.r, t = b.rot || 0, f = b.flash > 0, ph = Math.min(b.phase || 0, 2);
-      const [c1, c2] = RECUR_COLS[ph];
+      const an = A(b), r = b.r, ph = Math.min(b.phase || 0, 2), P = TALLY_COL[ph];
+      const MBr = mat(P.brass), MPn = mat(P.panel), MPt = mat(P.patina), MDk = mat(P.dark), MCb = mat(P.cable), MDl = mat(P.dial);
+      const w = b.cur ? 0 : an.ant, coil = an.aux, act = b.cur ? an.ant : 0;
+      const z0 = RECUR.lift(b);
       drawBossTele(ctx, b);
-      glow(ctx, c2, b.x, b.y, r, 1.1);
+      shadow(ctx, b, r * 1.5, z0 * 0.4);
+      chargeRing(ctx, b, r * 1.5, Math.max(w, coil), P.glow, an.t);
+      const jt = tremble(b, Math.max(w, coil) * 0.8, 1.6);
       ctx.save();
-      ctx.translate(b.x, b.y);
-      polyPath(ctx, 12, r * 1.1, t * 0.3);
-      neon(ctx, f, c1, 0.1, 3);
-      starPath(ctx, 7, r * 0.85, r * 0.5, -t * 0.5);
-      neon(ctx, f, c2, 0.16, 2.5);
-      polyPath(ctx, 3, r * 0.45, t * 1.2);
-      neon(ctx, f, c1, 0.25, 2);
-      circlePath(ctx, 0, 0, r * 0.17);
-      neon(ctx, f, C.pale, 0.95, 2);
-      ctx.restore();
-      const n = 3 + ph * 2;
-      for (let i = 0; i < n; i++) {
-        const a = t * (0.7 + ph * 0.2) + (i * TAU) / n;
-        circlePath(ctx, b.x + Math.cos(a) * r * 1.75, b.y + Math.sin(a) * r * 1.75, 7);
-        neon(ctx, f, c2, 0.15, 2);
+      ctx.translate(jt.x, jt.y);
+      rig(ctx, b, an.face);
+      // severed cables dragging on the floor
+      for (let k = 0; k < 4; k++) {
+        const c = an.ch[k];
+        if (!c) continue;
+        const pts = c.map(off);
+        tube(pts, taper(pts.length, r * 0.13, r * 0.08), MCb);
+        ell(pts[pts.length - 1], r * 0.1, r * 0.1, r * 0.08, 0, 0, MBr, { bias: 1 });
       }
-      drawSummonFx(ctx, b, c2);
-      drawPhaseFx(ctx, b, c2);
+      // pedestal, still wearing its torn bolt plate
+      ell(L(0, 0, z0), r * 0.62, r * 0.62, r * 0.28, an.face, 0, MDk);
+      for (let k = 0; k < 5; k++) {
+        const a = (k * TAU) / 5 + 0.4;
+        ell(L(Math.cos(a) * r * 0.55, Math.sin(a) * r * 0.55, z0 - r * 0.12), r * 0.07, r * 0.07, r * 0.12, an.face, 0, MBr);
+      }
+      // cabinet: hunched forward, straightens to attack, leans in to dash
+      const h = 0.24 - 0.2 * w + 0.15 * coil - 0.08 * an.rec;
+      const ax = L(Math.cos(h), 0, -Math.sin(h)), ay = L(0, 1, 0), az = L(Math.sin(h), 0, Math.cos(h));
+      const hx = r * 0.5, hy = r * 0.78, hz = r * 0.98;
+      const Cb = lin(L(0, 0, z0 + r * 0.25), az, 1, hz);
+      box(Cb, ax, ay, az, hx, hy, hz, MPn, 0, 2);
+      // brass corner posts and a patina skirt
+      for (const sx of [-1, 1]) {
+        for (const sy of [-1, 1]) {
+          const base = lin(lin(Cb, ax, 1, sx * hx), ay, 1, sy * hy);
+          tube([lin(base, az, 1, -hz), lin(base, az, 1, hz)], [r * 0.13, r * 0.13], MBr, 1);
+        }
+      }
+      box(lin(Cb, az, 1, -hz * 0.82), ax, ay, az, hx * 1.06, hy * 1.04, hz * 0.18, MPt, 0.5, 1.5);
+      // roof cap, status lamp and a little bell
+      const top = lin(Cb, az, 1, hz);
+      ell(lin(top, az, 1, r * 0.08), r * 0.58, r * 0.85, r * 0.26, an.face, h, MBr);
+      const lampC = lin(top, az, 1, r * 0.38);
+      const lampS = r * (0.14 + 0.08 * w + 0.05 * Math.sin(an.t * 3));
+      ell(lampC, lampS, lampS, lampS * 1.1, 0, 0, mat(P.glow), { glow: P.glow, bias: 1 });
+      // barnacles
+      for (const [a, b2, c2] of [[0.9, -0.7, -0.6], [0.9, 0.55, -0.75], [0.6, 0.8, -0.3], [-0.2, -0.85, -0.65], [0.95, 0.2, -0.8]]) {
+        ell(lin(lin(lin(Cb, ax, 1, a * hx), ay, 1, b2 * hy), az, 1, c2 * hz), r * 0.08, r * 0.08, r * 0.07, an.face, 0, MDl, { bias: 2 });
+      }
+      // wind-up key in its back: turns slowly, spins hard before an attack
+      const kc = lin(lin(Cb, ax, 1, -hx - r * 0.1), az, 1, r * 0.25);
+      const kk = an.key || 0;
+      tube([lin(Cb, ax, 1, -hx), lin(kc, ax, 1, -r * 0.2)], [r * 0.1, r * 0.1], MBr);
+      for (const s of [-1, 1]) {
+        const d = lin(ay, az, Math.cos(kk) * s, Math.sin(kk) * s);
+        ell(lin(lin(kc, ax, 1, -r * 0.28), d, 1, r * 0.22), r * 0.05, r * 0.2, r * 0.14, an.face, 0, MBr, { bias: 1 });
+      }
+      // side faces: a turning gear and ten thousand years of tally marks
+      for (const s of [-1, 1]) {
+        const n = L(0, s, 0);
+        if (n.y + 0.6 * n.z <= 0.01) continue;
+        const fc = lin(Cb, ay, 1, s * (hy + 1));
+        const gc = lin(lin(fc, az, 1, hz * 0.4), ax, 1, -hx * 0.2);
+        const spin = b.rot * (0.6 + 2 * an.ant) * s * (ph === 2 ? -2 : 1);
+        const gear = [];
+        for (let i = 0; i < 24; i++) {
+          const a = spin + (i * TAU) / 24, R = r * (i % 2 ? 0.3 : 0.37);
+          const q = lin(lin(gc, ax, 1, Math.cos(a) * R), az, 1, Math.sin(a) * R);
+          gear.push(SX(q), SY(q));
+        }
+        const hub = ring2(gc, ax, az, r * 0.1, 10);
+        const marks = [];
+        for (let i = 0; i < 18; i++) {
+          const g5 = (i / 5) | 0, j = i % 5;
+          const x0 = -hx * 0.8 + (i - g5) * hx * 0.09 + g5 * hx * 0.15;
+          const p0 = lin(lin(fc, ax, 1, x0), az, 1, -hz * 0.15), p1 = lin(lin(fc, ax, 1, x0), az, 1, -hz * 0.5);
+          if (j === 4) {
+            const a0 = lin(lin(fc, ax, 1, x0 - hx * 0.4), az, 1, -hz * 0.2), a1 = lin(lin(fc, ax, 1, x0 + hx * 0.05), az, 1, -hz * 0.45);
+            marks.push(SX(a0), SY(a0), SX(a1), SY(a1));
+          } else marks.push(SX(p0), SY(p0), SX(p1), SY(p1));
+        }
+        const brass = MBr;
+        custom(DEP(fc) + 2, (g) => {
+          pathPts(g, gear, true);
+          g.fillStyle = brass.lv[3];
+          g.fill();
+          g.strokeStyle = brass.line;
+          g.lineWidth = 1.5;
+          g.stroke();
+          pathPts(g, hub, true);
+          g.fillStyle = brass.dark;
+          g.fill();
+          g.strokeStyle = 'rgba(240,228,200,0.55)';
+          g.lineWidth = 1.3;
+          g.beginPath();
+          for (let i = 0; i < marks.length; i += 4) { g.moveTo(marks[i], marks[i + 1]); g.lineTo(marks[i + 2], marks[i + 3]); }
+          g.stroke();
+        });
+      }
+      // clock face, stopped at 6:12; the minute hand strains forward and slips back
+      const vis = ax.y + 0.6 * ax.z;
+      const D = lin(lin(Cb, ax, 1, hx + 1), az, 1, hz * 0.22);
+      const DR = r * 0.56;
+      if (vis > -0.05) {
+        const rim = ring2(D, ay, az, DR * 1.1, 28), face = ring2(D, ay, az, DR, 28);
+        const ticks = [];
+        for (let i = 0; i < 12; i++) {
+          const a = (i * TAU) / 12;
+          const p0 = lin(lin(D, ay, 1, Math.sin(a) * DR * 0.78), az, 1, Math.cos(a) * DR * 0.78);
+          const p1 = lin(lin(D, ay, 1, Math.sin(a) * DR * 0.92), az, 1, Math.cos(a) * DR * 0.92);
+          ticks.push(SX(p0), SY(p0), SX(p1), SY(p1));
+        }
+        const t = an.t;
+        const slip = (t * 0.8) % 1;
+        const strain = slip < 0.85 ? (slip / 0.85) * 0.06 : 0.06 * (1 - (slip - 0.85) / 0.15);
+        const back = ph === 2 ? -t * 2.2 : 0;
+        const hands = [
+          [((6 + 12 / 60) / 12) * TAU + back * 0.083, DR * 0.5, 3.2],
+          [(12 / 60) * TAU + strain + back, DR * 0.78, 2.2],
+          [((Math.floor(t * 2) % 2) / 60) * TAU + back * 6, DR * 0.85, 1],
+        ].map(([a, len, lw]) => {
+          const p = lin(lin(D, ay, 1, Math.sin(a) * len), az, 1, Math.cos(a) * len);
+          return [SX(p), SY(p), lw];
+        });
+        const cx = SX(D), cy = SY(D), cracked = ph >= 1, dialM = MDl, brass = MBr;
+        const cr = [[0.1, 0.9, -0.6], [0.3, -0.9, 0.2], [-0.2, 0.1, 0.95]].map(([a, bb, c3]) => {
+          const p0 = lin(lin(D, ay, 1, a * DR * 0.2), az, 1, c3 * DR * 0.1);
+          const p1 = lin(lin(D, ay, 1, bb * DR * 0.95), az, 1, c3 * DR * 0.9);
+          return [SX(p0), SY(p0), SX(p1), SY(p1)];
+        });
+        custom(DEP(D) + r * 0.6, (g) => {
+          pathPts(g, rim, true);
+          g.fillStyle = brass.lv[4];
+          g.fill();
+          g.strokeStyle = brass.line;
+          g.lineWidth = 2;
+          g.stroke();
+          pathPts(g, face, true);
+          g.fillStyle = dialM.lite;
+          g.fill();
+          g.strokeStyle = 'rgba(60,40,24,0.6)';
+          g.lineWidth = 1.2;
+          g.stroke();
+          g.strokeStyle = '#3a2a1c';
+          g.lineWidth = 1.6;
+          g.beginPath();
+          for (let i = 0; i < ticks.length; i += 4) { g.moveTo(ticks[i], ticks[i + 1]); g.lineTo(ticks[i + 2], ticks[i + 3]); }
+          g.stroke();
+          for (const [x, y, lw] of hands) {
+            g.strokeStyle = lw < 1.5 ? '#b0283e' : '#241810';
+            g.lineWidth = lw;
+            g.beginPath();
+            g.moveTo(cx, cy);
+            g.lineTo(x, y);
+            g.stroke();
+          }
+          if (cracked) {
+            g.strokeStyle = 'rgba(255,255,255,0.7)';
+            g.lineWidth = 1;
+            g.beginPath();
+            for (const [x0, y0, x1, y1] of cr) { g.moveTo(x0, y0); g.lineTo((x0 + x1) / 2 + 3, (y0 + y1) / 2 - 2); g.lineTo(x1, y1); }
+            g.stroke();
+          }
+        });
+        // the eye at the hub of the hands
+        eye(lin(D, ax, 1, r * 0.04), r * (0.1 + 0.04 * w), ax, P.glow, w > 0.2 ? 1 : blink(b) * (ph === 2 ? 0.8 : 0.6));
+      }
+      // long arms: cupping the held light at rest, lifting wide to wind up
+      const hold = clamp(1 - w * 1.2 - act * 0.6 - coil, 0, 1);
+      const sad = 0.06 * Math.sin(an.t * 0.9);
+      for (const s of [-1, 1]) {
+        const sh = lin(lin(Cb, ay, 1, s * (hy + r * 0.12)), az, 1, hz * 0.45);
+        const rest = L(r * 0.95, s * r * 0.3, z0 + r * (0.85 + sad));
+        const up = L(r * 0.3, s * r * 1.7, z0 + r * 2.9);
+        const mid = L(r * 1.0, s * r * 1.35, z0 + r * 1.7);
+        const tuck = L(r * 1.15, s * r * 0.7, z0 + r * 0.5);
+        let hand = lin(rest, up, 1 - w, w);
+        hand = lin(hand, mid, 1 - act, act);
+        hand = lin(hand, tuck, 1 - coil, coil);
+        const elbow = ik(sh, hand, r * 1.05, r * 1.05);
+        // outward elbow
+        const el = lin(elbow, ay, 1, s * r * 0.35);
+        tube([sh, el, hand], [r * 0.22, r * 0.18, r * 0.14], MBr);
+        ell(sh, r * 0.2, r * 0.2, r * 0.2, an.face, 0, MPt);
+        ell(el, r * 0.14, r * 0.14, r * 0.14, an.face, 0, MPt);
+        // two-fingered grip: closed round the light, open wide to attack
+        const open = clamp(0.2 + 0.9 * (1 - hold) - 0.4 * an.rec, 0, 1);
+        const fd = L(0.9, -s * 0.2, -0.1);
+        for (const f of [-1, 1]) {
+          const fa = f * (0.25 + 0.6 * open);
+          const d = lin(fd, L(0, 0, 1), Math.cos(fa), Math.sin(fa));
+          const k1 = add3(hand, d, r * 0.3);
+          tube([hand, k1, add3(k1, lin(fd, L(0, 0, 1), 1, -f * 0.6 * (1 - open)), r * 0.22)], [r * 0.1, r * 0.08, r * 0.05], MBr, 1);
+        }
+      }
+      // the held light (Monday): cupped close at rest, hangs alone when the hands let go
+      const HL = L(r * (1.15 + 0.1 * w), 0, z0 + r * (0.95 + 0.3 * w + sad));
+      const hs = r * (0.17 + 0.05 * Math.sin(an.t * 2.4) + 0.1 * ph + 0.06 * w);
+      ell(HL, hs, hs, hs, 0, 0, mat(C.pale), { glow: P.held, bias: 4 });
+      // later phases: plates of tally marks drift round it
+      const np = ph === 0 ? 0 : 2 + ph * 2;
+      const plates = [];
+      for (let k = 0; k < np; k++) {
+        const a = b.rot * (0.5 + 0.15 * ph) + (k * TAU) / np;
+        const p = L(Math.cos(a - an.face) * r * 1.95, Math.sin(a - an.face) * r * 1.95, z0 + r * (1.3 + 0.4 * Math.sin(a * 2)));
+        const tng = L(-Math.sin(a - an.face), Math.cos(a - an.face), 0);
+        poly([lin(lin(p, tng, 1, -r * 0.22), L(0, 0, 1), 1, -r * 0.13), lin(lin(p, tng, 1, r * 0.22), L(0, 0, 1), 1, -r * 0.13), lin(lin(p, tng, 1, r * 0.22), L(0, 0, 1), 1, r * 0.13), lin(lin(p, tng, 1, -r * 0.22), L(0, 0, 1), 1, r * 0.13)], MBr, 0, 1.3);
+        plates.push([SX(p), SY(p), DEP(p)]);
+      }
+      for (const [x, y, d] of plates) {
+        custom(d + 1, (g) => {
+          g.strokeStyle = 'rgba(255,240,210,0.8)';
+          g.lineWidth = 1;
+          g.beginPath();
+          for (let i = 0; i < 4; i++) { g.moveTo(x - 6 + i * 3, y - 4); g.lineTo(x - 6 + i * 3, y + 4); }
+          g.moveTo(x - 8, y + 3); g.lineTo(x + 5, y - 3);
+          g.stroke();
+        });
+      }
+      paint(ctx);
+      ctx.restore();
+      if (ph === 2) halo(ctx, P.held, b.x, b.y - z0 - r * 1.2, r * 2.4, 0.3);
+      drawSummonFx(ctx, b, P.glow);
+      drawPhaseFx(ctx, b, P.glow);
+      b.artH = z0 + r * (2.5 + 0.9 * w);
     },
   };
 })();

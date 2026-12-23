@@ -1,11 +1,11 @@
 {
-  "name": "loopborn",
-  "productName": "LOOPBORN",
+  "name": "nuts-and-boltz",
+  "productName": "NutsBoltz",
   "version": "0.1.0",
-  "description": "LOOPBORN - a neon roguelike shooter with local co-op",
+  "description": "Nuts & Boltz - a robot roguelike shooter with same-screen co-op",
   "private": true,
   "main": "desktop/main.js",
-  "author": "LOOPBORN",
+  "author": "Nuts & Boltz",
   "license": "UNLICENSED",
   "repository": {
     "type": "git",
@@ -14,7 +14,7 @@
   "scripts": {
     "start": "electron .",
     "dist:win": "electron-builder --win portable nsis --x64 --publish never",
-    "pack:win": "electron-packager . LOOPBORN --platform=win32 --arch=x64 --out=dist --overwrite --asar --icon=desktop/icon.ico --ignore=\"^/(dist|out|\\.github|\\.gitignore)\" --ignore=\"\\.md$\" && cd dist && bestzip LOOPBORN-win32-x64.zip LOOPBORN-win32-x64"
+    "pack:win": "electron-packager . NutsBoltz --platform=win32 --arch=x64 --out=dist --overwrite --asar --icon=desktop/icon.ico --ignore=\"^/(dist|out|\\.github|\\.gitignore)\" --ignore=\"\\.md$\" && cd dist && bestzip NutsBoltz-win32-x64.zip NutsBoltz-win32-x64"
   },
   "devDependencies": {
     "@electron/packager": "20.3.1",
@@ -23,9 +23,9 @@
     "electron-builder": "26.18.0"
   },
   "build": {
-    "appId": "com.loopborn.game",
-    "productName": "LOOPBORN",
-    "artifactName": "LOOPBORN-${version}-${arch}.${ext}",
+    "appId": "com.nutsboltz.game",
+    "productName": "NutsBoltz",
+    "artifactName": "NutsBoltz-${version}-${arch}.${ext}",
     "directories": {
       "output": "dist"
     },
@@ -54,12 +54,13 @@
       "icon": "desktop/icon.ico"
     },
     "portable": {
-      "artifactName": "LOOPBORN-${version}-${arch}-portable.${ext}"
+      "artifactName": "NutsBoltz-${version}-${arch}-portable.${ext}"
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "artifactName": "LOOPBORN-${version}-${arch}-setup.${ext}"
+      "artifactName": "NutsBoltz-${version}-${arch}-setup.${ext}",
+      "shortcutName": "Nuts & Boltz"
     }
   }
 }

@@ -1,4 +1,4 @@
-# LOOPBORN
+# Nuts & Boltz
 
 *Every death is a return.*
 
@@ -31,14 +31,14 @@ Saving mid-fight restarts that fight when you load. The game also keeps one auto
 
 ## Desktop version (Windows .exe)
 
-LOOPBORN runs in any modern browser, and it also ships as a desktop app built with
+Nuts & Boltz runs in any modern browser, and it also ships as a desktop app built with
 [Electron](https://www.electronjs.org/). The desktop app is the same `index.html` + `src/*.js`
 in its own window. It adds a few desktop-only features:
 
 - **F11** or **Alt+Enter** toggles fullscreen. **Ctrl+Shift+I** opens the developer tools.
-- Saves are files in `%APPDATA%\LOOPBORN\saves\`. Each save is written to a temp file
+- Saves are files in `%APPDATA%\NutsBoltz\saves\`. Each save is written to a temp file
   first and the previous copy is kept as a `.bak`, so a crash or power cut can't wipe progress.
-- Errors and crashes are logged to `%APPDATA%\LOOPBORN\logs\loopborn.log`.
+- Errors and crashes are logged to `%APPDATA%\NutsBoltz\logs\loopborn.log`.
 - If the game crashes, it reloads itself, at most 3 times a minute. After that it shows a
   message with the log path. If the graphics driver keeps crashing, the game restarts
   once with hardware acceleration off.
@@ -51,7 +51,7 @@ You need [Node.js](https://nodejs.org/) 22.12 or newer.
 
 ```bash
 npm install     # once; downloads Electron
-npm start       # opens LOOPBORN in a desktop window
+npm start       # opens Nuts & Boltz in a desktop window
 ```
 
 ### Build the Windows .exe on Windows
@@ -63,13 +63,13 @@ npm run dist:win
 
 This writes two files to `dist/`:
 
-- `LOOPBORN-<version>-x64-portable.exe` is a single file you can run from anywhere,
+- `NutsBoltz-<version>-x64-portable.exe` is a single file you can run from anywhere,
   with no install. It unpacks itself on each start, so it takes a few seconds to open.
-- `LOOPBORN-<version>-x64-setup.exe` is a normal installer with Start-menu and
+- `NutsBoltz-<version>-x64-setup.exe` is a normal installer with Start-menu and
   desktop shortcuts and an uninstaller.
 
 If electron-builder gives you trouble, `npm run pack:win` is a simpler fallback. It
-writes the `dist/LOOPBORN-win32-x64/` folder (run `LOOPBORN.exe` inside it) and a `.zip`
+writes the `dist/NutsBoltz-win32-x64/` folder (run `NutsBoltz.exe` inside it) and a `.zip`
 of that folder.
 
 The builds are not code-signed, so Windows SmartScreen may say *"Windows protected your
@@ -85,7 +85,7 @@ on GitHub's Windows machines:
 
 1. Open the repository on GitHub and go to the **Actions** tab.
 2. Click **Build Windows exe** on the left, then the newest run with a green check.
-3. Under **Artifacts** at the bottom, download **LOOPBORN-windows**. It is a .zip with
+3. Under **Artifacts** at the bottom, download **NutsBoltz-windows**. It is a .zip with
    both .exe files inside. You must be signed in to GitHub to download it.
 
 To start a build by hand, go to **Actions → Build Windows exe → Run workflow**. When you

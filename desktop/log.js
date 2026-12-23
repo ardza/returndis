@@ -1,4 +1,4 @@
-// LOOPBORN desktop - tiny crash/error log in userData/logs/loopborn.log.
+// NUTS & BOLTZ desktop - tiny crash/error log in userData/logs/loopborn.log.
 // Synchronous on purpose: lines must reach disk even if the process dies next.
 'use strict';
 

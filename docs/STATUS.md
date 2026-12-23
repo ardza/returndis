@@ -1,4 +1,4 @@
-# LOOPBORN: status and to-do
+# NUTS & BOLTZ: status and to-do
 
 Last updated 2026-12-23 (UTC). Branch: `claude/relaxed-einstein-16n2w5`. Everything is committed there; `main` is still nearly empty.
 Design decisions are in `CLAUDE.md`; how the files connect is in `src/CONTRACT.md`.
@@ -42,8 +42,9 @@ still holding Monday shut so everyone can get out. The robots were built on the 
 
 1. **Characters:** polish the animations (slide vault, melee, dash) and lower the drawing cost in `hero.js`.
    Core, the locker and achievements already use this layout. Show the owner the sheet.
-2. **Monsters:** redraw floor 3 (Lurewisp, Gyre, Riptide and THE RECURRENT) in the same
-   3/4-view creature style as floors 1 and 2 (`enemies.js` has the rig; set `e.artH`). Extend `TYPES` in `tools/monster-preview.js`.
+2. **Menu theme and Steel Boy:** menus are being redone as a warm robot workshop (`ui.js` first, then `feats.js` and `story.js`). Steel Boy is being
+   redrawn closer to the owner's reference: smooth helmet, gold faceplate, round chest light, nothing on top of the head.
+   Monsters are all redrawn. Riptide and Cinderwisp are small at game size; make them bigger if they are hard to see.
 3. **Drawing speed.** Measure on a real graphics card. In software rendering, robots cost about 3 ms each and lighting 14 to 21 ms at 2x size.
    Ideas: fewer faces per robot part, merge the dark joints, lower light quality. Players can lower the lighting in Options.
    The automatic quality drop is untested.

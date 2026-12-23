@@ -1,7 +1,8 @@
-// LOOPBORN - Electron main process.
+// Nuts & Boltz - Electron main process.
 // Wraps the plain HTML/JS game (index.html + src/*.js) in a desktop window.
 'use strict';
 
+const fs = require('fs');
 const path = require('path');
 const { app, BrowserWindow, Menu, shell, dialog, ipcMain, powerSaveBlocker } = require('electron');
 const log = require('./log');
@@ -26,14 +27,24 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 // not count as a user gesture for Chromium's autoplay policy).
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
+// The game used to be called LOOPBORN and kept its saves under that name. Copy them over once; the old folder is left alone.
+function bringOldSaves() {
+  try {
+    const now = path.join(app.getPath('userData'), 'saves');
+    const old = path.join(app.getPath('appData'), 'LOOPBORN', 'saves');
+    if (!fs.existsSync(now) && fs.existsSync(old)) fs.cpSync(old, now, { recursive: true });
+  } catch { /* start with fresh saves rather than not at all */ }
+}
+
 // Only one copy of the game at a time; a second launch focuses the first.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  bringOldSaves();
   log.init(app.getPath('userData'));
   saves.init(app.getPath('userData'), log);
   log.info(
-    `LOOPBORN ${app.getVersion()} starting; electron ${process.versions.electron}, ${process.platform} ${process.arch}`,
+    `Nuts & Boltz ${app.getVersion()} starting; electron ${process.versions.electron}, ${process.platform} ${process.arch}`,
     `packaged=${app.isPackaged}`,
     SAFE_MODE ? 'SAFE MODE (no hardware acceleration)' : '',
     GPU_FALLBACK ? 'GPU FALLBACK (relaunched after GPU crashes)' : ''
@@ -107,8 +118,8 @@ if (!app.requestSingleInstanceLock()) {
     dialog
       .showMessageBox(win, {
         type: 'error',
-        title: 'LOOPBORN',
-        message: 'LOOPBORN stopped working',
+        title: 'Nuts & Boltz',
+        message: 'Nuts & Boltz stopped working',
         detail:
           'The game crashed several times in a row, so it was not restarted again.\n\n' +
           'Your saved progress is kept. If this keeps happening, try starting the game with --safe-mode ' +
@@ -160,7 +171,7 @@ if (!app.requestSingleInstanceLock()) {
   // ---------------------------------------------------------------- window
   function createWindow() {
     win = new BrowserWindow({
-      title: 'LOOPBORN',
+      title: 'Nuts & Boltz',
       width: 1280,
       height: 800,
       minWidth: 960,

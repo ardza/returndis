@@ -1,4 +1,4 @@
-# LOOPBORN — module contract
+# NUTS & BOLTZ — module contract
 
 Plain browser JavaScript, no build step, no modules. `index.html` loads the files in this order:
 
