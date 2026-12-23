@@ -87,7 +87,7 @@
     mats[GLASS] = [[14, 30, 48], [20, 42, 62], [28, 58, 82], [38, 76, 102], [58, 104, 130], [128, 184, 204]];
     mats[GOLD] = shades(suitHex === LOOKS.color[0].hex ? [150, 88, 30] : [240, 190, 72]);
     if (shiny) { const R1 = [0.8, 0.62, 0.42, 0.2]; mats[SHELL] = polish(s, 0.3, 0.86, R1); mats[SHELL2] = polish(mix(s, [20, 16, 34], 0.5), 0.2, 0.9, R1); if (suitHex !== LOOKS.color[0].hex) mats[GOLD] = polish([236, 170, 46], 0, 1, [0.62, 0.44, 0.26, 0.1]); }      // Steel Boy's trim: one gold for every colour, but deep bronze-gold on Marigold
-    P = { c: [], shiny, acc: accHex, dead, glow: css(glow), hot: css(mix(glow, WHITE, dead ? 0 : 0.6)), soft: `rgba(${a[0]},${a[1]},${a[2]},0.3)`, rim: `rgba(${u[0]},${u[1]},${u[2]},${dead ? 0.3 : 0.85})` };
+    P = { c: [], mode, shiny, acc: accHex, dead, glow: css(glow), hot: css(mix(glow, WHITE, dead ? 0 : 0.6)), soft: `rgba(${a[0]},${a[1]},${a[2]},0.3)`, rim: `rgba(${u[0]},${u[1]},${u[2]},${dead ? 0.3 : 0.85})` };
     for (let m = 0; m < NMAT; m++) for (let t = 0; t < TONES; t++) P.c.push(css(mode === 1 ? mix(mats[m][t], WHITE, 0.62) : dead ? mix(mats[m][t], COLD, 0.25) : mats[m][t]));
     if (palCache.size > 120) palCache.clear();
     palCache.set(key, P); return P;
@@ -151,8 +151,8 @@
 
   // ================================================================ renderer
   // Frame: rotation m (row-major, columns = local axes) + origin o.
-  const frames = Array.from({ length: 48 }, () => ({ m: new Float64Array(9), o: [0, 0, 0] })); let nf = 0;
-  const frame = () => frames[nf++ % 48];
+  const frames = Array.from({ length: 80 }, () => ({ m: new Float64Array(9), o: [0, 0, 0] })); let nf = 0;
+  const frame = () => frames[nf++ % 80];
   function setBasis(f, X, Y, Z, o) { const m = f.m; m[0] = X[0]; m[3] = X[1]; m[6] = X[2]; m[1] = Y[0]; m[4] = Y[1]; m[7] = Y[2]; m[2] = Z[0]; m[5] = Z[1]; m[8] = Z[2]; f.o[0] = o[0]; f.o[1] = o[1]; f.o[2] = o[2]; return f; }
   function rodr(v, ux, uy, c, s) { const d = (ux * v[0] + uy * v[1]) * (1 - c); return [v[0] * c + uy * v[2] * s + ux * d, v[1] * c - ux * v[2] * s + uy * d, v[2] * c + (ux * v[1] - uy * v[0]) * s]; }
   // yaw about z, then tilt z towards the floor direction (tx, ty) by its length
@@ -174,11 +174,11 @@
   const SX = new Float32Array(6000), SY = new Float32Array(6000), LP = new Uint16Array(6000), NEXT = new Int16Array(512), KEY = new Int16Array(4000);
   const items = []; let ni = 0; const order = [];
   const push = () => (items[ni] || (items[ni] = {}), items[ni++]);
-  function put(me, f, bias = 0) {
-    const it = push(); it.me = me; it.f = f; it.fn = null; it.bias = bias;
+  function put(me, f, bias = 0, gp = null) {               // gp: a gun's own colours instead of the robot's
+    const it = push(); it.me = me; it.f = f; it.fn = null; it.bias = bias; it.gp = gp; it.halo = null;
   }
   const putAll = (list, f, bias = 0) => { for (const q of list) if (q.b === undefined) put(q, f, bias); else put(q.m, f, bias + q.b); };
-  function putFn(fn, d) { const it = push(); it.me = null; it.fn = fn; it.d = d; }
+  function putFn(fn, d) { const it = push(); it.me = null; it.fn = fn; it.d = d; it.halo = null; }
   const depth = (q) => q[1] + KY * q[2];
 
   const CUT = 65535, ENDS = [], CNT = new Int16Array(NMAT * TONES), HL = new Uint16Array(512);
@@ -228,6 +228,8 @@
   }
   const add = (x, y, u, v) => { RX[nr] = x; RY[nr] = y; RU[nr] = u; RV[nr++] = v; };
   const unit = (x, y, u, v) => { const l = sqrt(u * u + v * v) || 1; add(x, y, u / l, v / l); };
+  let lineK = 1;
+  function fillGrown(ctx, w) { ctx.beginPath(); let k = 0; for (const e of RE) { ctx.moveTo(RX[k] + RU[k] * w, RY[k] + RV[k] * w); for (k++; k < e; k++) ctx.lineTo(RX[k] + RU[k] * w, RY[k] + RV[k] * w); ctx.closePath(); } ctx.fill(); }
   function flush(ctx, ox, oy, pal, ghost) {
     let nv = 0, nl = 0, nk = 0;
     for (let i = 0; i < ni; i++) {
@@ -255,26 +257,23 @@
     // whole-figure outline: a thin accent rim, then ink
     const zoom = ctx.getTransform().a, big = zoom > 4 ? 0.55 : 1;       // finer lines when enlarged (locker preview)
     buried(); nr = 0; RE.length = 0; const tol = 0.45 / max(1, zoom); for (let i = 0; i < ni; i++) if (!items[i].fn && !items[i].in && nr < 5600) grow(items[i], tol); growCloth(ox, oy, tol, nv, nl);
-    for (const [w, col] of [[1.7 * big, pal.rim], [1.1 * big, INK]]) {
-      ctx.fillStyle = col; ctx.beginPath(); let k = 0;
-      for (const e of RE) { ctx.moveTo(RX[k] + RU[k] * w, RY[k] + RV[k] * w); for (k++; k < e; k++) ctx.lineTo(RX[k] + RU[k] * w, RY[k] + RV[k] * w); ctx.closePath(); }
-      ctx.fill();
-    }
+    lineK = big; for (const [w, col] of [[1.7 * big, pal.rim], [1.1 * big, INK]]) { ctx.fillStyle = col; fillGrown(ctx, w); }
     if (ghost) { ghost.path = new Path2D(); for (let i = 0; i < ni; i++) if (!items[i].fn) loop(ghost.path, items[i]); }
+    for (let i = 0; i < ni; i++) if (items[i].halo) { let d = 1e9; for (let j = items[i].halo[0]; j < items[i].halo[1]; j++) d = min(d, items[j].d); items[i].d = d - 0.01; }
     order.length = 0; for (let i = 0; i < ni; i++) order.push(items[i]); order.sort((a, b) => a.d - b.d);
     for (const it of order) {
       if (it.fn) { it.fn(ctx, ox, oy, pal); continue; }
-      const me = it.me, F = me.F, k0 = it.k0;
+      const me = it.me, F = me.F, k0 = it.k0, C = it.gp || pal.c;
       ctx.beginPath(); loop(ctx, it); ctx.strokeStyle = INK; ctx.lineWidth = 0.8; ctx.stroke();
-      let gleam = 0; if (pal.shiny && !pal.dead && zoom > 0.9) for (let k = 0, E = me.H; k < E.length; k += 4) {      // bright line where two visible plates meet on the lit side
+      let gleam = 0; if (pal.shiny && !it.gp && !pal.dead && zoom > 0.9) for (let k = 0, E = me.H; k < E.length; k += 4) {      // bright line where two visible plates meet on the lit side
         const p = KEY[k0 + E[k + 2]], q = KEY[k0 + E[k + 3]]; if (p < 0 || q < 0 || p === q) continue; const mt = p / TONES | 0; if (mt !== SHELL && mt !== GOLD || max(p, q) % TONES < 5 || abs(p - q) < 1) continue; HL[gleam++] = it.v0 + E[k]; HL[gleam++] = it.v0 + E[k + 1];
       }
       let best = -1, n = 0; for (let a = 0; a < F.length; a++) { const key = KEY[k0 + a]; if (key >= 0) { const m = ++CNT[key]; if (m > n) { n = m; best = key; } } }
       if (best < 0) continue; for (let a = 0; a < F.length; a++) if (KEY[k0 + a] >= 0) CNT[KEY[k0 + a]] = 0;
-      ctx.fillStyle = pal.c[best]; ctx.fill();             // base coat in the commonest tone: hides hairline seams and saves drawing those faces
+      ctx.fillStyle = C[best]; ctx.fill();             // base coat in the commonest tone: hides hairline seams and saves drawing those faces
       for (let a = 0; a < F.length; a++) {
         const key = KEY[k0 + a]; if (key < 0 || key === best) continue;
-        ctx.fillStyle = pal.c[key]; ctx.beginPath();
+        ctx.fillStyle = C[key]; ctx.beginPath();
         for (let b = a; b < F.length; b++) if (KEY[k0 + b] === key) { const f = F[b]; ctx.moveTo(SX[it.v0 + f[0]], SY[it.v0 + f[0]]); for (let j = 1; j < f.length; j++) ctx.lineTo(SX[it.v0 + f[j]], SY[it.v0 + f[j]]); ctx.closePath(); KEY[k0 + b] = -1; }
         ctx.fill();
       }
@@ -483,22 +482,79 @@
   const NECK = loft('z', 8, [[9.8, 1.4, 1.4, -0.1], [13.6, 1.3, 1.3, 0]], FRAME), JOINT = ball(1.75, METAL), JOINT2 = ball(1.45, METAL), HIPJ = ball(1.8, FRAME);
 
   const bar = (x0, x1, r, m, z = 0, y = 0, n = 8) => loft('x', n, [[x0, r, r, z, y], [x1, r, r, z, y]], m);
-  // ---- guns. origin at the grip, x along the barrel. `fore` = support hand, `muz` = muzzle distance
-  const GUNS = {
-    carbine: () => ({ fore: 6.4, muz: 15, parts: [{ m: box(2.2, 0, 0.6, 4.4, 1.05, 1.4, GUN, 0.95, 0.7), b: 0 }, { m: box(-3.8, 0, 0.2, 2, 0.75, 1.1, SHELL2, 1.1, 0.8), b: -0.1 }, { m: loft('x', 8, [[6, 1.2, 1.2, 0.5], [11.4, 0.95, 0.95, 0.5], [11.8, 1.3, 1.3, 0.5], [14.4, 1.1, 1.1, 0.5]], (r) => (r === 2 ? METAL : GUN)), b: 0.1 },
-      { m: box(3.2, 0, 2.2, 3, 0.45, 0.4, GLOW), b: 0.6 }, { m: box(4, 0, -2.1, 1, 0.65, 1.6, METAL, 1, 1, -0.5), b: -0.3 }] }),
+  // ---- guns. origin at the grip, x along the barrel. Each gun has its own fixed colours (never the robot's paint):
+  // body, grip / dark parts, metal, trim, glow. The glow colour is also the colour of its shots.
+  const gB = 0, gK = 1, gM = 2, gT = 3, gL = 4, gO = 5;   // gO = dark bores and unlit lamps
+  const GUNPAINT = {
+    carbine: ['#5b6880', '#272d3d', '#a9b6cc', '#149c8a', '#4dffd2'], breacher: ['#ff7a1a', '#6e4024', '#33343f', '#ffb45c', '#ff9a2e'], torrent: ['#2358e0', '#17224f', '#ccd8ec', '#6d7ea6', '#3d9bff'],
+    longbow: ['#3d3d50', '#22222f', '#e62a98', '#ff8fd0', '#ff5fd0'], twinfang: ['#35b133', '#134a26', '#f0f4d2', '#a6e24a', '#8dff3d'], stormcoil: ['#6230b8', '#2c1a58', '#e08142', '#a35528', '#a86bff'],
+    pulsar: ['#fccf1c', '#20202b', '#6a6f84', '#ffe98a', '#ffe23d'], hailstorm: ['#d92a22', '#3a1a20', '#e2ac46', '#9a6726', '#ff4a38'], lumen: ['#eef1f7', '#4a5068', '#e6b448', '#c3cbdc', '#ffffff'],
   };
-  const T3 = (x, y, z, hx, hy, hz, m, b = 0.2) => ({ m: box(x, y, z, hx, hy, hz, m, 0.9, 0.9), b });
-  Object.assign(GUNS, {
-    breacher: () => ({ fore: 6.6, muz: 14, parts: [T3(1.6, 0, 0.6, 3.8, 1.4, 1.7, GUN, 0), T3(-3.8, 0, -0.2, 2.2, 0.9, 1.3, SHELL2, -0.1), { m: bar(5, 13.6, 1.7, GUN, 0.9), b: 0.1 }, { m: bar(5, 9.4, 1.9, SHELL, -0.6), b: 0.3 }, { m: bar(12.6, 14, 2, GLOW, 0.9), b: 0.3 }] }),
-    torrent: () => ({ fore: 5.6, muz: 15, parts: [T3(1, 0, 0.4, 3.6, 1.6, 1.8, GUN, 0), { m: bar(4.4, 14.4, 1.7, METAL, 0.3, 0, 6), b: 0.1 }, { m: bar(7, 7.8, 2.2, GLOW, 0.3), b: 0.3 }, { m: bar(12, 12.8, 2.2, GUN, 0.3), b: 0.3 }, { m: loft('z', 10, [[-4.6, 2, 2, 1.8], [-1.4, 2.2, 2.2, 1.8]], SHELL2), b: -0.2 }] }),
-    longbow: () => ({ fore: 5.4, muz: 13, parts: [{ m: bar(-3, 13, 0.9, GUN, 0.4), b: 0 }, { m: bar(6, 12.8, 0.6, GLOW, 1.4), b: 0.4 }, ...[1, -1].map((q) => ({ m: plate([[9, q * 0.6, 0.4], [10.6, q * 0.6, 0.4], [7.6, q * 5, 0.4], [3.2, q * 8.6, 0.4], [6, q * 4.6, 0.4]], [0, 0, 0.6], SHELL, GLOW), b: 0.2 }))] }),
-    twinfang: () => ({ fore: 1.6, muz: 9, parts: [1.7, -1.7].flatMap((y) => [T3(2.6, y, 0.8, 4, 0.85, 0.95, GUN, 0), T3(0, y, -1, 0.8, 0.7, 1.5, SHELL2, -0.1), T3(3.4, y, 1.9, 2.4, 0.35, 0.3, GLOW, 0.5)]) }),
-    stormcoil: () => ({ fore: 5.8, muz: 14, parts: [T3(1, 0, 0.5, 3.8, 1.3, 1.6, GUN, 0), { m: bar(4.6, 12, 0.8, METAL, 0.6), b: 0 }, ...[5.6, 8, 10.4].map((x) => ({ m: bar(x, x + 1.1, 2, GLOW, 0.6), b: 0.2 })), T3(13.2, 1.1, 0.6, 1.6, 0.35, 0.5, SHELL), T3(13.2, -1.1, 0.6, 1.6, 0.35, 0.5, SHELL)] }),
-    pulsar: () => ({ fore: 7, muz: 17, parts: [T3(2.4, 0, 0.6, 5, 0.95, 1.3, SHELL2, 0), T3(-4.4, 0, 0.2, 2, 0.7, 1.2, GUN, -0.1), { m: bar(7, 17, 0.8, METAL, 0.7), b: 0.1 }, ...[1, 4, 7].map((x) => T3(x, 0, 2.3, 0.8, 0.5, 0.6, GLOW, 0.5))] }),
-    hailstorm: () => ({ fore: 4.8, muz: 12, parts: [T3(-0.6, 0, 0.4, 2, 1.1, 1.6, GUN, 0), { m: bar(1.2, 5.2, 2.5, SHELL2, 0.6), b: 0.2 }, { m: bar(2.8, 3.6, 2.65, GLOW, 0.6), b: 0.3 }, { m: bar(5.2, 12, 1.5, GUN, 1.2), b: 0.1 }] }),
-    lumen: () => ({ fore: 7, muz: 18, parts: [{ m: bar(-4, 8, 1.3, SHELL2, 0.4), b: 0 }, { m: bar(3, 5, 1.6, GLOW, 0.4), b: 0.2 }, T3(12.4, 1.2, 0.5, 5, 0.45, 0.7, SHELL), T3(12.4, -1.2, 0.5, 5, 0.45, 0.7, SHELL), { m: bar(8, 14, 0.6, GLOW, 0.5), b: 0.1 }] }),
-  });
+  const gunPals = {};
+  function gunPal(id, mode) {                              // mode as in palette(): 0 normal, 1 flash, 2 powered down
+    const key = id + mode; if (gunPals[key]) return gunPals[key]; const g = GUNPAINT[id], c = [], dead = mode === 2, gl = rgb(g[4]), glow = dead ? mix(gl, [40, 48, 66], 0.72) : gl;
+    for (let m = 0; m < 6; m++) { const r = m === gL ? [0, 1, 2, 3, 4, 5].map((i) => mix(mix(glow, COLD, 0.1), WHITE, dead ? 0 : i * 0.075)) : m === gO ? shades(mix([14, 14, 24], gl, 0.14)) : shades(rgb(g[m])); for (const q of r) c.push(css(mode === 1 ? mix(q, WHITE, 0.62) : dead ? mix(q, COLD, 0.25) : q)); }
+    return (gunPals[key] = { c, rgb: glow.map(floor).join(), hot: css(mix(glow, WHITE, dead ? 0 : 0.65)) });
+  }
+  const T3 = (x, y, z, hx, hy, hz, m, b = 0.2, tx = 0.9, ty = 0.9, sx = 0) => ({ m: box(x, y, z, hx, hy, hz, m, tx, ty, sx), b });
+  const X3 = (rings, m, b = 0.1, n = 8, z = 0.6) => ({ m: loft('x', n, rings.map(([x, r, o = 0]) => [x, r, r, z + o]), m), b });
+  const CANT = 0.55, canted = (x, r) => [x, r * sin(CANT), r * cos(CANT)];      // bow limbs and lance prongs lean, so both show from every side
+  // `fore` = support hand, `muz` = muzzle distance, `kick` = recoil, move(A) = the parts that move this frame: A.put(part, frame), A.sub(x, y, z, roll), A.bone(from, to), A.fn(draw, at)
+  const GUNS = {
+    carbine: () => ({ fore: [7.6, 0, -0.8], muz: 16.4, kick: 0.8, parts: [T3(2, 0, 0.7, 4.6, 1.15, 1.5, gB, 0, 0.94, 0.72), X3([[6.2, 1.75], [7, 1.95], [11, 1.6], [11.6, 1.2]], gT), X3([[11.4, 0.8], [14.4, 0.75]], gM, 0), X3([[13.8, 1.3], [16.4, 1.15]], (r) => (r === 2 ? gO : gK), 0.1), T3(3.2, 0, 2.7, 3.4, 0.55, 0.5, gL, 0.6),
+      T3(4.6, 0, -2.5, 1.1, 0.75, 2, gK, -0.3, 1, 1, -1.1), T3(-4.2, 0, 0.7, 2.2, 0.6, 0.7, gK, -0.1), T3(-6.4, 0, -0.1, 0.8, 0.85, 1.9, gT, -0.1), T3(-0.3, 0, -1.8, 0.8, 0.7, 1.4, gK, -0.3, 1, 1, 0.5)] }),
+    // short, wide and chunky: a flared mouth as wide as the gun is tall, and a wooden pump that racks after every shot
+    breacher: () => { const pump = X3([[3.6, 1.7], [4.4, 2.3], [5.4, 2.1], [6.4, 2.3], [7.4, 2.1], [8.2, 1.7]], gK, 0.7, 8, -1.9); return { fore: [5.4, 0, -2], muz: 13, kick: 1.5, pump: 2.4, parts: [T3(0.6, 0, 0.6, 4, 2.2, 2.4, gB, 0, 0.86, 0.8), X3([[4, 2.7], [8.6, 2.7]], gM, 0.1, 10, 1), X3([[8.2, 2.8], [11.4, 4.5], [12.4, 4.6]], (r) => (r === 1 ? gM : r === 3 ? gL : gB), 0.2, 10, 1), X3([[12.3, 3.5], [12.7, 3.4]], gO, 0.5, 10, 1),
+      T3(1.6, 0, 3.4, 2.4, 0.8, 0.5, gL, 0.5), T3(-1.8, 0, 0.6, 0.55, 2.3, 2.45, gM, 0.2, 1, 0.82), T3(-3.4, 0, -1.9, 1.5, 1.2, 2.3, gK, -0.2, 1, 1, 2.2)], move: (A) => A.put(pump, A.sub(-2.4 * A.g.pump, 0, 0, 0)) }; },
+    // long and heavy: open barrels that spin while firing, a big round ammo drum below, carried by a top handle
+    torrent: () => { const barrel = { m: loft('x', 6, [[3, 0.85, 0.85, 1.9], [20, 0.8, 0.8, 1.9]], (r) => (r === 2 ? gO : gM)), b: 0.1 }; return { fore: [4.6, 0, 5.1], muz: 20, kick: 0.45, parts: [X3([[-6.2, 1.5], [-5, 2.7], [1.8, 3], [3, 2.3]], (r) => (r < 1 ? gK : gB), 0, 10, 0.8), X3([[2.6, 2.7], [3.6, 2.7]], gL, 0.3, 10, 0.8), X3([[9.6, 3], [10.8, 3]], gB, 1.6, 10, 0.8), X3([[16.8, 2.9], [18, 2.9]], gB, 1.6, 10, 0.8),
+      { m: turned([4.4, -2.5, -4], [0, 1, 0], [[0, 3.7], [5, 3.7]], (r) => (r === 0 ? gK : gB), 12), b: -0.3 }, ...[1, -1].map((q) => ({ m: turned([4.4, q * 2.4, -4], [0, q, 0], [[0, 1.7], [0.6, 1.4]], gL, 8), b: 0.4 })), T3(1.8, 0, 4.2, 0.5, 0.5, 1.3, gK, 0.3), T3(7.4, 0, 4.2, 0.5, 0.5, 1.3, gK, 0.3), T3(4.6, 0, 5.6, 3.5, 0.65, 0.6, gT, 0.4), T3(-0.2, 0, -2.2, 0.8, 0.7, 1.4, gK, -0.3)],
+      move: (A) => { for (let i = 0; i < 5; i++) A.put(barrel, A.sub(0, 0, 0.8, A.g.ang + i * TAU / 5)); } }; },
+    // tall limbs that bend back with the draw, a glowing string, and a bolt of light on the rail while drawn
+    longbow: () => { const inner = X3([[-0.4, 1.5], [8, 1.1]], gM, 0.5, 6, 0), outer = X3([[-0.3, 1.15], [7.4, 0.45]], (r) => (r === 2 ? gL : gT), 0.4, 6, 0); return { fore: [7, 0, -0.7], muz: 13.6, kick: 0.5, parts: [T3(3.4, 0, 0.4, 7.4, 0.85, 1, gB, 0), T3(-5.2, 0, -0.2, 1.8, 0.75, 1.5, gK, -0.1), { m: ball(1.8, gK), b: 0.6, at: [10.4, 0, 0.4] }, X3([[10.4, 0.8], [13.6, 0.7]], gB, 0.1), T3(3.6, 0, 1.5, 5, 0.35, 0.35, gL, 0.4), T3(-0.3, 0, -1.8, 0.75, 0.7, 1.4, gK, -0.3)],
+      move: (A) => { const d = A.g.draw, tips = []; for (const q of [1, -1]) { const m = canted(11.6 - d * 2.8, q * (7.9 - d * 0.4)), e = canted(8.6 - d * 6.6, q * (14.6 - d * 2.4)); m[2] += 0.4; e[2] += 0.4; A.put(inner, A.bone([10.4, 0, 0.4], m)); A.put(outer, A.bone(m, e)); tips.push(e); } const n = [5.4 - d * 6.4, 0, 1.9];
+        A.fn((c, P, g) => { c.beginPath(); P(tips[0], 0); P(n, 1); P(tips[1], 1); c.strokeStyle = INK; c.lineWidth = 1.5; c.stroke(); c.strokeStyle = g.hot; c.lineWidth = 0.7; c.stroke(); if (d > 0.04) { c.beginPath(); P(n, 0); P([14 + d * 2, 0, 1.9], 1); c.strokeStyle = `rgba(${g.rgb},0.6)`; c.lineWidth = 1 + 2.4 * d; c.stroke(); c.strokeStyle = g.hot; c.lineWidth = 0.6 + d; c.stroke(); } }, [6, 0, 2], 1.6); } }; },
+    // two snakes, one in each hand (`pair`)
+    twinfang: () => ({ pair: true, fore: [0.6, -6.6, -1.4], grip: [0.6, 2.6, -1.4], muz: 13, kick: 0.6, parts: [X3([[-3, 0.8, 1.3], [-0.6, 1.4, 0.4], [4, 1.3, 0], [7.6, 1, 0.5]], (r, a) => (abs(a) > 2.2 ? gT : gB), 0), X3([[6.8, 1.1, 0.7], [8.8, 2, 0.9], [11, 1.7, 0.5], [13, 0.8, 0]], (r, a) => (r === 4 ? gO : abs(a) > 2.2 ? gT : gB), 0.3), { m: rod([-2.6, 0, 1.9], [-5.6, 0, 5], 0.8, 0.25, gB), b: 0 },
+      ...[1, -1].flatMap((q) => [{ m: rod([11, q * 0.9, 0], [12.2, q * 0.9, -3], 0.5, 0.1, gM, 5), b: 0.3 }, T3(9.8, q * 1.5, 1.9, 0.8, 0.4, 0.45, gL, 0.8)]), T3(2.4, 0, 2.1, 2.8, 0.4, 0.4, gL, 0.5), T3(-0.4, 0, -1.8, 0.9, 0.8, 1.7, gK, -0.2, 1, 1, 0.7)] }),
+    stormcoil: () => { const arm = X3([[0, 0.75], [3.4, 0.7]], gM, 0.2, 6, 0), tine = X3([[-0.2, 0.7], [3.4, 0.25]], gM, 0.2, 6, 0); return { fore: [6.4, 0, -1], muz: 17.6, kick: 0.5, parts: [T3(1, 0, 0.5, 4, 1.4, 1.7, gB, 0), T3(-4.6, 0, 0.1, 1.8, 0.9, 1.3, gK, -0.1), X3([[3.8, 2.1], [4.8, 2.1]], gM, 0.2), X3([[4.6, 1], [13.6, 1]], gK, 0), T3(0.6, 0, 2.5, 2.4, 0.5, 0.4, gM, 0.4), T3(-0.3, 0, -1.8, 0.8, 0.7, 1.4, gK, -0.3),
+      ...[[5.6, 3.3], [8.5, 3], [11.4, 2.7]].map(([x, r]) => X3([[x, r * 0.86], [x + 0.2, r], [x + 1.4, r], [x + 1.6, r * 0.86]], (q) => (q === 1 ? gL : gM), 0.2, 10))],
+      move: (A) => { for (const q of [1, -1]) { const a = canted(12.8, q * 0.6), m = canted(14.4, q * 2.9), e = canted(17.8, q * 1.5); a[2] += 0.6; m[2] += 0.6; e[2] += 0.6; A.put(arm, A.bone(a, m)); A.put(tine, A.bone(m, e)); }
+        const k = max(A.g.fire, 0.35 * (sin(A.t * 9) > 0.55 ? 1 : 0)); if (k > 0.05) A.fn((c, P, g) => { c.beginPath(); for (let i = 0; i <= 5; i++) { const u = i / 5 * 2 - 1, q = canted(16.6 + (i % 5 ? sin(floor(A.t * 30) * 2.7 + i * 2.1) * 1.3 : 0), u * 1.9); q[2] += 0.6; P(q, i); } c.globalAlpha = k; c.strokeStyle = `rgba(${g.rgb},0.7)`; c.lineWidth = 2; c.stroke(); c.strokeStyle = '#ffffff'; c.lineWidth = 0.7; c.stroke(); c.globalAlpha = 1; }, [16.6, 0, 0.6], 1.4); } }; },
+    pulsar: () => { const lens = (m) => X3([[-1.25, 0.8], [-0.8, 1.3], [0.8, 1.3], [1.25, 0.8]], m, 0.7, 8, 0), on = lens(gL), off = lens(gO); return { fore: [8.6, 0, -0.7], muz: 21.4, kick: 0.7, parts: [T3(2.2, 0, 0.7, 5.4, 1.1, 1.5, gB, 0), T3(2.4, 0, -0.5, 3.6, 1.2, 0.45, gK, 0.2, 1, 1), T3(-5, 0, 0.5, 2.4, 0.6, 0.7, gK, -0.1), T3(-7.6, 0, -0.2, 0.7, 0.8, 1.9, gB, -0.1), X3([[7.4, 1.4], [13, 1.25]], gK, 0.1), X3([[13, 0.75], [20, 0.7]], gM, 0), X3([[18.6, 1.3], [21.4, 1.2]], (r) => (r === 2 ? gO : gB), 0.2), T3(3.6, 0, 2.3, 4.8, 0.7, 0.35, gK, 0.3), T3(-0.3, 0, -1.8, 0.8, 0.7, 1.4, gK, -0.3)],
+      move: (A) => { for (let i = 0; i < 3; i++) A.put(A.g.lamps >> i & 1 ? on : off, A.sub(0.4 + i * 3.3, 0, 3.6, 0)); } }; },
+    // a drum far too big for its frame: six fluted chambers that click round with every shell
+    hailstorm: () => { const core = X3([[0.9, 3], [1.2, 3.7], [6.4, 3.7], [6.8, 3]], gT, 0.3, 12, 0), cell = X3([[0.7, 1.6, 3.5], [1.2, 1.95, 3.5], [6.6, 1.95, 3.5], [7.1, 1.6, 3.5]], (r) => (r === 4 ? gL : r === -1 ? gL : gM), 0.35, 8, 0); return { fore: [10, 0, 0.4], muz: 15.6, kick: 1.1, parts: [T3(-1.2, 0, 0.7, 2, 1.5, 2.6, gB, 0), T3(-3.4, 0, 3, 0.6, 0.5, 1.3, gK, 0, 0.8, 0.8, -0.8), T3(3.4, 0, 7.1, 4.6, 0.8, 0.6, gB, 2.2), T3(-0.9, 0, 4.9, 0.7, 0.9, 2.2, gB, 0), T3(8, 0, 5.2, 0.7, 0.9, 2.1, gB, 0.4), X3([[7.2, 2.3], [14, 2]], gB, 0.1, 8, 1.8), X3([[13.4, 2.6], [14.8, 2.6], [15.6, 2.1]], (r) => (r === 3 ? gO : r === 1 ? gL : gM), 0.2, 8, 1.8), T3(-1.4, 0, -2.6, 1.1, 0.9, 2.1, gK, -0.2, 1, 1, 1)],
+      move: (A) => { A.put(core, A.sub(0, 0, 1.3, A.g.ang)); for (let i = 0; i < 6; i++) A.put(cell, A.sub(0, 0, 1.3, A.g.ang + PI / 6 + i * PI / 3)); } }; },
+    // a lance: two long prongs around a floating crystal, which spread and light up while the beam is on
+    lumen: () => { const base = X3([[-0.4, 1.1], [6.2, 1.15]], gB, 0.3, 6, 0), blade = X3([[-0.3, 1.15], [8.4, 0.7], [9.8, 0.15]], (r) => (r === 1 ? gM : gB), 0.3, 6, 0), gem = X3([[-2.4, 0.2], [0, 1.9], [2.8, 0.2]], gL, 0.9, 6, 0); return { fore: [6, 0, -0.9], muz: 23, kick: 0.25, parts: [X3([[-7, 0.6], [-4, 1.5], [4.6, 1.5], [7, 2.2]], (r) => (r === 0 ? gM : gB), 0), X3([[1.4, 1.75], [2.6, 1.75]], gL, 0.3), X3([[6.6, 2.6], [8, 2.6]], gM, 0.3), ...[1, -1].map((q) => ({ m: plate([[-3, 0, 0.6 + q * 1.2], [-1.4, 0, 0.6 + q * 1.4], [-5.6, 0, 0.6 + q * 4.4], [-7, 0, 0.6 + q * 4]], [0, 0.45, 0], gM), b: 0.1 })), T3(-0.3, 0, -1.8, 0.8, 0.7, 1.4, gK, -0.3)],
+      move: (A) => { const o = A.g.open; for (const q of [1, -1]) { const a = canted(7.4, q * 1.9), m = canted(12.8, q * (3.7 + o * 1.1)), e = canted(22.4, q * (1.7 + o * 1.3)); a[2] += 0.6; m[2] += 0.6; e[2] += 0.6; A.put(base, A.bone(a, m)); A.put(blade, A.bone(m, e)); } A.put(gem, A.sub(12 + sin(A.t * 2.4) * 0.4, 0, 0.6, A.t * (1.2 + o * 9)));
+        A.fn((c, P, g, S) => { const q = S([12, 0, 0.6]), r = 5 + o * 4, h = c.createRadialGradient(q[0], q[1], 0.5, q[0], q[1], r); h.addColorStop(0, 'rgba(255,226,140,0.85)'); h.addColorStop(0.4, 'rgba(255,214,110,0.35)'); h.addColorStop(1, 'rgba(255,214,110,0)'); c.fillStyle = h; c.beginPath(); c.arc(q[0], q[1], r, 0, TAU); c.fill(); }, [12, 0, 0.6], 0.2);
+        A.fn((c, P, g) => { const k = 0.35 + 0.65 * o; c.beginPath(); P([14, 0, 0.6], 0); P([22.5, 0, 0.6], 1); c.globalAlpha = k; c.strokeStyle = 'rgba(255,240,190,0.45)'; c.lineWidth = 2.4 + o * 2; c.stroke(); c.strokeStyle = '#ffffff'; c.lineWidth = 0.7 + o; c.stroke(); c.globalAlpha = 1; }, [16, 0, 0.6], 0); } }; },
+  };
+  const gunId = (id) => (typeof id === 'string' && Object.prototype.hasOwnProperty.call(GUNS, id) ? id : 'carbine');
+  function gunDef(id) { let d = cache['g' + id]; if (!d) { d = cache['g' + id] = GUNS[id](); for (const q of d.parts) if (q.at) { const V = q.m.V; for (let i = 0; i < V.length; i++) V[i] += q.at[i % 3]; for (let i = 0; i < 3; i++) q.m.c[i] += q.at[i]; } } return d; }
+  // What the moving parts are doing. Only reads the player; missing fields mean an idle gun.
+  const newGun = (id) => ({ id, sf: 9, shots: 0, spin: 0, ang: 0, pump: 0, draw: 0, drawV: 0, fire: 0, open: 0, cd: 0, cd0: 0, lamps: 1 });
+  function gunMotion(g, p, dt, t) {
+    const w = p.wst || {}, sf = num(p.sinceFire, 9), cd = num(p.fireCd), live = !p.downed; if (sf < g.sf) g.shots++; g.sf = sf;
+    const firing = live && sf < 0.2; g.fire += ((firing ? 1 : 0) - g.fire) * damp(firing ? 40 : 9, dt);
+    if (g.id === 'torrent') { g.spin += ((firing ? 0.45 + 0.55 * num(w.spin, 0.5) : 0) - g.spin) * damp(firing ? 7 : 1.8, dt); g.ang = (g.ang + g.spin * 24 * dt) % TAU; }
+    else if (g.id === 'hailstorm') g.ang += (g.shots * PI / 3 - g.ang) * damp(17, dt);
+    else if (g.id === 'breacher') g.pump = live && sf < 0.5 ? smooth((sf - 0.1) / 0.1) * (1 - smooth((sf - 0.26) / 0.13)) : 0;
+    else if (g.id === 'longbow') { const want = live ? clamp(num(w.charge), 0, 1) : 0, n = Math.ceil(dt / 0.0085); for (let i = 0; i < n; i++) { const h = dt / n; g.drawV += ((want - g.draw) * 1500 - g.drawV * 26) * h; g.draw = clamp(g.draw + g.drawV * h, -0.35, 1.15); } }
+    else if (g.id === 'pulsar') { if (cd > g.cd + 0.02) g.cd0 = cd; g.cd = cd; const u = g.cd0 - cd; g.lamps = live ? (cd > 0 && u < 0.32 ? (u < 0.055 ? 1 : u < 0.11 ? 3 : 7) : 1 << floor(t * 2.6) % 3) : 0; }
+    else if (g.id === 'lumen') g.open += ((live && sf < 0.1 ? 0.45 + 0.55 * num(w.ramp, 0.6) : 0) - g.open) * damp(12, dt);
+  }
+  const A_ = { put: (q, f) => put(q.m, f, A_.bias + (q.b || 0), A_.pal.c), g: null, gf: null, t: 0, pal: null, bias: 0.4,
+    sub: (x, y, z, r) => { const f = A_.gf, c = cos(r), s = sin(r), Y = dirOf(f, 0, c, s), Z = dirOf(f, 0, -s, c); return setBasis(frame(), dirOf(f, 1, 0, 0), Y, Z, at(f, x, y, z)); },
+    bone: (a, b) => limbFrame(at(A_.gf, a[0], a[1], a[2]), at(A_.gf, b[0], b[1], b[2]), dirOf(A_.gf, 1, 0, 0.2)),
+    fn: (draw, q, b) => { const f = A_.gf, pal = A_.pal; putFn((ctx, ox, oy) => draw(ctx, (v, go) => { const w = at(f, v[0], v[1], v[2]); ctx[go ? 'lineTo' : 'moveTo'](ox + w[0], oy + w[1] * KY - w[2]); }, pal, (v) => { const w = at(f, v[0], v[1], v[2]); return [ox + w[0], oy + w[1] * KY - w[2]]; }), depth(at(f, q[0], q[1], q[2])) + b); } };
+  // Adds one gun to the draw list, with a dark edge right behind it so it never melts into a robot of the same colour.
+  function putGun(def, gf, pal, g, t) {
+    const i0 = ni; A_.gf = gf; A_.pal = pal; A_.g = g; A_.t = t; for (const q of def.parts) put(q.m, gf, 0.4 + (q.b || 0), pal.c); if (def.move) def.move(A_); const i1 = ni, h = push(); h.me = null; h.d = 0; h.halo = [i0, i1];
+    h.fn = (ctx) => { nr = 0; RE.length = 0; for (let i = i0; i < i1; i++) if (!items[i].fn && !items[i].in) grow(items[i], 0.45); ctx.fillStyle = INK; fillGrown(ctx, 1.15 * lineK); };
+  }
   // ---- hinged back plates that fold open on a dash: [hinge, tip when folded, tip when open, outward normal], plus the mesh (x = hinge to tip)
   const FLAPS = {
     3: () => [1, -1].flatMap((s) => [{ h: [-3.8, s * 1.5, 7.4], a: [-6.2, s * 5.6, -3.9], b: [-5.6, s * 8.6, 3.4], n: [s * 0.67, 0.74, 0], bias: 0.2, m: plate([[0, -2, 0], [0, 2, 0], [8.8, 2, 0], [8.6, -2.2, 0]], [0, 0, 0.35], SHELL, GLOW) },
@@ -610,7 +666,7 @@
     P[CYAW] = st.cyaw - sin(TAU * st.phase) * 0.14 * mv; P[CTX] = lx + F0 * (0.06 + br * 0.012); P[CTY] = ly + F1 * (0.06 + br * 0.012);
     P[HYAW] = st.hyaw; P[HTX] = lx * 0.3 + (hx - lx) * 1.1 + F0 * 0.02; P[HTY] = ly * 0.3 + (hy - ly) * 1.1 + F1 * 0.02;
     // gun: exactly along the aim; recoil shoves it back and rocks the shoulders
-    const sf = num(p.sinceFire, 9), kick = sf < 0.4 ? exp(-sf * 17) : 0, gfw = 4.8 - kick * 3, gr = 2.1;
+    const sf = num(p.sinceFire, 9), kick = sf < 0.4 ? exp(-sf * 17) * num(gunDef(gunId(p.weapon && p.weapon.id)).kick, 1) : 0, gfw = 4.8 - kick * 3, gr = 2.1 + 2.6 * smooth((-F1 - 0.35) / 0.5);
     P[GX] = P[X_] * 0.7 + lx * 7 + F0 * gfw + R0 * gr; P[GY] = P[Y_] * 0.7 + ly * 7 + F1 * gfw + R1 * gr; P[GZ] = 22.4 + br * 0.25 + bob * 0.75 * r1 * mv + min(0.2, dip) * 0.7; P[GYAW] = yA; P[GPIT] = kick * 0.05;
     P[CTX] -= F0 * kick * 0.1; P[CTY] -= F1 * kick * 0.1; P[HTX] -= F0 * kick * 0.05; P[HTY] -= F1 * kick * 0.05; P[CYAW] += kick * 0.07;
     P[LH] = P[LH + 1] = P[RH] = P[RH + 1] = 0; P[LH + 2] = P[RH + 2] = 18; P[LH + 3] = P[RH + 3] = 1; P[KNEE] = 0.16;
@@ -867,7 +923,13 @@
   }
 
   // Build every part of the figure from the pose vector.
-  function build(P, st, L, p, dt, t) {
+  const hands = [null, null], REACH = (A1 + A2) * 0.99;
+  // Where the support hand holds on: the usual spot, or as far along the gun as the arm can reach.
+  function support(gf, q, x, sh) {
+    const d = sub(at(gf, 0, q[1], q[2]), sh), X = dirOf(gf, 1, 0, 0), b = d[0] * X[0] + d[1] * X[1] + d[2] * X[2], e = b * b - (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] - REACH * REACH);
+    return at(gf, e > 0 ? max(min(x, 1.5), min(x, sqrt(e) - b)) : min(x, max(1.5, -b)), q[1], q[2]);
+  }
+  function build(P, st, L, p, dt, t, mode) {
     nf = 0; ni = 0; nc = 0;
     const suit = part('s', SUITS, L.suit), hd = part('h', HEADS, L.helmet), px = num(p.x), py = num(p.y), pz = num(p.z);
     const pel = bodyFrame(P[PYAW], P[PTX], P[PTY], [P[X_], P[Y_], P[Z_]]);
@@ -890,22 +952,28 @@
       setBasis(ff, [cy * cp, sy * cp, -sp], [-sy, cy, 0], [cy * sp, sy * sp, cp], an); st.soles[i] = at(ff, -0.6, 0, -2.4); put(suit.foot || footM, ff, 0.3);
     }
     // gun and arms
-    const gun = cache['g' + L.gun] || (cache['g' + L.gun] = (GUNS[L.gun] || GUNS.carbine)()), cp = cos(P[GPIT]), sp = sin(P[GPIT]), gy = P[GYAW];
+    const gun = gunDef(L.gun), gp = gunPal(L.gun, mode), cp = cos(P[GPIT]), sp = sin(P[GPIT]), gy = P[GYAW]; if (!st.gun || st.gun.id !== L.gun) st.gun = newGun(L.gun); const g = st.gun; gunMotion(g, p, dt, t);
     const gf = setBasis(frame(), [cos(gy) * cp, sin(gy) * cp, sp], [-sin(gy), cos(gy), 0], [-cos(gy) * sp, -sin(gy) * sp, cp], [P[GX], P[GY], P[GZ]]);
-    putAll(gun.parts, gf, 0.4); st.heat += ((p.oh && !p.downed ? 1 : 0) - st.heat) * damp(9, dt); 
+    const pull = (sh, q) => { const d = sub(sh, q), l = hypot(d[0], d[1], d[2]) || 1, k = max(0, l - REACH) / l; for (let i = 0; i < 3; i++) gf.o[i] += d[i] * k; };       // stretched too far: the arms keep hold and pull the gun in
+    for (let n = 0; n < 3; n++) { if (P[LH + 3] > 0.98 && !gun.pair) { const sh = at(chest, 0, -SHY, SHZ); pull(sh, support(gf, gun.fore, gun.fore[0], sh)); } if (P[RH + 3] > 0.98) { const G_ = gun.grip; pull(at(chest, 0, SHY, SHZ), G_ ? at(gf, G_[0], G_[1], G_[2]) : at(gf, 0, 0, -1.4)); } }
+    if (!gun.pair) putGun(gun, gf, gp, g, t); st.heat += ((p.oh && !p.downed ? 1 : 0) - st.heat) * damp(9, dt); 
     if (st.heat > 0.02) {
       const a = at(gf, gun.muz * 0.62, 0, 0.7), b = at(gf, gun.muz, 0, 0.7), h = st.heat * (0.85 + 0.15 * sin(t * 23));
       putFn((ctx, ox, oy) => { for (const [w, col] of [[5.5, 'rgba(255,90,30,0.3)'], [2.2, 'rgba(255,150,60,0.85)']]) { ctx.strokeStyle = col; ctx.globalAlpha = h; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(ox + a[0], oy + a[1] * KY - a[2]); ctx.lineTo(ox + b[0], oy + b[1] * KY - b[2]); ctx.stroke(); } ctx.globalAlpha = 1; }, depth(b) + 3);
     }
     for (let i = 0; i < 2; i++) {
-      const o = i ? RH : LH, sd = i ? 1 : -1, sh = at(chest, 0, sd * SHY, SHZ), grip = i ? at(gf, 0, 0, -1.4) : at(gf, gun.fore, 0, -1);
+      const o = i ? RH : LH, sd = i ? 1 : -1, sh = at(chest, 0, sd * SHY, SHZ), G_ = i ? gun.grip : gun.fore, grip = i ? (G_ ? at(gf, G_[0], G_[1], G_[2]) : at(gf, 0, 0, -1.4)) : support(gf, G_, G_[0] - (gun.pump || 0) * g.pump, sh);
       const tgt = mixV([P[o], P[o + 1], P[o + 2]], grip, P[o + 3]), [el, ha] = ik(sh, tgt, A1, A2, dirOf(chest, -0.35, sd * 0.7, -0.75));
-      if (i) st.hand = ha; else st.palm = P[o + 3] < 0.6 ? ha : null;
+      hands[i] = ha; if (i) st.hand = ha; else st.palm = P[o + 3] < 0.6 ? ha : null;
       const out = dirOf(chest, 0, sd, 0.4); putAll(i && suit.upperR || suit.upper, limbFrame(sh, el, out), 0); const ff = limbFrame(el, ha, out); putAll(i && suit.foreR || suit.fore, ff, 0.4);
       const same = (q) => setBasis(frame(), dirOf(ff, 1, 0, 0), dirOf(ff, 0, 1, 0), dirOf(ff, 0, 0, 1), q); put(JOINT2, same(el), 0.4); if (suit.hand) putAll(suit.hand, same(ha), 0.9); else put(handM, same(ha), 0.9);
       // shoulder: ball joint with a small shell cap that follows the arm halfway
       const up = norm(sub(sh, mixV(at(chest, 0, 0, 7), el, 0.4))), fx = dirOf(chest, 1, 0, 0), Yp = norm(cross(up, fx));
       put(suit.cap[i], setBasis(frame(), cross(Yp, up), Yp, up, at(loose, 0, sd * (SHY + 0.2), SHZ + 0.2)), 1);
+    }
+    if (gun.pair) for (let i = 0; i < 2; i++) {           // a pistol in each fist; the right one waits on the hip while that hand swings the blade
+      const f = i && st.swing && st.swing.held ? setBasis(frame(), dirOf(pel, 0.3, 0, -0.95), dirOf(pel, 0, 1, 0), dirOf(pel, 0.95, 0, 0.3), at(pel, -0.6, 4.6, 0.6)) : (() => { const f = frame(); f.m.set(gf.m); const o = at(gf, -(gun.grip[0]), 0, -gun.grip[2]), q = hands[i]; f.o[0] = q[0] + o[0] - gf.o[0]; f.o[1] = q[1] + o[1] - gf.o[1]; f.o[2] = q[2] + o[2] - gf.o[2]; return f; })();
+      putGun(gun, f, gp, g, t);
     }
     if (st.swing && st.swing.held) {                      // hilt in the fist, pointing along the blade
       const a = st.swing.aim + st.swing.off, r = BLADES[L.blade].r, ha = st.hand, dx = cos(a) * r - ha[0], dy = sin(a) * r - GROUND - (ha[1] * KY - ha[2]);
@@ -955,7 +1023,7 @@
   function resolve(p) {
     const k = p.look || {}, none = k.head === undefined && k.body === undefined && k.color === undefined, d = none && p.id === 1 ? 1 : 0;
     const idx = (v, n, f) => (typeof v === 'number' && v >= 0 && v < n ? floor(v) : f), body = BODIES[idx(k.body, CAST.length, d)];
-    return { helmet: HEAD_OF[idx(k.head, CAST.length, d)], suit: body[0], pack: body[1], blade: body[2], color: LOOKS.color[idx(k.color, LOOKS.color.length, d)], gun: (p.weapon && p.weapon.id) || 'carbine' };
+    return { helmet: HEAD_OF[idx(k.head, CAST.length, d)], suit: body[0], pack: body[1], blade: body[2], color: LOOKS.color[idx(k.color, LOOKS.color.length, d)], gun: gunId(p.weapon && p.weapon.id) };
   }
 
   function drawPlayer(ctx, p, t) {
@@ -972,7 +1040,7 @@
     basePose(base, p, st, dt, yA);
     actions(base, p, st, dt, yA, part('s', SUITS, L.suit).fly);
     st.x = px; st.y = py;
-    build(base, st, L, p, dt, t);
+    build(base, st, L, p, dt, t, pal.mode);
     ctx.save();
     const tr = p.dashT > 0 && p.trail && p.trail.length ? p.trail[p.trail.length - 1] : null; let gh = null; if (tr) ghosts.set(tr, gh = {});
     flush(ctx, px, py + GROUND, pal, gh);
@@ -1000,5 +1068,23 @@
     for (let i = 0; i < trail.length; i += 2) { const g = ghosts.get(trail[i]); if (!g || !g.path) continue; ctx.globalAlpha = clamp(num(trail[i].life), 0, 1) * 0.3; ctx.fill(g.path); }
     ctx.restore();
   }
+  // One gun on its own, side on, for the floor and the HUD. (x, y) is its middle; scale 1 = the size in a robot's hands. Pointing left it flips
+  // instead of hanging upside down. Drawn once per size and kept; guns with running lights keep a few frames.
+  const gunPics = new Map(), PHASES = { pulsar: 3, stormcoil: 6, lumen: 8 }, GW = 40, GH = 34;
+  function gunPic(id, res, ph) {
+    const key = id + res + '/' + ph; let q = gunPics.get(key); if (q) return q;
+    q = document.createElement('canvas'); q.width = GW * res; q.height = GH * res; const c = q.getContext('2d'); if (!c) return null; c.scale(res, res);
+    nf = 0; ni = 0; nc = 0; const def = gunDef(id), pal = gunPal(id, 0), g = newGun(id), f = (x, z) => setBasis(frame(), [0.985, 0.17, 0], [-0.146, 0.845, 0.514], [0, -0.514, 0.857], [x, 0, z]);
+    if (id === 'pulsar') g.lamps = 1 << ph; const mid = (def.muz - 7) / 2, tm = id === 'stormcoil' ? (ph + 0.5) * 0.698 / 6 : id === 'lumen' ? ph / 8 * 2.618 : 0;
+    if (def.pair) { putGun(def, f(-mid + 1.5, 4), pal, g, tm); const n = ni; putGun(def, f(-mid - 1.5, -4.5), pal, g, tm); for (let i = n; i < ni; i++) if (items[i].bias !== undefined) items[i].bias += 20; } else putGun(def, f(-mid, 0), pal, g, tm);
+    flush(c, GW / 2, GH / 2, { c: pal.c, rim: `rgba(${pal.rgb},0.55)`, shiny: false }); ni = 0;
+    if (gunPics.size > 90) gunPics.clear(); gunPics.set(key, q); return q;
+  }
+  function drawGun(ctx, id, x, y, scale = 1, angle = 0, t = 0) {
+    id = gunId(id); scale = num(scale, 1); angle = num(angle); if (!(scale > 0)) return; const m = ctx.getTransform(), want = scale * hypot(m.a, m.b), res = want <= 1.6 ? 2 : want <= 3.2 ? 4 : 8, n = PHASES[id] || 1;
+    const pic = gunPic(id, res, n > 1 ? floor(abs(num(t)) * (id === 'pulsar' ? 2.6 : id === 'lumen' ? 3 : 8.6)) % n : 0); if (!pic) return;
+    ctx.save(); ctx.translate(num(x), num(y)); ctx.rotate(angle); ctx.scale(scale, cos(angle) < -0.001 ? -scale : scale); ctx.drawImage(pic, -GW / 2, -GH / 2, GW, GH); ctx.restore();
+  }
+  G.art.drawGun = drawGun; G.art.GUN_GLOW = Object.fromEntries(Object.entries(GUNPAINT).map(([k, v]) => [k, v[4]]));
   G.art.LOOKS = LOOKS; G.art.CHARACTERS = CHARACTERS; G.art.ACCENT = ACCENT; G.art.drawPlayer = drawPlayer; G.art.drawTrail = drawTrail;
 })();

@@ -426,7 +426,8 @@
     ctx.fillStyle = 'rgba(24,17,11,0.94)'; ctx.fill(); ctx.fillStyle = A(col, 0.12); ctx.fill(); ctx.strokeStyle = A(col, 0.75); ctx.lineWidth = 1.3; ctx.stroke();
     const face = r.kind === 'character' ? portrait(+r.id) : null;
     if (face) { ctx.save(); chamfer(ctx, x - h, y - h, size, size, size * 0.2); ctx.clip(); ctx.drawImage(face, x - h, y - h, size, size); ctx.restore();
-    } else icon(ctx, r.kind === 'weapon' ? 'gun' : d.part, x, y, size * 0.62, col);
+    } else if (r.kind === 'weapon' && G.art && G.art.drawGun) G.art.drawGun(ctx, r.id, x, y, size / 30, -0.35, 0);
+    else icon(ctx, r.kind === 'weapon' ? 'gun' : d.part, x, y, size * 0.62, col);
     ctx.restore();
   }
   function rewardWords(f) {

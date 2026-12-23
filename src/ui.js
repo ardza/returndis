@@ -806,6 +806,7 @@
   const canIcon = () => !!(G.art && G.art.modIcon);
   function icon(ctx, x, y, size, ref, t) {
     if (!ref || !canIcon()) return false;
+    if (ref.kind === 'weapon') { try { G.art.drawGun(ctx, ref.id, x, y, size / 28, -0.3, t); return true; } catch (e) { return false; } }
     try { G.art.modIcon(ctx, x, y, size, ref.id, { kind: ref.kind, glitched: ref.kind === 'graft', t }); return true; } catch (e) { return false; }
   }
   // subtle glitch treatment for a glitched-mod card
@@ -834,7 +835,8 @@
     return [l, C.text];
   }
   function drawPrompt(ctx, pr, t, cxOpt, bottomOpt) {
-    const ref = resolveItem(Object.assign({ name: pr.title }, pr));
+    const gun = pr.kind === 'weapon' && G.art && G.art.drawGun && (G.WEAPONS || {})[pr.id];
+    const ref = gun ? { kind: 'weapon', id: pr.id } : resolveItem(Object.assign({ name: pr.title }, pr));
     const hasIcon = !!ref && canIcon();
     const glitched = ref && ref.kind === 'graft';
     const w = hasIcon ? 430 : 380;
@@ -851,7 +853,7 @@
     const cxp = cxOpt != null ? cxOpt : VW() / 2;
     const x = cxp - w / 2, y = (bottomOpt != null ? bottomOpt : VH() - 76) - h;
     const roleCol = ref && G.art && G.art.modRoleColor && ref.kind === 'relic' ? G.art.modRoleColor(ref.id) : null;
-    const acc = mal ? C.danger : glitched ? GLITCH_V : ref && ref.kind === 'consumable' ? (((G.CONSUMABLES || {})[ref.id] || {}).color || C.p1) : roleCol || C.p1;
+    const acc = mal ? C.danger : gun ? gun.color || C.p1 : glitched ? GLITCH_V : ref && ref.kind === 'consumable' ? (((G.CONSUMABLES || {})[ref.id] || {}).color || C.p1) : roleCol || C.p1;
     ctx.save();
     panel(ctx, x, y, w, h, acc, { fill: glitched ? 'rgba(14,6,22,0.86)' : C.glassHi, c: 10 });
     if (glitched) glitchCard(ctx, x, y, w, h, t);
@@ -875,7 +877,7 @@
       ctx.strokeStyle = A(acc, 0.35); ctx.lineWidth = 1; ctx.stroke();
       glowAt(ctx, glitched ? '#ff3df0' : acc, x + 49, iy, 16, 0.25);
       icon(ctx, x + 49, iy, 56, ref, t);
-      const kindLabel = ref.kind === 'graft' ? TERM('graft', 'Glitched Mod') : ref.kind === 'consumable' ? 'Gadget' : TERM('relic', 'Mod');
+      const kindLabel = ref.kind === 'graft' ? TERM('graft', 'Glitched Mod') : ref.kind === 'consumable' ? 'Gadget' : gun ? 'Gun' : TERM('relic', 'Mod');
       const role = ref.kind === 'relic' && G.art.modRole ? '  ·  ' + G.art.modRole(ref.id).toUpperCase() : '';
       txt(ctx, kindLabel.toUpperCase() + role, x + tx0, cy - 4, 11, glitched ? GLITCH_A : acc, 'left', 700, 2.5);
       cy += tagH;
@@ -901,7 +903,7 @@
     let kx = x + tx0;
     const kw = keycap(ctx, kx, fy + 1, String(pr.key || 'F'), 12, mal ? C.danger : glitched ? GLITCH_A : C.p1);
     kx += kw + 8;
-    txt(ctx, price > 0 ? 'PURCHASE' : mal || glitched ? 'INSTALL' : ref && ref.kind === 'consumable' ? 'TAKE' : ref ? 'INSTALL' : 'TAKE', kx, fy + 15, 12, C.text, 'left', 700, 2);
+    txt(ctx, price > 0 ? 'PURCHASE' : mal || glitched ? 'INSTALL' : gun ? 'SWAP' : ref && ref.kind === 'consumable' ? 'TAKE' : ref ? 'INSTALL' : 'TAKE', kx, fy + 15, 12, C.text, 'left', 700, 2);
     if (price > 0) {
       const ok = pr.canAfford !== false;
       const pc = ok ? C.gold : C.danger;

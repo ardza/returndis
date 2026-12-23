@@ -3505,7 +3505,9 @@
     ctx.save();
     ctx.shadowColor = rim;
     ctx.shadowBlur = near ? 12 : 7;
-    K.draw(ctx, t, col);
+    let shown = false;
+    if (gun && G.art.drawGun) try { G.art.drawGun(ctx, item.gun, 0, 0, 1.5, -0.12, t); shown = true; } catch (e) { shown = false; }
+    if (!shown) K.draw(ctx, t, col);
     ctx.restore();
     if (mal) {
       ctx.strokeStyle = ha(red, 0.9);

@@ -1,6 +1,6 @@
 // Renders src/hero.js outside the game so the robots can be judged at a large size.
-//   NODE_PATH=$(npm root -g) node tools/hero-preview.js [turn|cast|animation|all] [output folder]
-// turn = 8 facings, cast = all characters, front, back and running, animation = strips of frames of every action.
+//   NODE_PATH=$(npm root -g) node tools/hero-preview.js [turn|cast|animation|guns|all] [output folder]
+// turn = 8 facings, cast = all characters, front, back and running, animation = strips of frames of every action, guns = all nine guns.
 const path = require('path'), fs = require('fs'), { chromium } = require('playwright');
 const OUT = path.join(path.resolve(process.argv[3] || path.join(require('os').tmpdir(), 'hero-preview')), '/');
 fs.mkdirSync(OUT, { recursive: true });
@@ -59,7 +59,24 @@ async function animation() {
     return H;
   });
   await p.setViewportSize({ width: 1900, height: Math.ceil(H) }); await p.screenshot({ path: OUT + 'animation.png' }); await b.close(); }
+// Every gun: large in hand, alone (drawGun), firing, at real game size, and on a robot of its own color.
+async function guns() { const W = 1800, H = 1790, { b, p } = await open(W, H, 2);
+  await p.evaluate(([W, H]) => { c.fillStyle = '#201d1a'; c.fillRect(0, 0, W, H);
+    const txt = (s, x, y, z, col, w = 700) => { c.font = `${w} ${z}px "DejaVu Sans", sans-serif`; c.fillStyle = col; c.fillText(s, x, y); };
+    const clip = (x, y, w, h, bg, f) => { c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip(); c.fillStyle = bg; c.fillRect(x, y, w, h); f(); c.restore(); };
+    txt('THE NINE GUNS, REDRAWN', 24, 44, 28, '#f6ead8'); txt('large in hand  |  the gun alone  |  firing, step by step  |  real game size, eight directions', 500, 43, 15, '#b9ab98', 400);
+    const G9 = [['carbine', 'Pulse Carbine', 2, 5], ['breacher', 'Breacher', 1, 1], ['torrent', 'Sprocket', 0, 0], ['longbow', 'Arc Longbow', 3, 2], ['twinfang', 'Twin Vipers', 0, 0], ['stormcoil', 'Stormcoil', 1, 4], ['pulsar', 'Pulsar', 1, 1], ['hailstorm', 'Hail Revolver', 0, 0], ['lumen', 'Lumen Lance', 3, 3]];
+    G9.forEach(([id, name, ch, col], i) => { const X = 20 + (i % 3) * 590, Y = 64 + Math.floor(i / 3) * 500; c.fillStyle = '#35302b'; c.fillRect(X, Y, 578, 490); txt(name, X + 14, Y + 28, 19, G.art.GUN_GLOW[id]);
+      const lk = { head: ch, body: ch, color: col }, wp = { id };
+      clip(X + 10, Y + 40, 330, 270, '#1b2029', () => fig(mk({ aim: 0.12, look: lk, weapon: wp }), X + 105, Y + 330, 8.6, 60));
+      clip(X + 348, Y + 40, 220, 270, '#1b2029', () => { G.art.drawGun(c, id, X + 458, Y + 135, 5.6, 0, 0.2); G.art.drawGun(c, id, X + 410, Y + 262, 2, -0.35, 0.2); G.art.drawGun(c, id, X + 510, Y + 262, 2, Math.PI + 0.35, 0.6); });
+      clip(X + 10, Y + 318, 558, 96, '#1b2029', () => { for (let k = 0; k < 6; k++) { const u0 = [0, .06, .12, .18, .24, .32][k]; fig(mk({ aim: 0.1, look: lk, weapon: wp }), X + 50 + k * 92, Y + 392, 1.9, 60, (q, t, n) => { const u = u0 - (60 - n) / 60; q.wst = {}; if (id === 'longbow') { q.wst.charge = Math.max(0, Math.min(1, (u + .1) * 3.4)); if (k === 5) q.wst.charge = u > .28 ? 0 : 1; if (k) q.sinceFire = 0; } else if (id === 'pulsar') { q.fireCd = u >= 0 ? .45 - u : 0; q.sinceFire = u >= 0 ? u : 9; } else if (id === 'breacher') q.sinceFire = u >= 0 ? u : 9; else if (id === 'lumen') { q.sinceFire = u > 0 && k < 5 ? 0 : u > 0 ? .3 : 9; q.wst.ramp = 1; } else { q.sinceFire = u >= 0 ? u % (id === 'hailstorm' ? .16 : .06) : 9; q.wst.spin = 1; } }); } });
+      clip(X + 10, Y + 422, 558, 60, '#1f4a33', () => { for (let k = 0; k < 8; k++) fig(mk({ aim: k * .785 + .1, look: lk, weapon: wp }), X + 50 + k * 66, Y + 464, 1, 60); }); });
+    const y = 1572; c.fillStyle = '#35302b'; c.fillRect(20, y, 1758, 200); txt('Robot and gun in the same color', 34, y + 26, 16, '#f6ead8');
+    [['pulsar', 0], ['breacher', 0], ['torrent', 1], ['twinfang', 2], ['hailstorm', 3], ['lumen', 4], ['stormcoil', 5], ['longbow', 5]].forEach(([id, col], i) => { clip(34 + i * 218, y + 38, 208, 150, '#1b2029', () => { fig(mk({ aim: 0.15, look: { head: i % 4, body: i % 4, color: col }, weapon: { id } }), 34 + i * 218 + 55, y + 150, 2.7, 60); fig(mk({ aim: 1.3, look: { head: i % 4, body: i % 4, color: col }, weapon: { id } }), 34 + i * 218 + 160, y + 150, 2.7, 60); }); });
+  }, [W, H]);
+  await p.screenshot({ path: OUT + 'guns.png' }); await b.close(); }
 (async () => {
-  const all = { turn, cast, animation }, which = process.argv[2] || 'all';
+  const all = { turn, cast, animation, guns }, which = process.argv[2] || 'all';
   for (const k of which === 'all' ? Object.keys(all) : [which]) { await all[k](); console.log(OUT + k + '.png'); }
 })();
