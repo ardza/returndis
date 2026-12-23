@@ -312,7 +312,7 @@ G.nearestEnemy = (x, y, maxD = Infinity) => {
 G.eShot = (x, y, a, s, r, c, o) => {
   if (ebul.length > 1500 || !run) return null;
   o = o || {};
-  const bs = run.diff.bspd * Math.max(...players.map(p => p.stats ? p.stats.bspd : 1));
+  const bs = run.diff.bspd;                       // never changed by one player's items: bullets are shared in co-op
   const b = { x, y, a, s: s * bs, r, c: c || '#ff4f7b', dmg: (o.dmg || 12) * run.diff.dmg, life: o.life || 7, av: o.av || 0, acc: o.acc || 0, home: o.home || 0, homeT: o.homeT || 0, delay: o.delay || 0, t: 0 };
   ebul.push(b); return b;
 };
@@ -810,7 +810,7 @@ function killEnemy(e, p) {
   faultProgress('kills', 1);
   const n = Math.round((e.def.echo || 2) * (e.elite ? 3 : 1));
   for (let i = 0; i < n; i++) room.pickups.push({ k: 'echo', x: e.x, y: e.y, vx: rand(-160, 160), vy: rand(-160, 160), v: 1 });
-  const hc = 0.06 * Math.min(...players.map(q => q.stats.dropHeal));
+  const hc = 0.06;
   if (Math.random() < hc) room.pickups.push({ k: 'heal', x: e.x, y: e.y, vx: rand(-60, 60), vy: rand(-60, 60) });
   if (e.elite && Math.random() < 0.45) room.pickups.push({ k: 'vestige', x: e.x, y: e.y, vx: rand(-80, 80), vy: rand(-80, 80), v: 3 });
   else if (Math.random() < 0.02) room.pickups.push({ k: 'vestige', x: e.x, y: e.y, vx: rand(-80, 80), vy: rand(-80, 80), v: 1 });
@@ -896,7 +896,7 @@ function clearRoom(isBoss) {
     const q = Math.random(), f = run.floor;
     room.items.push(q < 0.4 ? { kind: 'heal', x: sp.x, y: sp.y, price: 40 + f * 10 } : q < 0.75 ? { kind: 'consumable', x: sp.x, y: sp.y, price: 35 + f * 15 } : { kind: 'relic', x: sp.x, y: sp.y, price: 95 + f * 40 });
   }
-  if (Math.random() < 0.3 * Math.min(...players.map(q => q.stats.dropHeal))) room.pickups.push({ k: 'heal', x: sp.x + 40, y: sp.y, vx: 0, vy: 0 });
+  if (Math.random() < 0.3) room.pickups.push({ k: 'heal', x: sp.x + 40, y: sp.y, vx: 0, vy: 0 });
   if (!room.items.length) addLog(room, 0.3);
   room.items.forEach(resolveItem);
 }

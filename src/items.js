@@ -315,6 +315,8 @@
 
   // =====================================================================
   // GRAFTS — shown as GLITCHED MODS: corrupted hardware, strong upside with a catch.
+  // Co-op rule: a catch (or a fault) only ever hurts the player who carries it. Nothing bad may touch things the
+  // team shares: enemy bullets, health drops, the echo wallet. Upsides may help both.
   // =====================================================================
   const GR = G.GRAFTS;
 
@@ -331,16 +333,17 @@
     apply(s) { s.proj += 1; s.fire *= 0.85; },
   };
   GR.driftlung = {
-    name: 'Unstable Thrusters', role: 'move', up: 'Dash recharges 40% faster.', down: 'Enemy bullets fly 12% faster.',
-    apply(s) { s.dashCd *= 0.6; s.bspd *= 1.12; },
+    name: 'Unstable Thrusters', role: 'move', up: 'Dash recharges 40% faster.', down: 'Each dash heats your gun by 15%.',
+    apply(s) { s.dashCd *= 0.6; },
+    on: { dash(p) { G.addHeat(p, 0.15); } },
   };
   GR.coinmaw = {
     name: 'Greedy Firmware', role: 'support', up: '+50% echoes.', down: 'Healing is 30% weaker.',
     apply(s) { s.echo *= 1.5; s.healMul *= 0.7; },
   };
   GR.leechroot = {
-    name: 'Siphon Bug', role: 'defence', up: 'Kills restore 2 HP.', down: 'Health drops are half as common.',
-    apply(s) { s.dropHeal *= 0.5; },
+    name: 'Siphon Bug', role: 'defence', up: 'Kills restore 2 HP.', down: 'Dash recharges 25% slower.',
+    apply(s) { s.dashCd *= 1.25; },
     on: { kill(p) { G.heal(p, 2); } },
   };
   GR.hotblood = {
@@ -380,10 +383,10 @@
     on: { dash(p) { p.inv = Math.max(p.inv || 0, 1); } },
   };
   GR.echo_furnace = {
-    name: 'Echo Furnace', role: 'attack', up: '+1% damage per 10 echoes held (max +40%).', down: 'Getting hit burns 10% of echoes.',
+    name: 'Echo Furnace', role: 'attack', up: '+1% damage per 10 echoes held (max +40%).', down: 'Getting hit heats your gun by 30%.',
     on: {
       fire(p, b) { const e = (G.run && G.run.echoes) || 0; b.dmg *= 1 + Math.min(0.4, e / 1000); },
-      hurt(p) { const e = (G.run && G.run.echoes) || 0, n = Math.floor(e * 0.1); if (n > 0) { G.addEchoes(p, -n); G.text(p.x, p.y - 24, '-' + n, '#ffd76b'); } },
+      hurt(p) { G.addHeat(p, 0.3); },
     },
   };
   GR.rogue_daemon = {
@@ -423,19 +426,13 @@
     apply(s) { s.healMul *= 0.5; }, clear: { type: 'rooms', n: 3 },
   };
   F.quickened_hail = {
-    name: 'Chrono Drift', desc: 'Enemy bullets fly 20% faster.',
-    apply(s) { s.bspd *= 1.2; }, clear: { type: 'kills', n: 20 },
+    name: 'Chrono Drift', desc: 'Your Flow builds half as fast.',
+    apply(s) { s.flowGain *= 0.5; }, clear: { type: 'kills', n: 20 },
   };
   F.leaking_purse = {
-    name: 'Cache Leak', desc: 'Getting hit spills 8 echoes.',
+    name: 'Backfire Relay', desc: 'Getting hit heats your gun by 30%.',
     clear: { type: 'echoes', n: 60 },
-    on: {
-      hurt(p) {
-        const have = typeof p.echoes === 'number' ? p.echoes : 8;
-        const n = Math.min(8, Math.floor(have));
-        if (n > 0) { G.addEchoes(p, -n); G.text(p.x, p.y - 24, '-' + n, '#ffd76b'); }
-      },
-    },
+    on: { hurt(p) { G.addHeat(p, 0.3); } },
   };
   F.fever_chamber = {
     name: 'Coolant Leak', desc: 'Weapons heat 60% faster.',
@@ -454,8 +451,8 @@
     apply(s) { s.speed *= 0.85; }, clear: { type: 'rooms', n: 2 },
   };
   F.dim_sense = {
-    name: 'Scanner Fault', desc: 'Echo pull shrinks. Echo gains -25%.',
-    apply(s) { s.magnet = Math.min(s.magnet, 25); s.echo *= 0.75; }, clear: { type: 'echoes', n: 40 },
+    name: 'Scanner Fault', desc: 'You have to touch echoes to collect them.',
+    apply(s) { s.magnet = Math.min(s.magnet, 25); }, clear: { type: 'echoes', n: 40 },
   };
 
   // =====================================================================
