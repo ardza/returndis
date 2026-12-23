@@ -110,6 +110,10 @@ G.TRAITS.id = { name, desc, weapons: ['carbine', ...] | null (any), apply(w), on
 `w` passed to trait `apply` is the weapon's mutable firing stats `{rate, dmg, speed, spread, count, size, life,
 pierce, explode, heat, home, bounce}`. Hook `on` functions are called by core for the owning player only.
 
+A gun with `from: <place>` is only rolled in that place and in the places after it in this loop (`reached()` in core.js); in its own place about half the guns are its own.
+`G.enemyDt(e, dt)` (weapons.js, optional) gives a monster's own time for this frame, between 0 and `dt`: the Cold Snap slows and freezes with it. Core uses it for `e.t`, `def.update` and
+movement only; contact damage and drawing stay on real time.
+
 **Co-op rule:** a graft's `down` and every fault may only affect the player who carries it. Never use `bspd` or `dropHeal` for them:
 those are shared (core ignores both now). Check with `tools/coop-fairness.js`.
 

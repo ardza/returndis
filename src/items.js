@@ -1025,4 +1025,28 @@
     name: 'Prism', desc: 'Two side beams at half power.', weapons: ['lumen'],
     apply(w) { w.prism = true; mul(w, 'heat', 1.15); },
   };
+  TR.deep_hopper = {
+    name: 'Deep Hopper', desc: 'Holds 16 rivets instead of 10.', weapons: ['riveter'],
+    apply(w) { w.load = 16; },
+  };
+  TR.flush_heads = {
+    name: 'Flush Heads', desc: 'Every extra rivet in the same target hits 33% harder.', weapons: ['riveter'],
+    apply(w) { w.stack = 0.33; },
+  };
+  TR.heavy_hook = {
+    name: 'Heavy Hook', desc: 'Hits 25% harder and knocks twice as far, but swings slower.', weapons: ['haulline'],
+    apply(w) { mul(w, 'dmg', 1.25); w.kb = 2; mul(w, 'rate', 0.85); },
+  };
+  TR.reel_in = {
+    name: 'Reel In', desc: 'The hook drags what it hits toward you.', weapons: ['haulline'],
+    apply(w) { w.reel = true; },
+  };
+  TR.deep_freeze = {
+    name: 'Deep Freeze', desc: 'Monsters stay frozen 50% longer.', weapons: ['coldsnap'],
+    apply(w) { w.frz = 1.5; },
+  };
+  TR.brittle = {
+    name: 'Brittle', desc: 'Cracks hit 60% harder.', weapons: ['coldsnap'],
+    apply(w) { w.crack = 1.6; },
+  };
 })();

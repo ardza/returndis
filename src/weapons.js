@@ -4,12 +4,15 @@
 // Firing stats `w` = { rate, dmg, speed, spread, count, size, life, pierce, explode, heat, home, bounce }
 // are rebuilt by core from the def (dmg scaled by grade) and then mutated by traits. Guns may also read
 // extra trait-only fields on `w` (spinUp, chargeMul, splitNock, fanEvery, chains, chainKeep, burst,
-// beatBonus, shells, rampMul, prism, kb) — all optional, all default to "off".
+// beatBonus, shells, rampMul, prism, kb, load, stack, reel, frz, crack) — all optional, all default to "off".
 //
 // Non-obvious field meanings:
 //   stormcoil.speed = arc range (px);  lumen.speed = beam length (px), lumen.dmg = DPS, lumen.rate = ticks/s,
 //   lumen.size = beam width, lumen.heat = heat per second;  longbow.dmg = full-charge damage,
 //   longbow.rate = draws per second (scales charge time);  pulsar.rate = bursts per second.
+//   riveter.dmg = one rivet going off (it hits for 45% going in);  haulline.speed = cable reach, haulline.rate = swings per second;
+//   coldsnap.dmg = DPS, coldsnap.speed = breath range, coldsnap.spread = half the cone's angle, coldsnap.heat = heat per second.
+//   Cold Snap also owns G.enemyDt(e, dt), which core uses for a monster's own time (slowed, frozen).
 //
 // Also exposes G.wfx = { ray, clearLine, alongPath, zap, col } for items.js alt-fires.
 // Each gun has its own colour and shot shape (LOOK below); see 'shot looks'.
@@ -40,6 +43,7 @@
     carbine: { fwd: 16, side: 0, w: 8, len: 26 }, breacher: { fwd: 18, side: 0, w: 13, len: 22 }, torrent: { fwd: 24, side: 0, w: 8, len: 30 },
     longbow: { fwd: 18, side: 0, w: 9, len: 26 }, twinfang: { fwd: 16, side: 5, w: 7, len: 22 }, stormcoil: { fwd: 18, side: 0, w: 8, len: 26 },
     pulsar: { fwd: 25, side: 0, w: 8, len: 32 }, hailstorm: { fwd: 18, side: 0, w: 9, len: 24 }, lumen: { fwd: 26, side: 0, w: 8, len: 32 },
+    riveter: { fwd: 17, side: 0, w: 10, len: 22 }, haulline: { fwd: 18, side: 0, w: 9, len: 24 }, coldsnap: { fwd: 20, side: 0, w: 14, len: 24 },
   };
   const fin = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d);
   function gm(id) {
@@ -165,6 +169,20 @@
     return [b._ux === undefined ? 1 : b._ux, b._uy || 0, sp];
   }
   function seg(ctx, x1, y1, x2, y2, w, c) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); }
+  // A rivet: tip at (x, y) pointing along (ux, uy); `show` 0..1 is how much of the shank is out (stuck ones are half in).
+  function rivetShape(ctx, x, y, ux, uy, c, hot, show) {
+    const M = gm('riveter'), L = Math.max(7, M.w * 0.95) * show, th = Math.max(3, M.w * 0.42), hw = th * 1.05, nx = -uy, ny = ux;
+    const hx = x - ux * L, hy = y - uy * L;
+    seg(ctx, x, y, hx, hy, th + 1.6, '#2a1710');                            // dark edge
+    seg(ctx, x, y, hx, hy, th, c);                                          // shank
+    seg(ctx, x - ux * 0.6, y - uy * 0.6, hx, hy, th * 0.35, hot ? '#ffffff' : tint(c, 0.5));
+    ctx.fillStyle = '#2a1710'; ctx.beginPath();                             // flat head, a little wider than the shank
+    ctx.moveTo(hx + nx * (hw + 0.8), hy + ny * (hw + 0.8)); ctx.lineTo(hx - nx * (hw + 0.8), hy - ny * (hw + 0.8));
+    ctx.lineTo(hx - nx * (hw + 0.8) - ux * 3.4, hy - ny * (hw + 0.8) - uy * 3.4); ctx.lineTo(hx + nx * (hw + 0.8) - ux * 3.4, hy + ny * (hw + 0.8) - uy * 3.4); ctx.fill();
+    ctx.fillStyle = '#ece2cc'; ctx.beginPath();                             // bone-white cap
+    ctx.moveTo(hx + nx * hw, hy + ny * hw); ctx.lineTo(hx - nx * hw, hy - ny * hw);
+    ctx.lineTo(hx - nx * hw - ux * 2.4, hy - ny * hw - uy * 2.4); ctx.lineTo(hx + nx * hw - ux * 2.4, hy + ny * hw - uy * 2.4); ctx.fill();
+  }
   function crackle(ctx, x, y, c, t) {                                       // overclock sparks, drawn not spawned
     ctx.fillStyle = c;
     for (let i = 0; i < 3; i++) { const a = t * 41 + i * 2.1, r = 4 + (t * 97 + i * 13) % 6; ctx.fillRect(x + Math.cos(a) * r - 1, y + Math.sin(a) * r - 1, 2, 2); }
@@ -293,6 +311,13 @@
       ctx.strokeStyle = G.hexA(edgeC, 0.9); ctx.lineWidth = 0.9; ctx.stroke();
       if (b.hl === 2) crackle(ctx, x, cy, c, b.t);
     },
+    // Rivet Driver: a short thick peg with a flat head, point first. A short dull trail, no glow.
+    rivet(ctx, b) {
+      const [ux, uy] = dirOf(b), x = b.x, y = b.y - lift(b);
+      ctx.globalCompositeOperation = 'source-over'; ctx.lineCap = 'butt';
+      seg(ctx, x - ux * 6, y - uy * 6, x - ux * 20, y - uy * 20, 1.4, G.hexA(gcol(b), 0.22));
+      rivetShape(ctx, x, y, ux, uy, gcol(b), hotOf(b), 1);
+    },
     // Stormcoil miss: a short jagged spark.
     spark(ctx, b) {
       const [ux, uy] = dirOf(b), c = gcol(b), x = b.x, y = b.y - lift(b), nx = -uy, ny = ux, j = Math.sin(b.t * 90) * 4;
@@ -352,7 +377,7 @@
     return (mixC[key] = '#' + [0, 1, 2].map(i => Math.round(p(a, i) + (p(b2, i) - p(a, i)) * k).toString(16).padStart(2, '0')).join(''));
   }
   // Make a player shot in a gun's look. Adds hit sparks in the gun colour; emits fire hooks if asked.
-  const LOOK_GUN = { bolt: 'carbine', slug: 'breacher', needle: 'torrent', arrow: 'longbow', viper: 'twinfang', spark: 'stormcoil', star: 'pulsar', nut: 'hailstorm' };
+  const LOOK_GUN = { rivet: 'riveter', bolt: 'carbine', slug: 'breacher', needle: 'torrent', arrow: 'longbow', viper: 'twinfang', spark: 'stormcoil', star: 'pulsar', nut: 'hailstorm' };
   function mk(p, x, y, a, sp, dmg, o, look, c, emit) {
     const prev = o.onHit;
     o.color = c; o.draw = LOOK[look];
@@ -827,6 +852,435 @@
       }
       const m = gunMuzzle(p, 'lumen'), mr = 2 + 1.2 * r, spr = G.glow('#dfe8ff', mr);
       ctx.drawImage(spr, m.x - 3 * mr, m.y - 3 * mr, 6 * mr, 6 * mr);
+    },
+  };
+  // ================================================================ Cold Shift guns (they turn up from the Cold Shift on: `from: 3`)
+  // Shared by the three: the play clock (stops in menus and pauses), and what counts as a monster out of reach right now.
+  const rt = () => (G.run && isFinite(G.run.time) ? G.run.time : now());
+  const away = (e) => !e || e.dead || e.spawnT > 0 || e.invuln || e.under || e.hz > 0.05 || (e.r0 > 0 && e.r < e.r0 * 0.5);   // burrowed, up in the air, spawning, shielded
+  const tough = (e) => !!(e.isBoss || e.elite || (e.def && e.def.hp >= 150));
+  const live = (p) => !!p && (G.players || []).includes(p);
+  // A tiny driver that runs once a frame (after the monsters) while some gun still has loose ends in the world.
+  // It re-arms itself through G.after(0); a room change clears core's timers, and a new generation replaces an old one.
+  const WORK = [];
+  let drvGen = 0, drvBeat = -1;
+  function drive() {
+    const T = rt(); if (drvBeat >= 0 && T >= drvBeat && T - drvBeat < 0.05) return;
+    const gen = ++drvGen; drvBeat = T;
+    const tick = () => {
+      if (gen !== drvGen) return;
+      drvBeat = rt(); let more = false;
+      for (const f of WORK) { try { if (f()) more = true; } catch (err) { console.error(err); } }
+      if (more) G.after(0, tick); else drvBeat = -1;
+    };
+    G.after(0, tick);
+  }
+
+  // A gun whose hold stopped being called (overheat, down) shows as idle to the arm model.
+  WORK.push(() => {
+    let more = false;
+    for (const p of G.players || []) {
+      const s = p.wst, id = p.weapon && p.weapon.id; if (!s || (id !== 'haulline' && id !== 'coldsnap')) continue;
+      if (rt() - (s.lt || -9) < 0.1) { if (s.on || s.reach > 0 || s.blow > 0) more = true; continue; }
+      s.on = false; s.reach = 0; s.swing = 0; s.blow = 0;
+    }
+    return more;
+  });
+
+  // ================================================================ 10. Rivet Driver
+  // Hold: rivets go in and wait (in monsters and in walls). Let go: they all go off, in the order they went in;
+  // each further rivet in the same monster goes off harder. Full and still holding: the oldest goes off by itself.
+  const RIV = []; let rivRoom = null;
+  const RIV_MAX = 10, POP_GAP = 0.045, IMPACT = 0.45;
+  const mine = (p) => { let n = 0; for (const r of RIV) if (r.p === p) n++; return n; };
+  function rivWork() {
+    if (rivRoom !== G.room) { RIV.length = 0; rivRoom = G.room; return false; }
+    for (let i = RIV.length - 1; i >= 0; i--) {                        // a rivet in a monster that died, dug in or left falls out
+      const r = RIV[i];
+      if (r.e && away(r.e)) { if (!r.e.dead && !r.e.under) G.particles(r.e.x + r.ox, r.e.y + r.oy, 1, '#8d8a86', 60, 0.3, 2); RIV.splice(i, 1); }
+      else if (!live(r.p)) RIV.splice(i, 1);
+    }
+    const T = rt();
+    for (const p of G.players || []) {
+      if (!mine(p)) continue;
+      const s = p.wst || {};
+      if (p.weapon.id !== 'riveter' || p.downed || p.oh || !(T - (s.rvT || 0) < 0.12)) release(p);   // swapped, downed, overheated or no longer holding
+      else s.load = mine(p);
+    }
+    return RIV.length > 0;
+  }
+  WORK.push(rivWork);
+  function release(p) {
+    const list = [];
+    for (let i = 0; i < RIV.length;) { if (RIV[i].p === p) list.push(RIV.splice(i, 1)[0]); else i++; }
+    if (p.wst) p.wst.load = 0;
+    list.forEach((r, i) => (i ? G.after(POP_GAP * i, () => popRivet(r, i)) : popRivet(r, 0)));
+  }
+  // One rivet goes off. A finished list: nothing a pop sets off can add rivets or start another round.
+  function popRivet(r, i, base) {
+    const p = live(r.p) ? r.p : null, k = base ? 1 : Math.min(3, 1 + r.stk * (r.j - 1));
+    let x = r.x, y = r.y;
+    if (r.e) {
+      const e = r.e; if (away(e)) return;
+      x = e.x + r.ox; y = e.y + r.oy;
+      G.damageEnemy(e, r.d * k, p);
+    } else {
+      const R = 40;                                                     // a wall rivet: a short burst against the wall
+      for (const e of (G.enemies || []).slice()) if (!away(e) && Math.hypot(e.x - x, e.y - y) < R + e.r) G.damageEnemy(e, r.d * 1.6, p);
+    }
+    sfx('gun_riveter_pop', { p: r.p, i });
+    popFx(x, y, r.a, r.e ? k : 1.6);
+  }
+  function popFx(x, y, a, k) {
+    const ux = Math.cos(a), uy = Math.sin(a), hy = y - 6;
+    G.particles(x, hy, 2 + Math.min(2, k | 0), '#ffc9a3', 150, 0.16, 2);
+    G.fx.push({ t: 0, dur: 0.12, draw(ctx, q) {                         // the cap flies back out, a short dull flash at the hole
+      ctx.globalAlpha = 1 - q; ctx.lineCap = 'butt';
+      const d = 4 + 14 * q;
+      seg(ctx, x - ux * d, hy - uy * d, x - ux * (d + 3), hy - uy * (d + 3), 3.2, '#ece2cc');
+      ctx.globalCompositeOperation = 'lighter';
+      const R = (3 + 2.2 * Math.min(3, k)) * (0.6 + 0.6 * q);
+      ctx.strokeStyle = G.hexA('#ffc9a3', 0.5); ctx.lineWidth = 1.4; ctx.beginPath();
+      for (let j = 0; j < 4; j++) { const b = a + Math.PI + (j - 1.5) * 0.7; ctx.moveTo(x + Math.cos(b) * R * 0.4, hy + Math.sin(b) * R * 0.4); ctx.lineTo(x + Math.cos(b) * R, hy + Math.sin(b) * R); }
+      ctx.stroke();
+    } });
+  }
+  G.wfx.cold = { rivets: (p) => (p ? mine(p) : RIV.length) };                // for the test tools
+  W.riveter = {
+    name: 'Rivet Driver', desc: 'Hold to drive rivets in. Let go and they all go off.',
+    rate: 6, dmg: 7.2, speed: 980, spread: 0.04, count: 1, size: 3.5, life: 0.55, heat: 0.05, pierce: 0,
+    color: '#ffc9a3', sfx: 'gun_riveter', from: 3,
+    hold(p, w, dmg, dt, held) {
+      const s = st(p); s.rvT = rt(); s.load = mine(p);
+      if (!held) {
+        if (p.dashT > 0 || p.vault) return;                              // a dash or a vault keeps them waiting
+        if (s.load) release(p);
+        return;
+      }
+      drive();
+      if (p.fireCd > 0) return;
+      const max = Math.max(1, Math.round(w.load || RIV_MAX));
+      p.fireCd = 1 / (w.rate * p.stats.fire); p.sinceFire = 0;
+      const n = Math.max(1, w.count + p.stats.proj), m = gunMuzzle(p, 'riveter'), c = this.color, stk = w.stack || 0.2;
+      for (let i = 0; i < n; i++) {
+        while (mine(p) >= max) { const k = RIV.findIndex((r) => r.p === p); if (k < 0) break; popRivet(RIV.splice(k, 1)[0], 0, true); }   // full: the oldest goes off
+        const a = p.aim + (n > 1 ? (i - (n - 1) / 2) * 0.1 : 0) + rand(-1, 1) * w.spread / 2, imp = dmg * IMPACT;
+        const o = shotOpts(p, w, {
+          onHit: (b, e) => {
+            b.stuck = true; if (away(e) || !live(p)) return;
+            let j = 1; for (const r of RIV) if (r.e === e && r.p === p) j++;
+            const d = Math.hypot(b.x - e.x, b.y - e.y) || 1, R = Math.min(d, e.r * 0.8);
+            if (mine(p) >= max) { const k = RIV.findIndex((r) => r.p === p); if (k >= 0) popRivet(RIV.splice(k, 1)[0], 0, true); }
+            RIV.push({ p, e, ox: (b.x - e.x) / d * R, oy: (b.y - e.y) / d * R, a: Math.atan2(b.vy, b.vx), d: b.rv * (b.dmg / imp || 1), j, stk });
+            drive();
+          },
+          onEnd: (b) => {                                                // into a wall: it stays there and waits too
+            if (b.stuck || !(b.life > 0.01) || !live(p)) return;
+            const ux = Math.cos(b._a), uy = Math.sin(b._a); let x = b.x, y = b.y;
+            for (let k = 0; k < 6 && G.inObstacle(x, y, 0); k++) { x -= ux * 4; y -= uy * 4; }
+            if (G.inObstacle(x, y, 0)) return;
+            if (mine(p) >= max) { const k = RIV.findIndex((r) => r.p === p); if (k >= 0) popRivet(RIV.splice(k, 1)[0], 0, true); }
+            RIV.push({ p, e: null, x, y, a: b._a, d: b.rv, j: 1, stk });
+            drive();
+          },
+        });
+        const b = mk(p, m.x, m.y, a, w.speed * rand(0.97, 1.03), imp, o, 'rivet', c, true);
+        if (b) { b.rv = dmg; b._a = a; }
+      }
+      G.addHeat(p, w.heat);
+      s.kick = now(); s.load = mine(p);
+      flash(m, '#ece2cc', 1); G.shake(0.6);
+      sfx('gun_riveter', { p, load: s.load / max });
+    },
+    // The rivets this player has waiting: caps sticking out of monsters and walls.
+    drawHeld(ctx, p) {
+      if (!RIV.length) return;
+      for (const r of RIV) {
+        if (r.p !== p) continue;
+        const ux = Math.cos(r.a), uy = Math.sin(r.a);
+        let x = r.x, y = r.y - 2;
+        if (r.e) { if (away(r.e)) continue; x = r.e.x + r.ox; y = r.e.y + r.oy - 6; }
+        rivetShape(ctx, x + ux * 2, y + uy * 2, ux, uy, '#ffc9a3', 0, 0.55);
+      }
+    },
+  };
+
+  // ================================================================ 11. Haul Line
+  // Hold: a loaded hook on a cable swings in front, left to right and back, hitting everything it passes once a swing
+  // and knocking it about. The longer you hold, the wider, longer and slower the swings. Short reach is the price.
+  const HOOK_R = 13;
+  function reachTo(x, y, a, len) {                                     // how far the cable gets before a block
+    const dx = Math.cos(a), dy = Math.sin(a);
+    for (let d = 8; d <= len; d += 8) if (G.inObstacle(x + dx * d, y + dy * d, 0)) return Math.max(0, d - 8);
+    return len;
+  }
+  function shove(e, dx, dy, dist) {                                    // in short steps, never into a block
+    const n = Math.max(1, Math.ceil(dist / 5));
+    for (let i = 0; i < n; i++) {
+      const x = e.x + dx * dist / n, y = e.y + dy * dist / n;
+      if (G.inObstacle(x, y, e.r) || x < e.r + 4 || y < e.r + 4 || x > G.W - e.r - 4 || y > G.H - e.r - 4) break;
+      e.x = x; e.y = y;
+    }
+  }
+  W.haulline = {
+    name: 'Haul Line', desc: 'Hold to swing a heavy hook on a cable. It swings wider the longer you hold.',
+    rate: 2, dmg: 42, speed: 165, spread: 0, count: 1, size: HOOK_R, life: 1, heat: 0.3, pierce: 0,
+    color: '#d9b24a', sfx: 'gun_haulline', from: 3,
+    hold(p, w, dmg, dt, held) {
+      const s = st(p), T = rt();
+      if (!(T - (s.lt || -9) < 0.15)) { s.grow = 0; s.ph = 0; s.reach = 0; s.swing = 0; s.on = false; s.turn = s.turn || 0; s.hit = s.hit || new Set(); s.ha = null; }   // a fresh start (or after an overheat, or down)
+      s.lt = T;
+      const r0 = s.reach || 0, sw0 = s.swing || 0;
+      if (!held) {
+        s.on = false; s.off = true; s.grow = Math.max(0, (s.grow || 0) - dt * 3); s.ha = null;
+        s.reach = Math.max(0, r0 - dt * 700); s.swing = sw0 * Math.exp(-dt * 10);
+        s.turn -= (r0 - s.reach) / 6;                                      // the drum winds the cable back in
+        return;
+      }
+      G.addHeat(p, w.heat * dt); drive();
+      const g = s.grow = Math.min(1, (s.grow || 0) + dt / 1.3);
+      const sweepT = (0.72 + 0.28 * g) / (w.rate * p.stats.fire), A = 0.5 + 0.7 * g + 0.08 * Math.max(0, w.count - 1 + p.stats.proj);
+      const ph0 = s.ph || 0; s.ph = ph0 + dt / sweepT;
+      s.swing = -A * Math.cos(Math.PI * s.ph);
+      const m = gunMuzzle(p, 'haulline'), a1 = p.aim + s.swing, want = w.speed * (0.6 + 0.4 * g);
+      s.reach = Math.min(reachTo(m.x, m.y, a1, want), r0 + dt * 650);
+      s.on = true; const wasOff = s.off; s.off = false;
+      s.turn += (s.reach - r0) / 6 + Math.abs(s.swing - sw0) * 0.9;
+      // A new swing: who it hits starts over. Letting go and holding again only starts one once a swing's time has passed,
+      // so tapping is never faster than holding.
+      if (Math.floor(s.ph) !== Math.floor(ph0) || !s.vb || (wasOff && T - (s.sw0 || -9) >= sweepT)) {
+        s.hit.clear(); s.sw0 = T;
+        s.vb = { dmg: dmg * (0.7 + 0.3 * g), x: m.x, y: m.y, vx: Math.cos(a1), vy: Math.sin(a1), size: HOOK_R, color: this.color, owner: p };
+        if (G.emit) G.emit(p, 'fire', s.vb);
+        sfx('gun_haulline', { p, dur: sweepT });
+      }
+      const a0 = s.ha == null ? a1 : s.ha; s.ha = a1;
+      const span = angDiff(a0, a1), R = s.reach, dir = span >= 0 ? 1 : -1;
+      if (R < 20) return;
+      for (const e of (G.enemies || []).slice()) {
+        if (away(e) || s.hit.has(e)) continue;
+        const dx = e.x - m.x, dy = e.y - m.y, d = Math.hypot(dx, dy);
+        if (d > R + HOOK_R + e.r || d < R * 0.35 - e.r) continue;
+        const t = angDiff(a0, Math.atan2(dy, dx)), tol = (HOOK_R + e.r) / Math.max(d, 1);
+        if (!(span >= 0 ? t >= -tol && t <= span + tol : t <= tol && t >= span - tol)) continue;
+        if (!clearLine(m.x, m.y, e.x, e.y)) continue;
+        s.hit.add(e);
+        G.damageEnemy(e, s.vb.dmg, p);
+        const hx = m.x + Math.cos(a1) * Math.min(R, d), hy = m.y + Math.sin(a1) * Math.min(R, d);
+        G.particles(hx, hy - HAND, 3, '#d9b24a', 150, 0.18, 2); G.particles(hx, hy - HAND, 1, '#2a2622', 90, 0.3, 2);
+        sfx('gun_haulline_hit', p); G.shake(e.isBoss ? 1 : 1.6);
+        if (e.dead || e.isBoss) continue;
+        const kb = (tough(e) ? 10 : 26) * (w.kb || 1);
+        if (w.reel) {                                                    // Reel In: drags it towards you, never onto you
+          const q = Math.hypot(m.x - e.x, m.y - e.y) || 1, room = q - Math.max((p.r || 10) + e.r + 14, R * 0.75);   // stops where the hook still reaches
+          if (room > 0) shove(e, (m.x - e.x) / q, (m.y - e.y) / q, Math.min(room, kb * 1.2));
+        } else {                                                         // along the swing, and never past the end of the cable
+          let nx = e.x - Math.sin(a1) * dir * kb, ny = e.y + Math.cos(a1) * dir * kb;
+          const q = Math.hypot(nx - m.x, ny - m.y), lim = Math.max(d, R);
+          if (q > lim) { nx = m.x + (nx - m.x) * lim / q; ny = m.y + (ny - m.y) * lim / q; }
+          const L = Math.hypot(nx - e.x, ny - e.y); if (L > 0.5) shove(e, (nx - e.x) / L, (ny - e.y) / L, L);
+        }
+      }
+    },
+    // Cable from the drum to the hook, sagging behind the swing; the hook is solid steel. A faint smear shows the swing.
+    drawHeld(ctx, p) {
+      const s = st(p); if (p.oh || !(s.reach > 1) || !(rt() - (s.lt || -9) < 0.15)) return;
+      const m = up(gunMuzzle(p, 'haulline')), a = p.aim + (s.swing || 0), R = s.reach, ux = Math.cos(a), uy = Math.sin(a);
+      const hx = m.x + ux * R, hy = m.y + uy * R, v = s.on ? Math.sin(Math.PI * (s.ph || 0)) : 0;   // swing speed, signed
+      if (s.on && R > 30 && Math.abs(v) > 0.3) {                          // smear: the last stretch of the hook's path
+        const back = -Math.sign(v) * 0.55 * Math.abs(v), n = 7;
+        ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = G.hexA('#d9b24a', 0.24);
+        ctx.beginPath(); ctx.moveTo(m.x + ux * (R + 15), m.y + uy * (R + 15));
+        for (let i = 1; i <= n; i++) { const q = a + back * i / n, d = R + 15 - 9 * i / n; ctx.lineTo(m.x + Math.cos(q) * d, m.y + Math.sin(q) * d); }
+        for (let i = n; i >= 0; i--) { const q = a + back * i / n, d = R - 9 + 15 * i / n; ctx.lineTo(m.x + Math.cos(q) * d, m.y + Math.sin(q) * d); }
+        ctx.closePath(); ctx.fill();
+        ctx.globalCompositeOperation = 'source-over';
+      }
+      const sag = Math.min(9, R * 0.06) * v, cx = m.x + ux * R * 0.5 + uy * sag, cy = m.y + uy * R * 0.5 - ux * sag;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#1b1712'; ctx.lineWidth = 3.4; ctx.beginPath(); ctx.moveTo(m.x, m.y); ctx.quadraticCurveTo(cx, cy, hx, hy); ctx.stroke();
+      ctx.strokeStyle = '#d9b24a'; ctx.lineWidth = 1.7; ctx.stroke();
+      // the hook: an eye, a straight shank, and the curve with its point turned back
+      // the load: a short steel weight on the cable, then the shank and the curve
+      const nx = -uy, ny = ux, sd = v >= 0 ? 1 : -1, H = 1.7, ex = hx + ux * 2, ey = hy + uy * 2, tx = hx + ux * 14 * H, ty = hy + uy * 14 * H;
+      const cX = tx + nx * 4.6 * H * sd, cY = ty + ny * 4.6 * H * sd, a0 = Math.atan2(ty - cY, tx - cX);
+      seg(ctx, hx - ux * 6, hy - uy * 6, hx + ux * 5, hy + uy * 5, 12, '#121416');
+      seg(ctx, hx - ux * 5, hy - uy * 5, hx + ux * 4, hy + uy * 4, 9.4, '#5d6366');
+      seg(ctx, hx - ux * 3 + nx * 1.6, hy - uy * 3 + ny * 1.6, hx + ux * 3 + nx * 1.6, hy + uy * 3 + ny * 1.6, 1.4, '#d2a02e');   // a worn yellow stripe
+      const path = () => { ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(tx, ty); ctx.arc(cX, cY, 4.6 * H, a0, a0 + Math.PI * 1.15 * sd, sd < 0); };
+      path(); ctx.strokeStyle = '#121416'; ctx.lineWidth = 6.2; ctx.stroke();
+      path(); ctx.strokeStyle = '#8e979b'; ctx.lineWidth = 3.8; ctx.stroke();
+      ctx.strokeStyle = '#d6dcdd'; ctx.lineWidth = 1.1; ctx.beginPath(); ctx.moveTo(ex + nx * 0.9, ey + ny * 0.9); ctx.lineTo(tx + nx * 0.9, ty + ny * 0.9); ctx.stroke();
+    },
+  };
+
+  // ================================================================ 12. Cold Snap
+  // Hold: a short wide cone of freezing breath. Monsters frost over and slow, then freeze solid for a moment; the next hard hit
+  // cracks them for extra damage. Bosses and tough ones only slow a little and go brittle, never stop. After a thaw a monster
+  // can't freeze again for a while, so nobody holds a room still. core.js calls G.enemyDt for every monster's own time.
+  const HARD = 16, FREEZE = 0.85, THAW = 0.4, NUMB = 1.6, BRITTLE = 1.4;
+  function thaw(e, c) {
+    c.frz = 0; c.thaw = THAW; c.numb = NUMB + THAW; c.f = Math.min(c.f, 0.5);
+    if (e.state === 'wind') {                                           // frozen mid wind-up: the whole warning plays again, and core sounds it again
+      if (isFinite(e.st) && e.wind > 0) e.st = Math.max(e.st, e.wind);
+      e._wuS = false;
+    }
+  }
+  function crack(e, c, drop) {
+    c.q = false;
+    if (e.dead || e.ice !== c || !(c.frz > 0 || c.brit > 0)) return;
+    const p = live(c.by) ? c.by : null, bonus = Math.min(c.cb * 4, c.cb + 0.5 * drop) * c.crk;
+    if (c.frz > 0) thaw(e, c);
+    if (c.brit > 0) { c.brit = 0; c.numb = NUMB; }
+    shardFx(e.x, e.y - 4, e.r, 7, 0.26);
+    G.particles(e.x, e.y - 4, 4, '#d6fff2', 160, 0.35, 2);
+    sfx('gun_coldsnap_crack', { p });
+    G.damageEnemy(e, bonus, p);
+  }
+  G.enemyDt = (e, dt) => {
+    const c = e.ice; if (!c) return dt;
+    const drop = c.hp - e.hp - c.own; c.hp = e.hp; c.own = 0;
+    if ((c.frz > 0 || c.brit > 0) && drop >= HARD && !c.q) { c.q = true; G.after(0, () => crack(e, c, drop)); }
+    if (c.frz > 0) { c.frz -= dt; if (c.frz <= 0 || away(e)) thaw(e, c); }
+    if (c.brit > 0) { c.brit -= dt; if (c.brit <= 0) { c.brit = 0; c.numb = NUMB; c.f = Math.min(c.f, 0.6); } }
+    if (c.blowT > 0) c.blowT -= dt; else if (!(c.frz > 0)) c.f = Math.max(0, c.f - dt * 0.6);
+    if (c.numb > 0) c.numb -= dt;
+    if (c.thaw > 0) c.thaw -= dt;
+    if (!(c.f > 0) && !(c.frz > 0) && !(c.brit > 0) && !(c.numb > 0) && !(c.thaw > 0) && !c.q) { e.ice = null; return dt; }
+    if (away(e)) return dt;
+    let k = 1 - 0.4 * c.f;
+    if (c.frz > 0) k = 0.03;
+    else if (c.thaw > 0) k = Math.min(k, 0.03 + 0.97 * (1 - c.thaw / THAW));
+    else if (c.numb > 0) k = Math.max(k, 0.7);
+    if (e.isBoss) k = Math.max(k, 0.8); else if (tough(e)) k = Math.max(k, 0.7);
+    return clamp(k, 0.03, 1) * dt;
+  };
+  function chill(e, p, w, amt, dps) {
+    let c = e.ice;
+    if (!c) { c = e.ice = { f: 0, frz: 0, numb: 0, thaw: 0, brit: 0, blowT: 0, hp: e.hp, own: 0, by: p, cb: 0, crk: 1, q: false }; frostFx(e); }
+    c.by = p; c.blowT = 0.2; c.cb = dps * 0.3; c.crk = w.crack || 1;
+    const tg = tough(e);
+    c.f = Math.min(c.numb > 0 ? 0.85 : 1, c.f + amt * (tg ? 0.5 : 1));
+    if (c.f >= 1 && !(c.frz > 0) && !(c.brit > 0) && !(c.numb > 0) && !(c.thaw > 0)) {
+      if (tg) c.brit = BRITTLE;
+      else { c.frz = FREEZE * (w.frz || 1); e.vx *= 0.2; e.vy *= 0.2; }
+      shardFx(e.x, e.y - 4, e.r, 5, 0.18);
+      sfx('gun_coldsnap_freeze', { p });
+    }
+  }
+  // Angular shards flying out of a monster (freeze, crack). A handful of short lines, no glow.
+  function shardFx(x, y, r, n, dur) {
+    const a0 = Math.random() * TAU;
+    G.fx.push({ t: 0, dur, draw(ctx, k) {
+      ctx.globalAlpha = 1 - k; ctx.lineCap = 'butt'; ctx.strokeStyle = '#d6fff2'; ctx.lineWidth = 1.6; ctx.beginPath();
+      for (let i = 0; i < n; i++) {
+        const a = a0 + i * TAU / n + (i % 2) * 0.3, d = r * (0.8 + 0.9 * k) + i % 3 * 2, L = 3 + (i % 3) * 1.5;
+        ctx.moveTo(x + Math.cos(a) * d, y + Math.sin(a) * d); ctx.lineTo(x + Math.cos(a) * (d + L), y + Math.sin(a) * (d + L));
+      }
+      ctx.stroke();
+    } });
+  }
+  // Frost on one monster, drawn over it while it lasts: rime ticks on the rim while slowed, a clear faceted shell while
+  // frozen (thin enough to see a wind-up through), a ring of shards on a brittle tough one. Ends itself when the frost is gone.
+  function frostFx(e) {
+    const sd = (e.seed || 1) * 7.3;
+    G.fx.push({ t: 0, dur: 1e6, draw(ctx) {
+      const c = e.ice; if (!c || e.dead) { this.t = this.dur; return; }
+      if (away(e)) return;
+      const x = e.x, y = e.y - (e.isBoss ? 0 : 4), R = e.r * 1.12;
+      ctx.lineCap = 'butt';
+      const shell = c.frz > 0 ? 1 : c.thaw > 0 ? c.thaw / THAW : 0;
+      if (shell > 0) {
+        ctx.beginPath();
+        for (let i = 0; i < 7; i++) { const a = sd + i * TAU / 7, q = R * (1.04 + 0.16 * Math.sin(sd * 3 + i * 2.3)); ctx[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * q, y + Math.sin(a) * q); }
+        ctx.closePath();
+        ctx.globalAlpha = shell; ctx.fillStyle = 'rgba(200,246,236,0.34)'; ctx.fill();
+        ctx.strokeStyle = 'rgba(232,255,249,0.95)'; ctx.lineWidth = 2; ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1.2; ctx.beginPath();   // two inner facets and a lit edge
+        const v = (i, s = 1) => { const a = sd + i * TAU / 7; return [x + Math.cos(a) * R * s, y + Math.sin(a) * R * s]; };
+        ctx.moveTo(...v(0, 0.95)); ctx.lineTo(...v(3, 0.3)); ctx.lineTo(...v(5, 0.95)); ctx.moveTo(...v(3, 0.3)); ctx.lineTo(...v(2, 0.95));
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      const n = shell > 0 ? 0 : c.brit > 0 ? 8 : Math.ceil(c.f * 6);
+      if (n > 0) {
+        ctx.strokeStyle = c.brit > 0 ? 'rgba(226,255,247,0.95)' : 'rgba(214,255,242,0.8)'; ctx.lineWidth = c.brit > 0 ? 2.4 : 1.9; ctx.beginPath();
+        for (let i = 0; i < n; i++) { const a = sd + i * TAU / n, L = 3 + (i % 2) * 2; ctx.moveTo(x + Math.cos(a) * R, y + Math.sin(a) * R); ctx.lineTo(x + Math.cos(a + 0.25) * (R + L), y + Math.sin(a + 0.25) * (R + L)); }
+        ctx.stroke();
+      }
+    } });
+  }
+  const FLAKES = 44;
+  W.coldsnap = {
+    name: 'Cold Snap', desc: 'Short, wide freezing breath. Frozen monsters crack under the next hard hit.',
+    rate: 10, dmg: 88, speed: 135, spread: 0.5, count: 1, size: 0, life: 1, heat: 0.3, pierce: 0,
+    color: '#d6fff2', sfx: 'gun_coldsnap', from: 3,
+    hold(p, w, dmg, dt, held) {
+      const s = st(p), T = rt();
+      if (!(T - (s.lt || -9) < 0.15)) { s.blow = 0; s.on = false; s.acc = 0; s.fa = 0; s.fl = s.fl || []; }
+      s.lt = T;
+      s.on = !!held;
+      s.blow = held ? Math.min(1, (s.blow || 0) + dt * 9) : Math.max(0, (s.blow || 0) - dt * 6);
+      const m = gunMuzzle(p, 'coldsnap'), range = w.speed, half = w.spread + 0.08 * Math.max(0, w.count - 1 + p.stats.proj);
+      for (const f of s.fl) if (f.l > 0) {                                // the breath: a small pool of flakes, reused
+        f.l -= dt; f.x += f.vx * dt; f.y += f.vy * dt; f.r += f.w * dt; f.vx *= 1 - dt * 2.2; f.vy *= 1 - dt * 2.2;
+        if (G.inObstacle(f.x, f.y, 0)) f.l = 0;
+      }
+      if (!held) return;
+      G.addHeat(p, w.heat * dt); drive();
+      sfx('gun_coldsnap', { p });
+      s.fa = (s.fa || 0) + dt * 105 * s.blow;
+      while (s.fa >= 1) {
+        s.fa -= 1;
+        let f = s.fl.find((q) => !(q.l > 0)); if (!f) { if (s.fl.length >= FLAKES) break; f = {}; s.fl.push(f); }
+        const a = p.aim + rand(-half, half) * 0.9, sp = range * rand(2.3, 3.4);
+        f.x = m.x + Math.cos(a) * 4; f.y = m.y + Math.sin(a) * 4; f.vx = Math.cos(a) * sp; f.vy = Math.sin(a) * sp;
+        f.L = f.l = rand(0.24, 0.34); f.r = rand(0, TAU); f.w = rand(-9, 9); f.s = rand(2.8, 6.2);
+      }
+      const tickIv = 1 / (w.rate * p.stats.fire);
+      s.acc = (s.acc || 0) + dt; let guard = 0;
+      while (s.acc >= tickIv && guard++ < 4) {
+        s.acc -= tickIv;
+        const vb = { dmg: dmg / this.rate * (0.4 + 0.6 * s.blow), x: m.x, y: m.y, vx: Math.cos(p.aim), vy: Math.sin(p.aim), size: range, color: this.color, owner: p };
+        if (G.emit) G.emit(p, 'fire', vb);
+        for (const e of (G.enemies || []).slice()) {
+          if (away(e)) continue;
+          const dx = e.x - m.x, dy = e.y - m.y, d = Math.hypot(dx, dy);
+          if (d - e.r > range) continue;
+          if (Math.abs(angDiff(p.aim, Math.atan2(dy, dx))) > half + Math.atan2(e.r, Math.max(d, 1))) continue;
+          if (d > e.r && !clearLine(m.x, m.y, e.x, e.y)) continue;
+          G.damageEnemy(e, vb.dmg, p);
+          if (e.dead) continue;
+          if (e.ice) e.ice.own += vb.dmg;
+          chill(e, p, w, 0.125 * (0.4 + 0.6 * s.blow), dmg);
+        }
+      }
+    },
+    // Blades of cold air with a ragged front, thickest at the nozzle, and angular ice flying in them. Never round, never fog.
+    drawHeld(ctx, p, t) {
+      const s = st(p); if (p.oh || !s.fl || !(rt() - (s.lt || -9) < 0.15)) return;
+      const w = p.w || this, m = up(gunMuzzle(p, 'coldsnap')), b = s.blow || 0;
+      if (b > 0.05) {
+        const range = (w.speed || this.speed) * (0.35 + 0.65 * b), half = (w.spread || this.spread) * 0.95, N = 7;
+        const g = ctx.createRadialGradient(m.x, m.y, 2, m.x, m.y, range);
+        g.addColorStop(0, 'rgba(226,255,247,0.62)'); g.addColorStop(0.4, 'rgba(196,244,232,0.3)'); g.addColorStop(1, 'rgba(180,236,226,0.03)');
+        ctx.fillStyle = g;
+        for (let i = 0; i < N; i++) {                                      // each blade breathes on its own beat, so the front never stands still
+          const a = p.aim + (i / (N - 1) - 0.5) * 2 * half * 0.86, wd = half / N * (1.5 + 0.35 * Math.sin(t * 13 + i * 2.4)), R = range * (0.82 + 0.18 * Math.sin(t * 17 + i * 1.9));
+          ctx.beginPath(); ctx.moveTo(m.x, m.y); ctx.lineTo(m.x + Math.cos(a - wd) * R * 0.8, m.y + Math.sin(a - wd) * R * 0.8);
+          ctx.lineTo(m.x + Math.cos(a) * R, m.y + Math.sin(a) * R); ctx.lineTo(m.x + Math.cos(a + wd) * R * 0.8, m.y + Math.sin(a + wd) * R * 0.8); ctx.closePath(); ctx.fill();
+        }
+      }
+      ctx.lineCap = 'butt';
+      for (const f of s.fl) {
+        if (!(f.l > 0)) continue;
+        const k = f.l / f.L, x = f.x, y = f.y - HAND, ca = Math.cos(f.r), sa = Math.sin(f.r), L = f.s * (0.95 + 0.4 * (1 - k)), W2 = f.s * 0.5;
+        ctx.globalAlpha = Math.min(1, k * 2.2);
+        seg(ctx, x, y, x - f.vx * 0.045, y - f.vy * 0.045, f.s * 0.3, 'rgba(214,255,242,0.4)');       // the streak behind it
+        ctx.fillStyle = f.s > 4.6 ? '#ffffff' : '#d6fff2';
+        ctx.beginPath(); ctx.moveTo(x + ca * L, y + sa * L); ctx.lineTo(x - sa * W2, y + ca * W2); ctx.lineTo(x - ca * L * 0.7, y - sa * L * 0.7); ctx.lineTo(x + sa * W2, y - ca * W2); ctx.closePath(); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
     },
   };
   // Shorten a polyline to `len` along its length (null = full).

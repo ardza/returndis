@@ -57,7 +57,7 @@ const only = process.argv[2] || 'all';
   if (only === 'all' || only === 'dps') {
     for (const id of guns) {
       const pat = id === 'longbow' ? `(t,p)=>!(p.wst.charge>=1 && (t%10)>0)` : 'null';
-      const r = await page.evaluate(([id, pat]) => T.sim(id, 10, eval(pat), { dist: id === 'breacher' ? 130 : 260 }), [id, pat]);
+      const r = await page.evaluate(([id, pat]) => T.sim(id, 10, eval(pat), { dist: ({ breacher: 130, haulline: 120, coldsnap: 95 })[id] || 260 }), [id, pat]);
       let extra = '';
       if (id === 'pulsar') { // rhythm player: tap exactly when ready
         const r2 = await page.evaluate(() => T.sim('pulsar', 10, (t, p) => { p._tap = (p._tap || 0) + 1; return p.fireCd <= 0.016 ? !(p._was = !p._was) || true : false; }));
@@ -68,6 +68,10 @@ const only = process.argv[2] || 'all';
         const r4 = await page.evaluate(() => T.sim('longbow', 10, (t, p) => { const c = p.wst.charge || 0; return !(c >= 0.21); }));
         extra = ` | perfect-release: ${JSON.stringify(r3)} | tap-spam: ${JSON.stringify(r4)}`;
       }
+      if (id === 'riveter') {   // let go each time it is full, then hold again
+        const r5 = await page.evaluate(() => T.sim('riveter', 10, (t, p) => { if (p._rel) { p._rel = false; return false; } if ((p.wst.load || 0) >= 10) { p._rel = true; return false; } return true; }));
+        extra = ` | release-when-full: ${JSON.stringify(r5)}`;
+      }
       console.log('DPS', id.padEnd(10), JSON.stringify(r) + extra);
     }
   }
@@ -75,7 +79,7 @@ const only = process.argv[2] || 'all';
   if (only === 'all' || only === 'traits') {
     const res = await page.evaluate((guns) => guns.map(id => {
       const tr = Object.keys(G.TRAITS).filter(t => !G.TRAITS[t].weapons || G.TRAITS[t].weapons.includes(id));
-      const r = T.sim(id, 4, id === 'longbow' ? (t => (t % 0.9) < 0.8) : null, { traits: tr, grade: 4, relics: Object.keys(G.RELICS), grafts: Object.keys(G.GRAFTS) });
+      const r = T.sim(id, 4, id === 'longbow' ? (t => (t % 0.9) < 0.8) : null, { traits: tr, grade: 4, relics: Object.keys(G.RELICS), grafts: Object.keys(G.GRAFTS), dist: ({ breacher: 130, haulline: 120, coldsnap: 95 })[id] || 260 });
       return id + ':' + tr.length + 'traits:' + r.burst3;
     }), guns);
     console.log('TRAITS', res.join('  '));

@@ -15,7 +15,7 @@ A bot finishes full loops, solo and co-op, without errors, and the .exe builds a
 | Engine, controls, auto-aim, saving, co-op, big map | `core.js` | Working |
 | Robot heroes, customization | `hero.js` | Done: 19 characters, Stoker included. Stoker's look is final: the owner wants it exactly as it is |
 | Monsters and bosses | `enemies.js` | Done. Every boss has its own moves, at most two shared patterns, and peaks below 90 shots on screen |
-| Guns, alt-fires, traits | `weapons.js`, `items.js` | Done: 9 arm guns, 9 alt-fires, 28 traits; all guns near 85 damage a second, the starter 68 |
+| Guns, alt-fires, traits | `weapons.js`, `items.js` | Done: 12 arm guns, 9 alt-fires, 34 traits; all guns near 85 damage a second, the starter 68. Three of the guns turn up from the Cold Shift on (`docs/COLD_GUNS.md`) |
 | Mods, Glitched Mods, Faults, gadgets, Mod Shop | `items.js`, `mods.js` | Done: 25, 15, 9 and 8 |
 | Rooms, hazards | `rooms.js` | Done: 28 fight layouts, 18 special and boss rooms, 6 hazards, breakable objects |
 | Room art | `art.js` | Done, including the different kinds of blocks |
