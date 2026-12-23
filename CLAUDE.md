@@ -33,6 +33,7 @@ These are settled. Don't reopen them; build on them.
   Robots can be changed **at any time**, also in the middle of a run (pause, then Robot locker).
 - **Co-op is separate:** each player has their own echoes, vestige, upgrades, gun mastery, Faults, rebuilds and their own copy of every item on the ground.
   A pickup pays both players in full, so nobody races for it. **Only character unlocks (and the achievement list) are shared.**
+- **Start-up:** the Ardza Studios intro (rocket launch, `src/intro.js`, the owner's own, with its "dark" sound) plays first; any button skips it. Then the main menu, which is a gently animated workshop scene.
 - **Options menu** instead of an aim setting: aiming is always automatic with manual override, so it needs no switch.
 - **Trailer:** a movie, with a 3D film look, no gameplay and no music. It does not have to wait for the finished game. See `docs/TRAILER.md`.
 - **Items theme:** *Mods* are pure upside. *Glitched Mods* have a strong upside and a catch. *Faults* are temporary problems.
@@ -66,6 +67,7 @@ Or open `index.html` in a browser. The tools need Playwright (preinstalled in Cl
 | `playthrough.js <coop> <runs>` | Full loops by a bot: crashes, stalls, bad numbers |
 | `aim.js` | Auto-aim, manual override, fire and alt-fire buttons |
 | `saves.js`, `slots.js` | Automatic backup, damaged saves, the three manual slots |
+| `intro.js` | The studio intro plays, ends on the title, can be skipped, never blocks the game |
 | `vault.js` | Vaulting low boxes, never crossing tall ones |
 | `coop-doors.js` | The partner is brought along through doors |
 | `customize.js` | Head, body and color choices, locks, players never sharing a color |

@@ -134,7 +134,7 @@ if (!app.requestSingleInstanceLock()) {
         crashDialogOpen = false;
         if (response === 1 && win && !win.isDestroyed()) {
           rendererCrashes.length = 0;
-          win.loadFile(INDEX);
+          win.loadFile(INDEX, { query: { nointro: '1' } });
         } else {
           if (response === 2) shell.showItemInFolder(logPath);
           app.quit();
@@ -255,7 +255,7 @@ if (!app.requestSingleInstanceLock()) {
       rendererCrashes.push(Date.now());
       if (recent(rendererCrashes, 60000) <= 3) {
         log.info(`reloading game page (crash ${rendererCrashes.length} in the last minute)`);
-        win.loadFile(INDEX);
+        win.loadFile(INDEX, { query: { nointro: '1' } });
       } else {
         showCrashDialog();
       }

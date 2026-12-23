@@ -132,7 +132,7 @@ addEventListener('resize', resize); resize();
 const keys = {}, pressed = {};
 const mouse = { x: VW / 2, y: VH / 2, down: false, right: false, mid: false, clicked: false, rclicked: false, mclicked: false, moved: false };
 const PREVENT = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Slash', 'Quote', 'Tab']);
-addEventListener('keydown', e => { if (!keys[e.code]) pressed[e.code] = true; keys[e.code] = true; G.audioInit(); if (PREVENT.has(e.code)) e.preventDefault(); });
+addEventListener('keydown', e => { if (!keys[e.code] && !e.repeat) pressed[e.code] = true; keys[e.code] = true; G.audioInit(); if (PREVENT.has(e.code)) e.preventDefault(); });
 addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouse.down = mouse.right = mouse.mid = false; });
 function mpos(e) { const r = cv.getBoundingClientRect(); mouse.x = (e.clientX - r.left) / r.width * VW; mouse.y = (e.clientY - r.top) / r.height * VH; }
@@ -1598,7 +1598,8 @@ function frame(now) {
 }
 G.start = () => {
   if (!Object.keys(G.ALTS).length) G.ALTS.pulse = { name: 'Pulse Wave', desc: 'Clear nearby bullets', cd: 8, fire(p) { G.clearBullets(p.x, p.y, 200); G.explode(p.x, p.y, 160, 40 * p.stats.dmg, p, p.color); } };
-  safe(applyOpts); G.music('menu'); requestAnimationFrame(frame);
+  safe(readPads);   // a button still held from skipping the intro is not a new press
+  last = performance.now(); safe(applyOpts); G.music('menu'); requestAnimationFrame(frame);
 };
 // debug/test hooks
 // Closing the window keeps progress and the automatic copy of the current loop.
