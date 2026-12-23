@@ -2,7 +2,7 @@
 const fs=require('fs');global.window={G:{W:1600,H:1100,room:{obstacles:[],cleared:false},run:{diff:{dmg:1,hp:1}},players:[],enemies:[],sfx(){},shake(){},particles(){},hexA:()=>'#fff'}};const G=window.G;
 G.inObstacle=(x,y,r=0)=>x<40+r||y<40+r||x>G.W-40-r||y>G.H-40-r||G.room.obstacles.some(o=>x>o.x-r&&x<o.x+o.w+r&&y>o.y-r&&y<o.y+o.h+r);
 eval(fs.readFileSync(require('path').join(__dirname, '..') + '/src/rooms.js','utf8'));let bad=0;const ok=(c,m)=>{if(!c)bad++;console.log(c?'ok  ':'FAIL',m)};
-const mk={sporepod:s=>({x:800,y:550,r:96,seed:s}),conduit:s=>({x:700,y:550,x2:900,y2:550,seed:s}),prism:s=>({x:800,y:550,r:430,seed:s}),glassplate:s=>({x:800,y:550,cols:4,rows:3,size:80,seed:s}),maelstrom:s=>({x:800,y:550,r:170,seed:s}),bell:s=>({x:800,y:550,r:270,seed:s})};
+const mk={press:s=>({x:800,y:550,cols:1,rows:1,size:130,seed:s}),sporepod:s=>({x:800,y:550,r:96,seed:s}),conduit:s=>({x:700,y:550,x2:900,y2:550,seed:s}),prism:s=>({x:800,y:550,r:430,seed:s}),glassplate:s=>({x:800,y:550,cols:4,rows:3,size:80,seed:s}),maelstrom:s=>({x:800,y:550,r:170,seed:s}),bell:s=>({x:800,y:550,r:270,seed:s})};
 for(const t in mk){const Z=G.rooms.hazards[t];
  const run=(player,mode,seed,secs=14)=>{const h=Object.assign({type:t},mk[t](seed));Z.init(h);const p={x:player[0],y:player[1],r:10,dashT:mode==='dash'?1:0,vault:mode==='vault'?{}:null,downed:false},e={x:player[0],y:player[1],r:13,hp:1};G.players=[p];G.enemies=mode==='enemy'?[e]:[];if(mode==='enemy'){p.x=100;p.y=100;}
   let hurt=0,eh=0,warnAt=null,lead=null,min=99;G.hurtPlayer=()=>{hurt++;if(warnAt!=null)min=Math.min(min,T-warnAt)};G.damageEnemy=()=>{eh++};let T=0,prev='';
