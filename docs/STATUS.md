@@ -12,7 +12,7 @@ A bot finishes full loops, solo and co-op, without errors.
 | Area | File | State |
 |---|---|---|
 | Engine, controls, auto-aim, saving, co-op | `core.js` | Working |
-| Robot heroes, customization | `hero.js` | Working; being extended to 18 characters; some animations need polish |
+| Robot heroes, customization | `hero.js` | Working; 18 characters drawn, Steel Boy being added; some animations need polish |
 | Monsters and bosses | `enemies.js` | Floor 1 and the Thornmother redrawn; **floors 2 and 3 still use flat stand-in shapes** |
 | Guns, alt-fires, traits | `weapons.js`, `items.js` | Done: 9 guns, 9 alt-fires, 28 traits |
 | Mods, Glitched Mods, Faults, gadgets, Mod Shop | `items.js`, `mods.js` | Done: 25, 15, 9 and 6 |
@@ -40,7 +40,7 @@ still holding Monday shut so everyone can get out. The robots were built on the 
 
 ## To do, in order
 
-1. **Characters:** finish 18 characters (18 heads, 18 bodies) and 6 colors in `hero.js`: `G.art.CHARACTERS` and `G.art.LOOKS = { head, body, color }`.
+1. **Characters:** add the special character Steel Boy, then polish the animations (slide vault, melee, dash) and lower the drawing cost in `hero.js`.
    Core, the locker and achievements already use this layout. Show the owner the sheet.
 2. **Monsters:** redraw Prism Sentinel, Shardcaster, Cinderwisp, Lurewisp, Gyre, Riptide, GLASS LEVIATHAN and THE RECURRENT in the same
    3/4-view creature style as floor 1 (`enemies.js` has the rig; set `e.artH`). Extend `TYPES` in `tools/monster-preview.js`.

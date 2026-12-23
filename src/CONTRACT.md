@@ -63,7 +63,7 @@ Every file is wrapped in `(() => { 'use strict'; ... })();`.
   (opts: `size, color, life, pierce, explode (radius), home (turn rad/s), bounce (n)`),
   `G.damageEnemy(e, dmg, p)`, `G.explode(x, y, radius, dmg, p, color)` (damages enemies, clears no bullets),
   `G.clearBullets(x, y, radius)` (removes enemy bullets in radius, with sparkle; radius Infinity = all),
-  `G.heal(p, n)`, `G.addEchoes(p, n)`, `G.nearestEnemy(x, y, maxDist)`, `G.hurtPlayer(p, dmg)`.
+  `G.heal(p, n)`, `G.addEchoes(p, n)` (pays that player's own wallet, `p.echoes`; `p = null` pays everyone), `G.nearestEnemy(x, y, maxDist)`, `G.hurtPlayer(p, dmg)`.
 
 ## Enemies (`src/enemies.js`)
 ```js

@@ -8,10 +8,10 @@ const { chromium } = require('playwright');
   await go({});
   const ok = (n, c, x = '') => { if (!c) bad++; console.log(c ? 'ok  ' : 'FAIL', n, x); };
   const T = { relic: 'RELICS', graft: 'GRAFTS', weapon: 'WEAPONS', alt: 'ALTS', consumable: 'CONSUMABLES' };
-  const pools = () => p.evaluate(T => { const o = {}; for (const k in T) { const a = Object.keys(G[T[k]]); o[k] = [a.filter(i => !G.feats.locked(k, i)).length, a.length]; } o.character = [[...Array(18).keys()].filter(i => !G.feats.locked('character', i)).length, 18]; return o; }, T);
+  const pools = () => p.evaluate(T => { const o = {}; for (const k in T) { const a = Object.keys(G[T[k]]); o[k] = [a.filter(i => !G.feats.locked(k, i)).length, a.length]; } o.character = [[...Array(19).keys()].filter(i => !G.feats.locked('character', i)).length, 19]; return o; }, T);
   const P0 = await pools(); console.log('open/total', JSON.stringify(P0));
   ok('minimums', P0.relic[0] >= 14 && P0.graft[0] >= 7 && P0.weapon[0] >= 5 && P0.alt[0] >= 5 && P0.character[0] === 4);
-  ok('starter + default looks open', await p.evaluate(() => !G.feats.locked('weapon', 'carbine') && [0, 1, 2, 3, '0', '3'].every(i => !G.feats.locked('character', i)) && [4, '4', 17, '17'].every(i => G.feats.locked('character', i)) && !G.feats.locked('color', 5)));
+  ok('starter + default looks open', await p.evaluate(() => !G.feats.locked('weapon', 'carbine') && [0, 1, 2, 3, '0', '3'].every(i => !G.feats.locked('character', i)) && [4, '4', 18, '18'].every(i => G.feats.locked('character', i)) && !G.feats.locked('color', 5)));
   console.log('hints:', await p.evaluate(() => [G.feats.hint('weapon', 'longbow'), G.feats.hint('relic', 'orbit_drone'), G.feats.hint('character', 4), G.feats.hint('character', '13'), G.feats.hint('character', 2), '[' + G.feats.hint('relic', 'keen_filament') + ']'].join(' | ')));
   ok('every reward valid', await p.evaluate(() => G.feats.list.every(f => G.feats.rewardsOf(f.id).length === f.give.length)));
   ok('coop + hidden are trophies', await p.evaluate(() => G.feats.list.filter(f => f.cat === 'coop' || f.hidden).every(f => !f.give.length)));
@@ -46,16 +46,20 @@ const { chromium } = require('playwright');
     step('message_received', () => E('log_found', { total: 1 })); step('archivist', () => E('log_found', { total: 10 }), () => E('log_found', { total: 9 }));
     step('bug_fix', () => { E('fault'); E('fault_cleared'); });
     step('first_purchase', () => E('buy', { kind: 'relic', price: 110 })); step('big_spender', () => { for (let i = 0; i < 6; i++) E('buy', { kind: 'heal', price: 85 }); });
-    step('nest_egg', () => { d.run.echoes = 200; G.feats.update(0.016); }, () => { d.run.echoes = 199.9; G.feats.update(0.016); });
+    step('nest_egg', () => { d.players[0].echoes = 200; G.feats.update(0.016); }, () => { d.players[0].echoes = 199.9; G.feats.update(0.016); }); d.players[0].echoes = 0;
     step('fully_loaded', () => E('mods', { count: 6 }));
     step('cartographer', () => { for (let i = 0; i < 20; i++) room(); });
     step('no_stone_unturned', () => { for (const r of d.run.map.rooms.values()) if (r.type === 'combat') r.cleared = true; room(); });
-    if (done('here_we_go_again')) out.push('EARLY loop'); step('here_we_go_again', () => start());
+    if (done('here_we_go_again')) out.push('EARLY loop'); step('suit_up', () => { E('vault', { style: 'roll' }); E('overclock', { player: 0 }); room({ noHit: true }); }, () => {
+      const p = d.players[0], go = (fl, v, o, nh) => { d.enterRoom([...d.run.map.rooms.values()].find(r => r !== d.room), 's'); p.flow = fl; if (v) E('vault', { style: 'roll' }); if (o) E('overclock', { player: 0 }); room({ noHit: nh }); };
+      go(5, 1, 0, true); go(5, 0, 1, true); go(4, 1, 1, true); go(5, 1, 1, false); go(5, 0, 0, true); d.enterRoom([...d.run.map.rooms.values()].find(r => r !== d.room), 's'); }); d.players[0].flow = 0;
+    step('here_we_go_again', () => start());
     step('loopbreaker', () => E('win', { depth: 1, coop: false, time: 1600 })); step('time_trial', () => E('win', { depth: 1, coop: false, time: 1400 }));
     step('held_together', () => { d.players[0].grafts = Object.keys(G.GRAFTS).slice(0, 3); E('win', { depth: 1, coop: false, time: 1600 }); }); step('deeper_still', () => E('win', { depth: 2, coop: false, time: 1600 }));
     if (!done('loopborn')) out.push('NOT SOLO loopborn');
     start(true);
     step('better_together', () => { for (let i = 0; i < 5; i++) room(); }); step('jump_start', () => E('revive'));
+    { const e = d.players[1]; e.echoes = 260; G.feats.update(0.016); out.push((G.save.feats.n.hold === 260 ? 'ok ' : 'FAIL ') + 'player 2 echoes count'); }
     step('fair_share', () => kill(1, { player: 1 }), () => { kill(40); kill(24, { player: 1 }); });
     out.push((done('loopborn') ? 'ok ' : 'FAIL ') + 'loopborn');
     const miss = G.feats.list.filter(f => !out.some(o => o.endsWith(' ' + f.id))); if (miss.length) out.push('missing: ' + miss.map(f => f.id));
@@ -70,9 +74,9 @@ const { chromium } = require('playwright');
   ok('next-room rule', await p.evaluate(() => { const d = G._dbg; d.S.coop = false; d.newRun(); const a = G.feats.locked('relic', 'orbit_drone'); for (let i = 0; i < 99; i++) G.feats.event('kill', { weapon: 'carbine' }); if (G.save.feats.done.scrap_value) return false; G.feats.event('kill', { weapon: 'carbine' }); if (!G.save.feats.done.scrap_value) return false; const c = G.feats.locked('relic', 'orbit_drone'), r = [...d.run.map.rooms.values()].find(r => r.type === 'combat'); d.enterRoom(r, 's'); return a && c && !G.feats.locked('relic', 'orbit_drone'); }));
   const w = await p.evaluate(() => { let n = 0; const w = G.writeSave; G.writeSave = () => { n++; w(); }; for (let i = 0; i < 300; i++) G.feats.event('kill', { weapon: 'carbine' }); G.writeSave = w; return n; }); ok('throttled', w <= 5, w);
   const KEY = await p.evaluate(() => Object.keys(localStorage).find(k => { try { return JSON.parse(localStorage[k]).feats; } catch (e) { return false; } })); console.log('key', KEY);
-  for (const [n, s] of [['corrupt', { feats: { v: 1, n: 5, sets: { guns: 'x' }, done: { ghosts: 1 }, by: null } }], ['corrupt2', { feats: 'hi' }], ['old save', { kills: 340, loops: 6, bestFloor: 3, wins: 0, prof: { carbine: 120, torrent: 70 }, looks: [{ head: 9, body: 2, color: 5 }, { head: 1, body: 1, color: 1 }] }]]) {
+  for (const [n, s] of [['corrupt', { feats: { v: 1, n: 5, sets: { guns: 'x' }, done: { ghosts: 1 }, by: null } }], ['corrupt2', { feats: 'hi' }], ['old save', { kills: 340, loops: 6, bestFloor: 3, wins: 0, prof: { carbine: 120, torrent: 40 }, p2: { prof: { torrent: 30, lumen: 5 } }, looks: [{ head: 9, body: 2, color: 5 }, { head: 1, body: 1, color: 1 }] }]]) {
     await go({ k: KEY, v: s });
-    console.log(n, await p.evaluate(() => { G.feats.event('kill', { weapon: 'torrent' }); return JSON.stringify([G.feats.summary(), Object.keys(G.save.feats.done), 'worn look locked: ' + G.feats.locked('character', 9), G.feats.locked('character', 10), G.save.feats.n.kills]); }));
+    console.log(n, await p.evaluate(() => { G.feats.event('kill', { weapon: 'torrent' }); return JSON.stringify([G.feats.summary(), Object.keys(G.save.feats.done), 'worn look locked: ' + G.feats.locked('character', 9), G.feats.locked('character', 10), G.save.feats.n.kills, G.save.feats.by]); }));
   }
   console.log(bad ? 'PROBLEMS ' + bad : 'ALL GOOD'); await b.close();
 })();

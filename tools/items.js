@@ -10,7 +10,7 @@ const { chromium } = require('playwright');
     for (const coop of [false, true]) for (const gun of Object.keys(G.WEAPONS)) {
       d.S.coop = coop; d.newRun();
       const r = [...d.run.map.rooms.values()].find(r => r.type === 'combat'); d.enterRoom(r, 's');
-      d.run.echoes = 300;
+      for (const q of d.players) q.echoes = 300;
       for (const p of d.players) {
         p.weapon = { id: gun, grade: 2, alt: Object.keys(G.ALTS)[Math.floor(Math.random() * 9)], traits: Object.keys(G.TRAITS).filter(t => !G.TRAITS[t].weapons || G.TRAITS[t].weapons.includes(gun)).slice(0, 4) };
         p.relics = Object.keys(G.RELICS); p.grafts = Object.keys(G.GRAFTS); p.faults = Object.keys(G.FAULTS).map(id => ({ id, prog: 0 }));

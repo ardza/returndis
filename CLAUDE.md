@@ -23,12 +23,16 @@ These are settled. Don't reopen them; build on them.
 - **Heroes:** sleek, human-sized **robots**, *not mechs*. Real animated characters with very smooth animation, never dots or blobs.
   The owner approved the style of the first six (Courier, Drifter, Seer, Duelist, Tinker, Sprinter) and wants more like them.
 - **Customization:** each player picks a **head**, a **body** and **one main color**. The accent color never changes.
-  Four characters are open at the start, and 15 to 20 in total are unlocked by playing (18 planned). Unlocking a character gives its head and body.
+  Four characters are open at the start, and 15 to 20 in total are unlocked by playing (18 plus one special, Steel Boy). Unlocking a character gives its head and body.
   There are only 5 or 6 colors, all open. **The two players can never have the same color**; the same character build is fine.
+- **Co-op is separate:** each player has their own echoes, vestige, upgrades, gun mastery, Faults, rebuilds and their own copy of every item on the ground.
+  A pickup pays both players in full, so nobody races for it. **Only character unlocks (and the achievement list) are shared.**
+- **Options menu** instead of an aim setting: aiming is always automatic with manual override, so it needs no switch.
+- **Trailer:** only once the game is finished. See `docs/TRAILER.md`.
 - **Items theme:** *Mods* are pure upside. *Glitched Mods* have a strong upside and a catch. *Faults* are temporary problems.
   They are bought in the *Mod Shop*. All player-facing words come from `G.TERMS`.
 - **Co-op fairness:** a catch or a Fault only ever affects the player who carries it. Nothing bad may touch shared things
-  (enemy bullets, health drops, the echo wallet). `tools/coop-fairness.js` checks this.
+  (enemy bullets, health drops). `tools/coop-fairness.js` checks this.
 - **Story:** light and fun, with a clear goal the players are trying to reach. Not deep or heavy.
 - **Saving:** manual saves in slots. Loading or dying never deletes a save. (There is also a hidden crash backup.)
 - **Achievements** unlock new items and new characters.
@@ -60,6 +64,7 @@ Or open `index.html` in a browser. The tools need Playwright (preinstalled in Cl
 | `customize.js` | Head, body and color choices, locks, players never sharing a color |
 | `light-bench.js`, `light-fuzz.js` | Lighting cost and robustness |
 | `coop-fairness.js` | No item's catch reaches the partner |
+| `separate.js` | Co-op wallets, loot and upgrades are separate; the Options menu |
 | `guns.js`, `items.js` | Every gun, alt-fire and item |
 | `perf.js` | Drawing cost per part |
 | `screenshots.js [floors]`, `shop-shot.js` | Pictures of real play |

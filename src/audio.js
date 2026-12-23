@@ -11,6 +11,7 @@
  *   G.musicIntensity(v)      0 = calm ambience, 1 = combat (adds a driving pulse/percussion layer)
  *   G.setVolume(v)           master volume 0..1
  *   G.getVolume()            current master volume
+ *   G.setMusicVolume(v), G.getMusicVolume(), G.setSfxVolume(v), G.getSfxVolume()   0..1 each
  *   G.toggleMute()           toggles mute, returns the new muted state (true = muted)
  *   G.isMuted()              current muted state
  *
@@ -36,11 +37,13 @@
   let failed = false;        // Web Audio missing or broken → everything is a no-op
 
   let volume = 0.7;
-  let muted = false;
+  let muted = false, musicVol = 1, sfxVol = 1;          // the last two are the player's own mix, 0..1
   try {
     const v = parseFloat(localStorage.getItem('loopborn_vol'));
     if (isFinite(v)) volume = Math.min(1, Math.max(0, v));
     muted = localStorage.getItem('loopborn_mute') === '1';
+    const part = (k) => { const n = parseFloat(localStorage.getItem(k)); return isFinite(n) ? Math.min(1, Math.max(0, n)) : 1; };
+    musicVol = part('loopborn_music'); sfxVol = part('loopborn_sfx');
   } catch (e) { /* storage unavailable: keep defaults */ }
 
   // Voice bookkeeping, so a storm of effects cannot pile up endlessly.
@@ -82,11 +85,11 @@
     master.connect(comp);
 
     sfxBus = ctx.createGain();
-    sfxBus.gain.value = 0.9;
+    sfxBus.gain.value = 0.9 * sfxVol;
     sfxBus.connect(master);
 
     musicBus = ctx.createGain();
-    musicBus.gain.value = 0.55;
+    musicBus.gain.value = 0.55 * musicVol;
     musicBus.connect(master);
 
     // Shared music delay: input → delay → lowpass → feedback loop, output to musicBus.
@@ -877,6 +880,7 @@
     try {
       localStorage.setItem('loopborn_vol', String(volume));
       localStorage.setItem('loopborn_mute', muted ? '1' : '0');
+      localStorage.setItem('loopborn_music', String(musicVol)); localStorage.setItem('loopborn_sfx', String(sfxVol));
     } catch (e) { /* ignore */ }
   }
 
@@ -891,6 +895,17 @@
   };
 
   G.getVolume = () => volume;
+
+  // Music and effects have their own sliders on top of the master volume.
+  const part = (set) => (v) => {
+    try {
+      const n = +v; if (!isFinite(n)) return;
+      set(Math.max(0, Math.min(1, n))); persist();
+      if (ctx && sfxBus) { sfxBus.gain.setTargetAtTime(0.9 * sfxVol, now(), 0.03); musicBus.gain.setTargetAtTime(0.55 * musicVol, now(), 0.03); }
+    } catch (e) { /* ignore */ }
+  };
+  G.setMusicVolume = part((v) => { musicVol = v; }); G.getMusicVolume = () => musicVol;
+  G.setSfxVolume = part((v) => { sfxVol = v; }); G.getSfxVolume = () => sfxVol;
 
   G.toggleMute = function toggleMute() {
     try {

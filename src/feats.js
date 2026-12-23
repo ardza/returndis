@@ -12,6 +12,7 @@
  *   G.feats.summary()              { done, total } for menu labels
  *
  * Progress lives in G.save.feats and is re-read on every call:
+ * One record for the whole save: both co-op players earn and share the same unlocks.
  *   { v, n: {stat: number}, sets: {stat: [ids]}, by: {gun: kills}, done: {feat: when}, own: {'character:7': 1} }
  * Items are always looked up by id at draw time, so renaming one never needs a change here.
  */
@@ -83,6 +84,7 @@
     { id: 'deeper_still', cat: 'mastery', icon: 'depth', name: 'Deeper Still', desc: 'Escape again at depth 2.', stat: 'depth', goal: 2, once: true, give: ['character:11'] },
     { id: 'time_trial', cat: 'mastery', icon: 'timer', name: 'Time Trial', desc: 'Escape in under 25 minutes.', stat: 'winFast', goal: 1, give: ['character:10'] },
     { id: 'held_together', cat: 'mastery', icon: 'glitch', name: 'Held Together by Bugs', desc: 'Escape while carrying 3 or more glitched mods.', stat: 'winGlitched', goal: 1, give: ['character:8'] },
+    { id: 'suit_up', cat: 'mastery', icon: 'jet', name: 'Suit Up', desc: 'Clear a room unhit at maximum Flow, using a vault and an Overclock.', stat: 'suitUp', goal: 1, give: ['character:18'] },
     { id: 'loopborn', cat: 'mastery', icon: 'star', name: 'Loopborn', desc: 'Earn 35 other achievements.', stat: 'earned', goal: 35, give: ['character:17'] },
     // ---- co-op (trophies)
     { id: 'better_together', cat: 'coop', icon: 'duo', name: 'Better Together', desc: 'Clear 5 combat rooms with a partner.', stat: 'coopRooms', goal: 5, give: [] },
@@ -114,7 +116,7 @@
     n.kills = num(save.kills); n.loops = num(save.loops); n.logs = num(save.logsFound); n.depth = wins; n.floorTop = wins ? 3 : best;
     if (best >= 2 || wins) n.boss0 = 1;
     if (best >= 3 || wins) n.boss1 = 1;
-    if (isObj(save.prof)) for (const [id, k] of Object.entries(save.prof)) if (num(k) > 0) { s.by[id] = k; note(s, 'guns', id); }
+    for (const prof of [save.prof, isObj(save.p2) && save.p2.prof]) if (isObj(prof)) for (const [id, k] of Object.entries(prof)) if (num(k) > 0) { s.by[id] = num(s.by[id]) + k; note(s, 'guns', id); }   // both players count
     n.gunStart = num(s.by[STARTER]);
     for (const [id, k] of Object.entries(s.by)) if (id !== STARTER) n.gunBest = Math.max(num(n.gunBest), k);
     if (num(save.loops) > 0) for (const L of Array.isArray(save.looks) ? save.looks : []) if (isObj(L)) for (const i of [L.head, L.body]) if (num(i) >= OPEN_CHARS) s.own['character:' + i] = 1;   // never take away what they wear
@@ -199,6 +201,8 @@
     if (!Array.isArray(m.k)) m.k = [0, 0];
     m.row = num(m.row); return m;
   }
+  let tricks = {};
+  const moves = () => (tricks.room === G.room ? tricks : (tricks = { room: G.room }));      // what was pulled off in this room so far
   function raise(s, stat, v) { if (num(v) > num(s.n[stat])) { s.n[stat] = num(v); dirty = true; test(s, stat); } }
   const add = (s, stat, k = 1) => raise(s, stat, num(s.n[stat]) + Math.max(0, num(k)));
   function collect(s, stat, id) { if (id == null || id === '') return; note(s, stat, String(id)); test(s, stat); }
@@ -219,6 +223,8 @@
       if (co()) { const m = mem(), p = i.player ? 1 : 0; m.k[p] = num(m.k[p]) + 1; raise(s, 'coopShare', Math.min(num(m.k[0]), num(m.k[1]))); }
     },
     room_clear(s, i) {
+      const mv = moves();
+      if (i.noHit && mv.vault && mv.overclock && (G.players || []).some((p) => !p.downed && num(p.flow) >= 5)) add(s, 'suitUp');
       if (i.type !== 'combat') return;
       const m = mem();
       add(s, 'rooms');
@@ -242,8 +248,8 @@
       if (num(i.time, 1e9) < 1500) add(s, 'winFast');
       if ((G.players || []).some((p) => (p.grafts || []).length >= 3)) add(s, 'winGlitched');
     },
-    overclock(s) { add(s, 'overclock'); },
-    vault(s, i) { add(s, 'vaults'); collect(s, 'styles', i.style); },
+    overclock(s) { moves().overclock = true; add(s, 'overclock'); },
+    vault(s, i) { moves().vault = true; add(s, 'vaults'); collect(s, 'styles', i.style); },
     flow(s, i) { if (num(i.level) >= 5) add(s, 'flowMax'); },
     glitched(s, i) { raise(s, 'glitched', i.count); },
     mods(s, i) { raise(s, 'mods', i.count); },
@@ -355,6 +361,7 @@
     scales(c) { L(c, 0, -11, 0, 10); L(c, -5, 10.5, 5, 10.5); L(c, -9, -7, 9, -7); for (const x of [-9, 9]) { L(c, x - 3.5, 2, x, -6, x + 3.5, 2); c.beginPath(); c.arc(x, 2, 3.5, 0, Math.PI); c.fill(); } },
     lock(c) { c.beginPath(); c.rect(-7, -1, 14, 11); soft(c, 0.85, () => c.fill()); c.beginPath(); c.arc(0, -2, 5, Math.PI, TAU); c.stroke(); },
     wave(c) { for (const [y, k] of [[-6, 0.45], [0, 0.75], [6, 1]]) soft(c, k, () => { c.beginPath(); c.moveTo(-11, y); c.quadraticCurveTo(-7.5, y - 5, -3.7, y); c.quadraticCurveTo(0, y + 5, 3.7, y); c.quadraticCurveTo(7.5, y - 5, 11, y); c.stroke(); }); },
+    jet(c) { P(c, 0, -12, 4, -5, 4, 3, -4, 3, -4, -5); c.stroke(); P(c, 4, -3, 11, 4, 4, 3); c.fill(); P(c, -4, -3, -11, 4, -4, 3); c.fill(); soft(c, 0.75, () => { L(c, -2, 6, -2, 10); L(c, 2, 6, 2, 10); L(c, 0, 6, 0, 12); }); },
     // reward types
     alt(c) { O(c, 0, 0, 10); c.stroke(); P(c, 2, -8, -5, 1.5, -0.5, 1.5, -2, 8, 5, -1.5, 0.5, -1.5); c.fill(); },
     character(c) { P(c, -7, -4, -5, -11, 5, -11, 7, -4, 5, 1, -5, 1); c.stroke(); c.fillRect(-4, -7, 8, 3.2); c.beginPath(); c.moveTo(-11, 11); c.quadraticCurveTo(-10, 4, -4, 4); c.lineTo(4, 4); c.quadraticCurveTo(10, 4, 11, 11); c.closePath(); soft(c, 0.35, () => c.fill()); c.stroke(); },
@@ -421,7 +428,7 @@
   const queue = []; let cur = null; const SHOW = 3;
   const update = guard((dt) => {
     dt = num(dt);
-    if (G.run && num(G.run.echoes) >= 1) raise(sv(), 'hold', Math.floor(G.run.echoes));
+    if (G.run) for (const p of G.players || []) if (num(p.echoes) >= 1) raise(sv(), 'hold', Math.floor(p.echoes));
     if (cur && (cur.t += dt) >= SHOW) cur = null;
     if (!cur && queue.length) { cur = { f: queue.shift(), t: 0 }; if (G.sfx) G.sfx('item'); }
     flush();

@@ -35,7 +35,6 @@
   const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
   const num = (v, d = 0) => (typeof v === 'number' && isFinite(v) ? v : d);
   const ease = (x) => 1 - Math.pow(1 - clamp(x), 3);
-  const autoAim = () => !(G.save && G.save.autoAim === false);
 
   function hexToRgb(hex) {
     let h = String(hex || '#ffffff').replace('#', '');
@@ -537,6 +536,18 @@
     }
     ctx.restore();
   }
+  // co-op: what this player alone can spend, and their own rebuilds
+  function walletTag(ctx, p, x, y, i) {
+    const col = p.color || (i ? C.p2 : C.p1), n = String(Math.floor(num(p.echoes))), rc = Math.floor(num(p.recon));
+    const w = 30 + tw(ctx, n, 14, 700) + 4 + tw(ctx, TERM('money', 'echoes').toUpperCase(), 11, 700, 0.5) + (rc ? 40 : 0), x0 = i ? x + PW - w : x;
+    ctx.save();
+    chamfer(ctx, x0, y, w, 20, 5); ctx.fillStyle = C.glass; ctx.fill(); ctx.strokeStyle = A(col, 0.45); ctx.lineWidth = 1; ctx.stroke();
+    echoGlyph(ctx, x0 + 12, y + 10, 5);
+    txt(ctx, n, x0 + 21, y + 15, 14, C.gold, 'left', 700);
+    txt(ctx, TERM('money', 'echoes').toUpperCase(), x0 + 25 + tw(ctx, n, 14, 700), y + 14.5, 11, C.dim, 'left', 700, 0.5);
+    if (rc) { reconGlyph(ctx, x0 + w - 28, y + 10, 5, '#ff9fd8'); txt(ctx, '×' + rc, x0 + w - 7, y + 14.5, 12, '#ffc6e8', 'right', 700); }
+    ctx.restore();
+  }
   function abilityChip(ctx, x, y, s, f, col, kind) {
     const ready = f >= 1;
     ctx.save();
@@ -652,6 +663,7 @@
     const coop = !!v.coop || players.length > 1;
     if (players[0]) playerPanel(ctx, players[0], 12, 12, t, 0);
     if (players[1]) playerPanel(ctx, players[1], VW() - 12 - PW, 12, t, 1);
+    if (coop) players.slice(0, 2).forEach((p, i) => walletTag(ctx, p, i ? VW() - 12 - PW : 12, 12 + panelH(p) + 3, i));
 
     // status strip (top centre)
     const sw = 255, sx = (VW() - sw) / 2, sy = 12;
@@ -664,15 +676,20 @@
     ctx.fillRect(sx + 8, sy + 23, sw - 16, 1);
     const ry = sy + 36;
     const es = String(Math.floor(num(v.echoes))), vs = String(Math.floor(num(v.vestige)));
-    echoGlyph(ctx, sx + 16, ry - 4, 5);
-    txt(ctx, es, sx + 25, ry + 0.5, 13, C.gold, 'left', 700);
-    txt(ctx, TERM('money', 'echoes').toUpperCase(), sx + 28 + tw(ctx, es, 13, 700), ry, 11, C.faint, 'left', 700, 0.5);
-    vestGlyph(ctx, sx + 118, ry - 4, 5);
-    txt(ctx, vs, sx + 127, ry + 0.5, 13, C.vest, 'left', 700);
-    txt(ctx, TERM('meta', 'vestige').toUpperCase(), sx + 130 + tw(ctx, vs, 13, 700), ry, 11, C.faint, 'left', 700, 0.5);
+    if (!coop) {
+      echoGlyph(ctx, sx + 16, ry - 4, 5);
+      txt(ctx, es, sx + 25, ry + 0.5, 13, C.gold, 'left', 700);
+      txt(ctx, TERM('money', 'echoes').toUpperCase(), sx + 28 + tw(ctx, es, 13, 700), ry, 11, C.faint, 'left', 700, 0.5);
+    }
+    const vx = coop ? sx + 16 : sx + 118;
+    vestGlyph(ctx, vx, ry - 4, 5);
+    txt(ctx, vs, vx + 9, ry + 0.5, 13, C.vest, 'left', 700);
+    txt(ctx, TERM('meta', 'vestige').toUpperCase() + (coop ? ' EACH' : ''), vx + 12 + tw(ctx, vs, 13, 700), ry, 11, C.faint, 'left', 700, 0.5);
     const rc = Math.floor(num(v.recon));
-    reconGlyph(ctx, sx + sw - 32, ry - 4, 5, rc ? '#ff9fd8' : '#6b5a66');
-    txt(ctx, '×' + rc, sx + sw - 10, ry + 0.5, 13, rc ? '#ffc6e8' : C.faint, 'right', 700);
+    if (!coop) {
+      reconGlyph(ctx, sx + sw - 32, ry - 4, 5, rc ? '#ff9fd8' : '#6b5a66');
+      txt(ctx, '×' + rc, sx + sw - 10, ry + 0.5, 13, rc ? '#ffc6e8' : C.faint, 'right', 700);
+    }
 
     // toast
     if (v.toast && v.toast.text && num(v.toast.a, 1) > 0) {
@@ -688,7 +705,7 @@
     // faults (left, under P1)
     const faults = v.faults || [];
     if (faults.length) {
-      let fy = 12 + panelH(players[0]) + 10;
+      let fy = 12 + panelH(players[0]) + 10 + (coop ? 22 : 0);
       const fw = 214;
       txt(ctx, 'ACTIVE FAULTS', 14, fy + 10, 11, C.danger, 'left', 700, 2);
       fy += 16;
@@ -740,7 +757,10 @@
     }
 
     // interaction prompt
-    if (v.prompt) drawPrompt(ctx, v.prompt, t);
+    const prs = Array.isArray(v.prompts) ? v.prompts : v.prompt ? [v.prompt] : [];
+    const talk = !!(G.story && G.story._data && G.story._data.radio && G.story._data.radio.cur);      // someone is speaking, bottom left: keep clear
+    if (prs.length > 1) prs.slice(0, 2).forEach((pr, i) => drawPrompt(ctx, pr, t, VW() / 2 + (i ? 225 : -225), talk ? VH() - 180 : undefined));   // both players are shopping
+    else if (prs[0]) drawPrompt(ctx, prs[0], t, talk ? 570 : undefined);
     ctx.restore();
   }
 
@@ -837,11 +857,12 @@
       ctx.strokeStyle = A(acc, 0.35); ctx.lineWidth = 1; ctx.stroke();
       glowAt(ctx, glitched ? '#ff3df0' : acc, x + 49, iy, 16, 0.25);
       icon(ctx, x + 49, iy, 56, ref, t);
-      const kindLabel = ref.kind === 'graft' ? TERM('graft', 'Glitched Mod') : ref.kind === 'consumable' ? 'Consumable' : TERM('relic', 'Mod');
+      const kindLabel = ref.kind === 'graft' ? TERM('graft', 'Glitched Mod') : ref.kind === 'consumable' ? 'Gadget' : TERM('relic', 'Mod');
       const role = ref.kind === 'relic' && G.art.modRole ? '  ·  ' + G.art.modRole(ref.id).toUpperCase() : '';
       txt(ctx, kindLabel.toUpperCase() + role, x + tx0, cy - 4, 11, glitched ? GLITCH_A : acc, 'left', 700, 2.5);
       cy += tagH;
     }
+    if (pr.who) { chamfer(ctx, x + w - 38, y + (mal ? 26 : 9), 26, 15, 4); ctx.fillStyle = pr.color || C.p1; ctx.fill(); txt(ctx, pr.who, x + w - 25, y + (mal ? 37.5 : 20.5), 11, C.ink, 'center', 700); }
     // title (with RGB ghosts when glitched)
     const title = fit(ctx, String(pr.title || '').replace(/\s*\((glitched mod|graft)\)\s*$/i, ''), w - tx0 - 16, 19, 700, 1);
     if (glitched) {
@@ -1148,12 +1169,11 @@
     panel(ctx, x, y, w, h, C.p1, { fill: 'rgba(6,10,16,0.7)' });
     txt(ctx, 'CONTROLS', x + 16, y + 22, 13, C.white, 'left', 700, 3);
     const colW = (w - 40) / 2;
-    const auto = autoAim();
-    const kbm = [['WASD', 'Move'], ['Mouse', auto ? 'Move to aim by hand' : 'Aim'], ['LMB', 'Fire'], ['RMB / E', 'Alt-fire'], ['Space / Shift', 'Dash · Vault'],
-      ['V / MMB', 'Melee'], ['F', 'Interact'], ['Q', 'Consumable'], ['Esc', 'Pause']];
+    const kbm = [['WASD', 'Move'], ['Mouse', 'Move to aim by hand'], ['LMB', 'Fire'], ['RMB / E', 'Alt-fire'], ['Space / Shift', 'Dash · Vault'],
+      ['V / MMB', 'Melee'], ['F', 'Interact'], ['Q', 'Gadget'], ['Esc', 'Pause']];
     // PlayStation name first, Xbox equivalent shown dim on the right
-    const pad = [['L-Stick', 'Move', ''], ['R-Stick', auto ? 'Aim by hand (hold)' : 'Aim', ''], ['R2', 'Fire', 'RT'], ['L2 / R1', 'Alt-fire', 'LT / RB'], ['Cross / Circle', 'Dash · Vault', 'A / B'],
-      ['Square', 'Interact', 'X'], ['R3', 'Melee', 'R3'], ['Triangle', 'Consumable', 'Y'], ['Options', 'Pause', 'Menu']];
+    const pad = [['L-Stick', 'Move', ''], ['R-Stick', 'Aim by hand (hold)', ''], ['R2', 'Fire', 'RT'], ['L2 / R1', 'Alt-fire', 'LT / RB'], ['Cross / Circle', 'Dash · Vault', 'A / B'],
+      ['Square', 'Interact', 'X'], ['R3', 'Melee', 'R3'], ['Triangle', 'Gadget', 'Y'], ['Options', 'Pause', 'Menu']];
     const RH = 19;
     const col = (list, cx, head, sub) => {
       txt(ctx, head, cx, y + 44, 11, C.p1, 'left', 700, 2);
@@ -1171,7 +1191,7 @@
     col(pad, x + 24 + colW, 'GAMEPAD', 'PS5  /  XBOX');
     // notes
     let oy = y + 55 + 9 * RH + 6;
-    if (auto) {
+    {
       txt(ctx, fit(ctx, 'Auto-aim does the rest. Hold fire.', w - 32, 11, 700), x + 16, oy + 8, 11, C.p1, 'left', 700);
       oy += 15;
     }
@@ -1185,7 +1205,7 @@
     const py = oy + 32;
     txt(ctx, 'P2 ON KEYBOARD', x + 16, py + 12, 11, C.p2, 'left', 700, 2);
     txt(ctx, 'auto-aim', x + w - 16, py + 12, 11, C.dim, 'right', 600, 1);
-    const p2 = [['Arrows', 'move'], ['/', 'fire'], ['. / R-Shift', 'dash · vault'], [',', 'alt'], ['K', 'melee'], ['Enter', 'interact'], ['L', 'consumable']];
+    const p2 = [['Arrows', 'move'], ['/', 'fire'], ['. / R-Shift', 'dash · vault'], [',', 'alt'], ['K', 'melee'], ['Enter', 'interact'], ['L', 'gadget']];
     let px = x + 16, pyy = py + 18;
     for (const [k, a] of p2) {
       const need = tw(ctx, k, 11, 700) + 10 + 4 + tw(ctx, a, 12, 600) + 11;
@@ -1254,8 +1274,8 @@
     }
 
     const items = (menu && menu.items) || [];
-    const ups = [], others = [];
-    items.forEach((it, i) => (it.kind === 'upgrade' || !it.kind ? ups : others).push([it, i]));
+    const ups = [], others = [], who = [], cols = info.colors || [C.p1, C.p2];
+    items.forEach((it, i) => (it.kind === 'who' ? who : it.kind === 'upgrade' || !it.kind ? ups : others).push([it, i]));
     const sel = menu ? menu.sel : -1;
 
     // upgrade list
@@ -1264,6 +1284,17 @@
     const lh = Math.min(500, 46 + ups.length * (rh + 6) + 6);
     panel(ctx, lx, ly, lw, lh, C.p1);
     txt(ctx, 'CHASSIS UPGRADES', lx + 16, ly + 24, 12, C.p1, 'left', 700, 3);
+    for (const [it, i] of who) {                             // co-op: each player shops with their own vestige
+      it.rect = { x: lx + 184, y: ly + 7, w: 162, h: 25 }; it.tabRects = [];
+      for (let k = 0; k < 2; k++) {
+        const tx = lx + 184 + k * 83, on = num(info.who) === k, col = cols[k] || C.p1, v = String(Math.floor(num((info.vestiges || [])[k])));
+        it.tabRects.push({ x: tx, y: ly + 7, w: 79, h: 25 });
+        chamfer(ctx, tx, ly + 7, 79, 25, 6); ctx.fillStyle = on ? col : 'rgba(6,10,16,0.8)'; ctx.fill();
+        ctx.strokeStyle = sel === i && on ? C.white : A(col, on ? 1 : 0.5); ctx.lineWidth = sel === i && on ? 2 : 1; ctx.stroke();
+        txt(ctx, 'P' + (k + 1), tx + 10, ly + 24, 13, on ? C.ink : col, 'left', 700, 1);
+        vestGlyph(ctx, tx + 38, ly + 19.5, 5, on ? C.ink : C.vest); txt(ctx, v, tx + 47, ly + 24, 12, on ? C.ink : C.text, 'left', 700);
+      }
+    }
     txt(ctx, 'LEVEL', lx + lw - 178, ly + 24, 11, C.faint, 'left', 700, 2);
     txt(ctx, 'COST', lx + lw - 16, ly + 24, 11, C.faint, 'right', 700, 2);
     ups.forEach(([it, i], k) => upgradeRow(ctx, it, lx + 12, ly + 38 + k * (rh + 6), lw - 24, rh, sel === i, t));
@@ -1281,7 +1312,7 @@
     // vestige + stats
     const ih = 112;
     panel(ctx, ix, oy, iw, ih, C.vest);
-    txt(ctx, 'VESTIGE', ix + 16, oy + 22, 11, C.vest, 'left', 700, 3);
+    txt(ctx, info.coop ? 'P' + (num(info.who) + 1) + ' VESTIGE' : 'VESTIGE', ix + 16, oy + 22, 11, C.vest, 'left', 700, 3);
     vestGlyph(ctx, ix + 27, oy + 45, 10);
     ctx.save();
     ctx.shadowColor = C.vest; ctx.shadowBlur = 14;
@@ -1317,7 +1348,7 @@
       const per = small.length <= 2 ? small.length : 2;
       for (let k = 0; k < small.length; k += per) rows.push(small.slice(k, k + per));
       const bh = rows.length > 2 ? 32 : rows.length > 1 ? 36 : 40;
-      const DEF = { locker: 'Robot locker', codex: 'Archive', back: 'Title', load: 'Load game', feats: 'Achievements' };
+      const DEF = { options: 'Options', locker: 'Robot locker', codex: 'Archive', back: 'Title', load: 'Load game', feats: 'Achievements' };
       for (const row of rows) {
         const bw = (iw - g * (row.length - 1)) / row.length;
         row.forEach(([it, i], k) => smallButton(ctx, it, ix + k * (bw + g), oy, bw, bh, sel === i, t, DEF[it.kind] || ''));
@@ -1348,6 +1379,7 @@
     else if (it.kind === 'load') { ctx.strokeRect(ix - 6, iy - 6, 12, 12); ctx.fillRect(ix - 3, iy - 6, 6, 4); ctx.fillRect(ix - 4, iy + 1, 8, 1.4); ctx.fillRect(ix - 4, iy + 3.5, 8, 1.4); }
     else if (it.kind === 'feats') { ctx.beginPath(); ctx.moveTo(ix - 5, iy - 6); ctx.lineTo(ix + 5, iy - 6); ctx.lineTo(ix + 4, iy - 1); ctx.quadraticCurveTo(ix, iy + 3, ix - 4, iy - 1); ctx.closePath(); ctx.stroke(); ctx.fillRect(ix - 0.7, iy + 1, 1.4, 4); ctx.fillRect(ix - 4, iy + 5, 8, 1.6); }
     else if (it.kind === 'codex') { ctx.strokeRect(ix - 5, iy - 6, 10, 12); ctx.fillRect(ix - 3, iy - 3, 6, 1.2); ctx.fillRect(ix - 3, iy, 6, 1.2); ctx.fillRect(ix - 3, iy + 3, 4, 1.2); }
+    else if (it.kind === 'options') { for (let k = 0; k < 3; k++) { const yy = iy - 5 + k * 5; ctx.fillRect(ix - 6, yy - 0.6, 12, 1.2); ctx.beginPath(); ctx.arc(ix + [-2, 3, -3][k], yy, 2, 0, Math.PI * 2); ctx.fill(); } }
     else { ctx.beginPath(); ctx.moveTo(ix + 3, iy - 5); ctx.lineTo(ix - 3, iy); ctx.lineTo(ix + 3, iy + 5); ctx.stroke(); }
     const lab = String(it.kind === 'locker' ? 'Robot locker' : it.label || def).toUpperCase();
     txt(ctx, fit(ctx, lab, w - 34, 11, 700, 0.8), x + 27, y + h / 2 + 4, 11, !en ? C.faint : sel ? C.white : C.text, 'left', 700, 0.8);
@@ -1405,7 +1437,7 @@
       const cx = x + w - 92 + k * 26, cy = y + h / 2;
       ctx.beginPath(); ctx.arc(cx, cy - 4, 5, 0, Math.PI * 2);
       ctx.moveTo(cx - 9, cy + 11); ctx.quadraticCurveTo(cx, cy - 2, cx + 9, cy + 11);
-      ctx.fillStyle = on ? (k ? C.p2 : C.p1) : 'rgba(255,255,255,0.12)';
+      ctx.fillStyle = on ? ((info.colors || [])[k] || (k ? C.p2 : C.p1)) : 'rgba(255,255,255,0.12)';
       ctx.fill();
     }
     const ax = x + w - 24 + (sel ? Math.sin(t * 5) * 1.5 : 0);
@@ -1434,8 +1466,8 @@
       txt(ctx, lab, x + 24, ry, 11, C.ink, 'center', 700);
       txt(ctx, fit(ctx, s, w - 60, 13, 600), x + 44, ry + 1, 13, C.text, 'left', 600);
     };
-    row('P1', C.p1, a, y + 36);
-    row('P2', C.p2, b, y + 56);
+    row('P1', (info.colors || [])[0] || C.p1, a, y + 36);
+    row('P2', (info.colors || [])[1] || C.p2, b, y + 56);
     ctx.restore();
   }
   // large call-to-action button (begin / continue loop)
@@ -2053,6 +2085,47 @@
     ctx.restore();
   }
 
+  // ---------------------------------------------------------------- options
+  function options(ctx, t, menu, info) {
+    t = num(t); info = info || {};
+    const W = VW(), H = VH();
+    ctx.save();
+    if (info.inRun) { ctx.fillStyle = 'rgba(2,4,9,0.9)'; ctx.fillRect(0, 0, W, H); hexGrid(ctx, 0, 0.025); }
+    else { skyBase(ctx); stars(ctx, t, 0.4); hexGrid(ctx, t, 0.035); vignette(ctx, 0.6); }
+    scanlines(ctx, 0.06);
+    txt(ctx, 'OPTIONS', W / 2, 62, 34, C.white, 'center', 700, 8);
+    const items = (menu && menu.items) || [], sel = menu && typeof menu.sel === 'number' ? menu.sel : -1;
+    const x = 28, w = 420, y0 = 104, rh = 56, rows = items.filter((it) => it.kind === 'setting').length;
+    panel(ctx, x, y0, w, rows * (rh + 6) + 18, C.p1, { fill: 'rgba(6,10,16,0.8)' });
+    let y = y0 + 12;
+    items.forEach((it, i) => {
+      if (it.kind !== 'setting') return;
+      const on = sel === i, rx = x + 12, rw = w - 24;
+      it.rect = { x: rx, y, w: rw, h: rh };
+      chamfer(ctx, rx, y, rw, rh, 7); ctx.fillStyle = on ? A(C.p1, 0.16) : 'rgba(255,255,255,0.025)'; ctx.fill();
+      ctx.strokeStyle = on ? A(C.p1, 0.7 + 0.2 * Math.sin(t * 5)) : 'rgba(127,247,255,0.1)'; ctx.lineWidth = 1; ctx.stroke();
+      if (on) { ctx.fillStyle = C.p1; ctx.fillRect(rx, y + 6, 3, rh - 12); }
+      txt(ctx, String(it.label).toUpperCase(), rx + 14, y + (it.sub ? 25 : rh / 2 + 5), 14, C.white, 'left', 700, 1.5);
+      if (it.sub) txt(ctx, fit(ctx, it.sub, 190, 11, 500), rx + 14, y + 41, 11, C.dim, 'left', 500);
+      const ax = rx + rw - 184, ay = y + rh / 2 - 13;
+      arrowBtn(ctx, ax, ay, 26, -1, on, C.p1); arrowBtn(ctx, rx + rw - 34, ay, 26, 1, on, C.p1);
+      it.rectL = { x: ax, y: ay, w: 26, h: 26 };
+      const mx = ax + 32, mw = 112;
+      if (it.bar != null) {
+        it.barRect = { x: mx, y: y + 6, w: mw, h: rh - 12 };
+        txt(ctx, it.value, mx + mw / 2, y + 24, 13, C.white, 'center', 700, 1);
+        ctx.fillStyle = 'rgba(255,255,255,0.1)'; ctx.fillRect(mx, y + 33, mw, 6);
+        ctx.fillStyle = on ? C.p1 : A(C.p1, 0.6); ctx.fillRect(mx, y + 33, mw * clamp(num(it.bar)), 6);
+        ctx.fillStyle = C.white; ctx.fillRect(mx + (mw - 3) * clamp(num(it.bar)), y + 30, 3, 12);
+      } else txt(ctx, String(it.value).toUpperCase(), mx + mw / 2, y + rh / 2 + 5, 15, C.white, 'center', 700, 1.5);
+      y += rh + 6;
+    });
+    controlsCard(ctx, 470, y0, 462, 366);
+    items.forEach((it, i) => { if (it.kind !== 'setting') smallButton(ctx, it, (W - 200) / 2, H - 66, 200, 40, sel === i, t, 'Back'); });
+    txt(ctx, '◄ ► CHANGE    ▲ ▼ MOVE', W / 2, H - 82, 11, C.dim, 'center', 600, 1.5);
+    ctx.restore();
+  }
+
   // ---------------------------------------------------------------- death / win
   const timers = { death: { t0: 0, last: -1 }, win: { t0: 0, last: -1 } };
   function localT(key, t, info) {
@@ -2076,14 +2149,14 @@
     const yy = y + (1 - a) * 12;
     const cells = [
       ['FLOOR', String(num(info.floor))], ['ROOMS', String(num(info.rooms))], ['KILLS', String(num(info.kills))], ['TIME', fmtTime(info.time)],
-      ['ECHOES', String(num(info.echoes))], ['VESTIGE BANKED', '+' + num(info.vestigeBanked)], ['LOOP', String(num(info.loop))],
+      ['ECHOES', String(info.echoes == null ? 0 : info.echoes)], [info.coop ? 'VESTIGE EACH' : 'VESTIGE BANKED', '+' + num(info.vestigeBanked)], ['LOOP', String(num(info.loop))],
     ];
     if (info.depth != null) cells.push(['DEPTH', String(num(info.depth))]);
     const perRow = 4, cw = (w - 32) / perRow;
     cells.forEach(([k, val], i) => {
       const cx = x + 16 + (i % perRow) * cw, cy = yy + 14 + Math.floor(i / perRow) * 48;
       txt(ctx, k, cx, cy + 12, 11, C.dim, 'left', 700, 2);
-      const vc = k === 'VESTIGE BANKED' ? C.vest : k === 'ECHOES' ? C.gold : C.white;
+      const vc = k.startsWith('VESTIGE') ? C.vest : k === 'ECHOES' ? C.gold : C.white;
       txt(ctx, val, cx, cy + 36, 22, vc, 'left', 700);
     });
     ctx.restore();
@@ -2298,7 +2371,7 @@
     ctx.save();
     ctx.translate(Math.round(x) + 0.5, Math.round(y) + 0.5);
     const manual = !!(G.players && G.players[0] && G.players[0].manual);
-    if (mode === 'aim' && autoAim() && !manual) {
+    if (mode === 'aim' && !manual) {
       ctx.beginPath(); ctx.arc(0, 0, 5, 0, Math.PI * 2);
       ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 2.5; ctx.stroke();
       ctx.strokeStyle = 'rgba(238,252,255,0.35)'; ctx.lineWidth = 1; ctx.stroke();
@@ -2341,5 +2414,5 @@
     ctx.restore();
   }
 
-  G.ui = { hud, banner, title, terminal, locker, pause, saves, death, win, cursor, promptCard: (ctx, pr, t, cx, bottom) => { ctx.save(); drawPrompt(ctx, pr, num(t), cx, bottom); ctx.restore(); } };
+  G.ui = { hud, banner, title, terminal, locker, pause, saves, options, death, win, cursor, promptCard: (ctx, pr, t, cx, bottom) => { ctx.save(); drawPrompt(ctx, pr, num(t), cx, bottom); ctx.restore(); } };
 })();

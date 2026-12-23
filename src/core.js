@@ -63,7 +63,14 @@ function loadSave() {                                   // falls back to the bac
   for (const k of [SAVE_KEY, SAVE_KEY + '.bak']) { try { const o = JSON.parse(store.get(k)); if (o && typeof o === 'object') return o; } catch (e) {} }
   return {};
 }
-const save = G.save = Object.assign({ vestige: 0, up: {}, loops: 0, bestFloor: 0, wins: 0, kills: 0, deaths: 0, prof: {}, players: 1, looks: null, story: {}, autoAim: true }, loadSave());
+const save = G.save = Object.assign({ vestige: 0, up: {}, loops: 0, bestFloor: 0, wins: 0, kills: 0, deaths: 0, prof: {}, players: 1, looks: null, story: {} }, loadSave());
+delete save.autoAim;
+// Each player owns their vestige, upgrades and gun mastery. Player 1's sit on the save itself, player 2's in save.p2.
+if (!save.p2 || typeof save.p2 !== 'object') save.p2 = {};
+save.p2 = Object.assign({ vestige: 0, up: {}, prof: {} }, save.p2);
+const prof = who => who ? save.p2 : save;
+save.opts = Object.assign({ light: 'auto', shake: 1 }, save.opts);
+function applyOpts() { const L = G.light, o = save.opts.light; if (!L) return; L.auto = o === 'auto'; L.quality = o === 'off' ? 0 : o === 'low' ? 1 : 2; }
 if (!Array.isArray(save.looks) || save.looks.length !== 2 || save.looks.some(l => !l || !['head', 'body', 'color'].every(k => Number.isInteger(l[k]) && l[k] >= 0))) save.looks = [{ head: 0, body: 0, color: 0 }, { head: 1, body: 1, color: 1 }];
 let saveOk = true;
 function writeSave() {
@@ -169,7 +176,6 @@ function menuInput() {
 }
 // ---- auto-aim: picks the best visible enemy, sticks to it, leads its movement. The player still holds fire.
 // Manual override: hold the right stick (or move the mouse) to aim by hand; let go and auto-aim takes over again.
-const autoOn = p => save.autoAim !== false || !!devicesFor(p.id, players.length).kb2;
 function losClear(x1, y1, x2, y2) {
   const n = Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 12);
   for (let i = 1; i < n; i++) { const x = x1 + (x2 - x1) * i / n, y = y1 + (y2 - y1) * i / n; for (const o of room.obstacles) if (ptInRect(x, y, o, 2)) return false; }
@@ -228,7 +234,7 @@ function readPlayerInput(p) {
     const rm = Math.hypot(P.rx, P.ry);
     if (rm > 0.3) { inp.aimA = Math.atan2(P.ry, P.rx); p.aimSrc = 'pad'; }
     const rtDown = P.rt > 0.3 || P.btn(7);
-    const twin = !autoOn(p) && rm > 0.75; inp.hint = rm > 0.35 ? Math.atan2(P.ry, P.rx) : null;
+    const twin = false; inp.hint = rm > 0.35 ? Math.atan2(P.ry, P.rx) : null;
     inp.fire ||= rtDown || twin; inp.firePress ||= P.edge(7) || (twin && !p._rsHeld);
     p._rsHeld = rm > 0.75;
     inp.alt ||= P.btn(5) || P.btn(6); inp.dash ||= P.edge(0) || P.edge(1) || P.edge(4);
@@ -276,7 +282,7 @@ function freeSpot(x, y, r = 30) {
 }
 
 // ---------------------------------------------------------------- effects
-G.shake = a => { shakeAmt = Math.max(shakeAmt, a); };
+G.shake = a => { shakeAmt = Math.max(shakeAmt, a * save.opts.shake); };
 G.particles = (x, y, n, color, speed = 200, life = 0.5, size = 3) => {
   for (let i = 0; i < n && parts.length < 1800; i++) { const a = Math.random() * TAU, s = speed * rand(0.2, 1); parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: life * rand(0.6, 1.2), max: life, c: color, s: size * rand(0.6, 1.3) }); }
 };
@@ -367,10 +373,12 @@ G.heal = (p, n) => {
   if (p.hp - before >= 1) G.text(p.x, p.y - 22, '+' + Math.round(p.hp - before), '#ff8fb0');
   return p.hp - before;
 };
+// Everyone has their own wallet. p = null pays every player.
 G.addEchoes = (p, n) => {
   if (!run) return;
-  if (n > 0) { const mul = (p && p.stats ? p.stats.echo : 1) * (p && p.flow >= 4 ? 1.4 : 1); n *= mul; faultProgress('echoes', n); }
-  run.echoes = Math.max(0, run.echoes + n);
+  if (!p) { for (const q of players) G.addEchoes(q, n); return; }
+  if (n > 0) { n *= (p.stats ? p.stats.echo : 1) * (p.flow >= 4 ? 1.4 : 1); faultProgress('echoes', n, p); }
+  p.echoes = Math.max(0, (p.echoes || 0) + n);
 };
 G.hurtPlayer = (p, dmg) => hurtPlayer(p, dmg);
 
@@ -470,19 +478,23 @@ function buildWalls(r) {
 }
 
 // ---------------------------------------------------------------- weapons
-function profLevel(id) { const k = save.prof[id] || 0; let n = 0; for (const s of PROF_STEPS) if (k >= s) n++; return n; }
+function profLevel(id, who) { const k = prof(who).prof[id] || 0; let n = 0; for (const s of PROF_STEPS) if (k >= s) n++; return n; }
 function traitList(id) {
   return Object.keys(G.TRAITS).filter(t => { const w = G.TRAITS[t].weapons; return !w || w.includes(id); })
     .sort((a, b) => { const sa = (G.TRAITS[a].weapons ? 0 : 1), sb = (G.TRAITS[b].weapons ? 0 : 1); return sa - sb || (a < b ? -1 : 1); });
 }
-function unlockedTraits(id) { return traitList(id).slice(0, profLevel(id)); }
+function unlockedTraits(id, who) { return traitList(id).slice(0, profLevel(id, who)); }
+function rollTraits(id, grade, who) {
+  const pool = unlockedTraits(id, who), n = Math.min(pool.length, Math.max(0, grade - 1 + (Math.random() < 0.4 ? 1 : 0))), traits = [];
+  for (let i = 0; i < n; i++) traits.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+  return traits;
+}
 function rollWeapon(floor, opts = {}) {
   const ids = openIds('weapon', WEAPONS).filter(i => i !== opts.not);
   const id = opts.id || choice(ids);
   const grade = opts.grade || clamp(1 + floor + (Math.random() < 0.35 ? 1 : 0) - (Math.random() < 0.3 ? 1 : 0), 1, 4);
   const alts = openIds('alt', G.ALTS); const alt = alts.length ? choice(alts) : null;
-  const pool = unlockedTraits(id).slice(); const n = Math.min(pool.length, Math.max(0, grade - 1 + (Math.random() < 0.4 ? 1 : 0)));
-  const traits = []; for (let i = 0; i < n; i++) traits.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+  const traits = rollTraits(id, grade, opts.who);
   return { id, grade, alt, traits };
 }
 function weaponStats(p) {
@@ -511,13 +523,13 @@ function makePlayer(id) {
     weapon: { id: 'carbine', grade: 1, alt: null, traits: [] }, w: null, fireCd: 0, heat: 0, oh: null, overclockT: 0, sinceFire: 9,
     dashCd: 0, dashT: 0, dashDx: 0, dashDy: 0, inv: 0, hurtT: 0, altCd: 0, meleeCd: 0, flow: 0, flowProg: 0,
     relics: [], grafts: [], faults: [], consumable: null, aim: 0, aimSrc: 'mouse', trail: [], downed: false, revive: 0,
-    shield: 0, tempDmg: null, tempMagnet: null, buffs: {}, z: 0, vault: null, landT: 0, wst: {}, stats: null, near: null, kills: 0, echoes: 0 };
+    shield: 0, tempDmg: null, tempMagnet: null, buffs: {}, z: 0, vault: null, landT: 0, wst: {}, stats: null, near: null, kills: 0, echoes: 0, recon: 0 };
   applyLook(p);
   const alts = openIds('alt', G.ALTS); p.weapon.alt = alts.length ? choice(alts) : null;
   return p;
 }
 function recalc(p) {
-  const u = save.up;
+  const u = prof(p.id).up;
   const s = { dmg: 1 + 0.06 * (u.dmg || 0), fire: 1, dashCd: 0.9 * (1 - 0.08 * (u.dash || 0)), maxHp: 100 + 15 * (u.hp || 0), speed: 1, proj: 0, pierce: 0, taken: 1, bspd: 1,
     altCd: 1 - 0.1 * (u.alt || 0), echo: 1 + 0.15 * (u.echo || 0), magnet: 90, healClear: 0, flowGain: 1, flowKeep: 5, heat: 1, healMul: 1, dropHeal: 1 };
   for (const d of itemDefs(p, false)) if (d.apply) safe(() => d.apply(s, p));
@@ -575,7 +587,7 @@ function updPlayer(p, dt) {
   }
   const inp = readPlayerInput(p);
   let mx = inp.mx, my = inp.my; const ml = Math.hypot(mx, my); if (ml > 1) { mx /= ml; my /= ml; }
-  if (autoOn(p)) autoAim(p, inp, dt); else { p.tgt = null; if (inp.aimA != null) p.aim = inp.aimA; }
+  autoAim(p, inp, dt);
   const spd = 270 * s.speed * (p.flow >= 1 ? 1.08 : 1);
   p.dashCd -= dt; p.altCd -= dt; p.fireCd -= dt; p.meleeCd -= dt; p.overclockT -= dt; p.sinceFire += dt;
   // dash
@@ -622,7 +634,7 @@ function updPlayer(p, dt) {
   if (inp.use && p.consumable && G.CONSUMABLES[p.consumable]) { const c = G.CONSUMABLES[p.consumable]; p.consumable = null; safe(() => c.use(p)); sfx('item'); G.text(p.x, p.y - 24, c.name, c.color || '#9fffb0'); }
   // interaction
   p.near = null; let bd = 50;
-  for (const it of room.items) { if (it.gone) continue; const d = Math.hypot(it.x - p.x, it.y - p.y); if (d < bd) { bd = d; p.near = it; } }
+  for (const it of room.items) { if (it.gone || claimed(it, p)) continue; const d = Math.hypot(it.x - p.x, it.y - p.y); if (d < bd) { bd = d; p.near = it; } }
   if (inp.interact && p.near) takeItem(p, p.near);
 }
 function addHeat(p, amt) {
@@ -656,7 +668,7 @@ function fireWeapon(p) {
 function melee(p) {
   p.meleeCd = 0.65; sfx('dash2');
   const reach = 74, arc = 1.25, dmg = 42 * dmgMul(p);
-  if (autoOn(p) && !p.manual) { const near = G.nearestEnemy(p.x, p.y, 100); if (near) p.aim = angTo(p, near); }
+  if (!p.manual) { const near = G.nearestEnemy(p.x, p.y, 100); if (near) p.aim = angTo(p, near); }
   slashes.push({ x: p.x, y: p.y, a: p.aim, t: 0, c: p.color, p });
   for (const e of enemies) {
     if (e.dead || e.spawnT > 0) continue;
@@ -695,9 +707,10 @@ function hurtPlayer(p, dmg) {
 }
 function checkWipe(p) {
   if (players.some(q => !q.downed)) { G.banner('P' + (p.id + 1) + ' DOWN', 'Stand beside them to revive'); story('event', 'ally_down'); return; }
-  if (run.recon > 0) {
-    run.recon--; for (const q of players) { q.downed = false; q.hp = Math.ceil(q.maxHp * 0.6); q.inv = 2.5; }
-    G.clearBullets(0, 0, Infinity); G.banner('RECONSTITUTED', 'The machine rebuilds you'); sfx('revive'); G.shake(10); return;
+  const back = players.filter(q => q.recon > 0);
+  if (back.length) {                                       // whoever owns one gets up; the partner can then be revived
+    for (const q of back) { q.recon--; q.downed = false; q.hp = Math.ceil(q.maxHp * 0.6); q.inv = 2.5; }
+    G.clearBullets(0, 0, Infinity); G.banner('RECONSTITUTED', back.length < players.length ? 'P' + (back[0].id + 1) + ' is rebuilt. Go and get your partner' : 'The machine rebuilds you'); sfx('revive'); G.shake(10); return;
   }
   die();
 }
@@ -709,8 +722,8 @@ function gainFlow(p) {
   while (p.flowProg >= 1 && p.flow < 5) { p.flowProg -= 1; p.flow++; feat('flow', { level: p.flow }); sfx('flow_up', p.flow); G.text(p.x, p.y - 30, 'FLOW ' + FLOW_NAMES[p.flow], '#fff3a0'); }
   if (p.flow >= 5) p.flowProg = Math.min(p.flowProg, 1);
 }
-function faultProgress(type, n) {
-  for (const p of players) {
+function faultProgress(type, n, who) {                      // who: the player who did it; none = the whole team did
+  for (const p of who ? [who] : players) {
     let changed = false;
     for (const f of p.faults) { const d = G.FAULTS[f.id]; if (!d || !d.clear || d.clear.type !== type) continue; f.prog += n; if (f.prog >= d.clear.n) { f.done = true; changed = true; } }
     if (changed) { for (const f of p.faults) if (f.done) { G.banner('FAULT PURGED', G.FAULTS[f.id].name); sfx('clear'); feat('fault_cleared'); } p.faults = p.faults.filter(f => !f.done); recalc(p); }
@@ -736,6 +749,7 @@ function resolveItem(it) {
   if (it.kind === 'relic' || it.kind === 'graft') it.id = it.id || drawPool(it.kind);
   if (it.kind === 'consumable') it.id = it.id || choice(openIds('consumable', G.CONSUMABLES));
   if (it.kind === 'weapon' && !it.wpn) it.wpn = rollWeapon(run.floor, it.starter ? { not: 'carbine', grade: 1 } : {});
+  if (it.kind === 'weapon' && players.length > 1 && !it.wpn2) it.wpn2 = Object.assign({}, it.wpn, { traits: rollTraits(it.wpn.id, it.wpn.grade, 1) });
   if (!it.id && (it.kind === 'relic' || it.kind === 'graft' || it.kind === 'consumable')) it.gone = true;
 }
 // Words for the item systems. Changing the theme means changing this table (and the item names in items.js).
@@ -743,31 +757,38 @@ const TERMS = G.TERMS = Object.assign({ relic: 'Mod', relics: 'Mods', graft: 'Gl
 function itemInfo(it, p) {
   if (it.kind === 'relic') { const d = G.RELICS[it.id] || {}; return { title: d.name || TERMS.relic, lines: [d.desc || ''] }; }
   if (it.kind === 'graft') { const d = G.GRAFTS[it.id] || {}; return { title: (d.name || TERMS.graft) + ' (' + TERMS.graft.toLowerCase() + ')', lines: ['+ ' + (d.up || ''), '− ' + (d.down || '')] }; }
-  if (it.kind === 'consumable') { const d = G.CONSUMABLES[it.id] || {}; return { title: d.name || 'Consumable', lines: [d.desc || '', p && p.consumable ? 'Replaces your ' + (G.CONSUMABLES[p.consumable] || {}).name : 'Use with Q / Y'] }; }
+  if (it.kind === 'consumable') { const d = G.CONSUMABLES[it.id] || {}; return { title: d.name || 'Gadget', lines: [d.desc || '', p && p.consumable ? 'Replaces your ' + (G.CONSUMABLES[p.consumable] || {}).name : 'Use with Q / Y'] }; }
   if (it.kind === 'heal') return { title: TERMS.heal, lines: ['Restore 40 integrity'] };
   if (it.kind === 'log') return { title: 'Recorded log', lines: ['Read it'] };
-  if (it.kind === 'recon') return { title: TERMS.recon, lines: ['If everyone falls, rebuild the team once'] };
+  if (it.kind === 'recon') return { title: TERMS.recon, lines: [players.length > 1 ? 'If you both fall, you get rebuilt once' : 'If you fall, you get rebuilt once'] };
   if (it.kind === 'weapon') {
-    const wp = it.wpn, a = G.ALTS[wp.alt];
+    const who = p ? p.id : 0, wp = wpnFor(it, p), a = G.ALTS[wp.alt];
     const lines = [(a ? 'Alt: ' + a.name : '') + (wp.traits.length ? '  ·  ' + wp.traits.map(t => (G.TRAITS[t] || {}).name).join(', ') : '')];
-    const lv = profLevel(wp.id), list = traitList(wp.id);
-    if (lv < list.length && lv < PROF_STEPS.length) lines.push(`Next trait in ${PROF_STEPS[lv] - (save.prof[wp.id] || 0)} kills with this weapon type`);
+    const lv = profLevel(wp.id, who), list = traitList(wp.id);
+    if (lv < list.length && lv < PROF_STEPS.length) lines.push(`Next trait in ${PROF_STEPS[lv] - (prof(who).prof[wp.id] || 0)} kills with this weapon type`);
     return { title: weaponName(wp), lines };
   }
   return { title: '?', lines: [] };
 }
+// In co-op every item on the ground is there for each player: it.by lists who has had theirs already.
+const claimed = (it, p) => !!(it.by && it.by.includes(p.id));
+const wpnFor = (it, p) => p && p.id && it.wpn2 || it.wpn;     // same gun, but with the traits that player has earned
+function claim(p, it) { if (players.length > 1) { (it.by = it.by || []).push(p.id); if (players.some(q => !claimed(it, q))) return; } it.gone = true; }
+function leaveOld(p, it, o) {                              // the thing you swapped out stays on the floor for you alone
+  claim(p, it); const n = Object.assign({ x: it.x, y: it.y + (it.gone ? 0 : 58), resolved: true }, o); if (players.length > 1) n.by = players.filter(q => q !== p).map(q => q.id); room.items.push(n);
+}
 function takeItem(p, it) {
-  if (it.price) { if (run.echoes < it.price) { sfx('deny'); G.toast('Not enough ' + TERMS.money); return; } run.echoes -= it.price; sfx('buy'); feat('buy', { kind: it.kind, price: it.price }); }
+  if (it.price) { if (p.echoes < it.price) { sfx('deny'); G.toast((players.length > 1 ? 'P' + (p.id + 1) + ': not' : 'Not') + ' enough ' + TERMS.money); return; } p.echoes -= it.price; sfx('buy'); feat('buy', { kind: it.kind, price: it.price }); }
   const info = itemInfo(it, p);
   if (it.kind === 'log') { it.gone = true; story('collect', it.log.id); save.logsFound = (save.logsFound || 0) + 1; feat('log_found', { total: save.logsFound }); logCard = { log: it.log, t: 0 }; S.screen = 'log'; sfx('item'); saveRun(); return; }
   if (it.kind === 'relic') { p.relics.push(it.id); feat('mods', { count: p.relics.length }); recalc(p); const d = G.RELICS[it.id]; if (d && d.gain) safe(() => d.gain(p)); recalc(p); }
   else if (it.kind === 'graft') { p.grafts.push(it.id); story('event', 'graft'); feat('glitched', { count: p.grafts.length }); recalc(p); const d = G.GRAFTS[it.id]; if (d && d.gain) safe(() => d.gain(p)); recalc(p); }
-  else if (it.kind === 'consumable') { const old = p.consumable; p.consumable = it.id; if (old) { it.id = old; it.price = 0; G.banner(info.title, info.lines[0]); sfx('item'); return; } }
+  else if (it.kind === 'consumable') { const old = p.consumable; p.consumable = it.id; if (old) { leaveOld(p, it, { kind: 'consumable', id: old }); G.banner(info.title, info.lines[0]); sfx('item'); return; } }
   else if (it.kind === 'heal') { G.heal(p, 40); }
-  else if (it.kind === 'recon') { run.recon++; }
-  else if (it.kind === 'weapon') { const old = p.weapon; p.weapon = it.wpn; feat('weapon', { id: it.wpn.id, grade: it.wpn.grade }); p.wst = {}; it.wpn = old; it.price = 0; it.malign = false; p.heat = 0; p.oh = null; recalc(p); G.banner(info.title, info.lines[0]); sfx('item'); return; }
+  else if (it.kind === 'recon') { p.recon = (p.recon || 0) + 1; }
+  else if (it.kind === 'weapon') { const old = p.weapon; p.weapon = JSON.parse(JSON.stringify(wpnFor(it, p))); feat('weapon', { id: p.weapon.id, grade: p.weapon.grade }); p.wst = {}; leaveOld(p, it, { kind: 'weapon', wpn: old }); p.heat = 0; p.oh = null; recalc(p); G.banner(info.title, info.lines[0]); sfx('item'); return; }
   if (it.malign && Math.random() < 0.6) addFault(p);
-  it.gone = true; G.banner(info.title, info.lines.join('   ')); sfx('item');
+  claim(p, it); G.banner(info.title, info.lines.join('   ')); sfx('item');
   G.particles(it.x, it.y, 24, it.kind === 'graft' ? '#c38bff' : '#ffd36b', 220, 0.6, 3);
 }
 
@@ -811,8 +832,8 @@ function killEnemy(e, p) {
   if (e.isBoss) { bossDefeated(e); return; }
   sfx(e.elite ? 'elite_kill' : 'kill');
   if (run.kills === 1) story('event', 'first_kill');
-  if (p) { p.kills++; save.prof[p.weapon.id] = (save.prof[p.weapon.id] || 0) + 1; checkTraitUnlock(p.weapon.id); gainFlow(p); emit(p, 'kill', e); }
-  faultProgress('kills', 1);
+  if (p) { p.kills++; const m = prof(p.id).prof; m[p.weapon.id] = (m[p.weapon.id] || 0) + 1; checkTraitUnlock(p.weapon.id, p.id); gainFlow(p); emit(p, 'kill', e); }
+  faultProgress('kills', 1, p);
   const n = Math.round((e.def.echo || 2) * (e.elite ? 3 : 1));
   for (let i = 0; i < n; i++) room.pickups.push({ k: 'echo', x: e.x, y: e.y, vx: rand(-160, 160), vy: rand(-160, 160), v: 1 });
   const hc = 0.06;
@@ -820,9 +841,9 @@ function killEnemy(e, p) {
   if (e.elite && Math.random() < 0.45) room.pickups.push({ k: 'vestige', x: e.x, y: e.y, vx: rand(-80, 80), vy: rand(-80, 80), v: 3 });
   else if (Math.random() < 0.02) room.pickups.push({ k: 'vestige', x: e.x, y: e.y, vx: rand(-80, 80), vy: rand(-80, 80), v: 1 });
 }
-function checkTraitUnlock(id) {
-  const k = save.prof[id], i = PROF_STEPS.indexOf(k), list = traitList(id);
-  if (i >= 0 && i < list.length) { G.banner('TRAIT UNLOCKED', WEAPONS[id].name + ': ' + (G.TRAITS[list[i]] || {}).name); sfx('item'); }
+function checkTraitUnlock(id, who) {
+  const k = prof(who).prof[id], i = PROF_STEPS.indexOf(k), list = traitList(id);
+  if (i >= 0 && i < list.length) { G.banner((players.length > 1 ? 'P' + (who + 1) + ' ' : '') + 'TRAIT UNLOCKED', WEAPONS[id].name + ': ' + (G.TRAITS[list[i]] || {}).name); sfx('item'); }
 }
 function bossDefeated(b) {
   for (const e of enemies) if (e !== b && !e.dead) { e.dead = true; G.particles(e.x, e.y, 14, e.color, 200, 0.5, 3); }
@@ -832,7 +853,6 @@ function bossDefeated(b) {
   room.pickups.push({ k: 'heal', x: b.x, y: b.y, vx: rand(-100, 100), vy: rand(-100, 100) });
   const sp = freeSpot(G.W / 2, G.H / 2 + 120);
   room.items.push({ kind: 'relic', x: sp.x - 60, y: sp.y }); room.items.push({ kind: 'heal', x: sp.x + 60, y: sp.y });
-  if (run.coop) room.items.push({ kind: 'relic', x: sp.x - 180, y: sp.y });
   room.items.forEach(resolveItem);
   room.portal = { x: G.W / 2, y: G.H / 2 - 40, t: 0 };
   G.banner('THREAT ERASED', run.floor < 2 ? 'A rift opens deeper below' : 'The cycle wavers…');
@@ -936,7 +956,8 @@ function resumeRun(k = RUN_KEY) {
     const rooms = new Map(); for (const r of d.rooms) rooms.set(key(r.gx, r.gy), r);
     run.map = { rooms, start: rooms.get(key(4, 4)), N: 9 };
     players.length = 0;
-    for (const q of d.players) { const p = Object.assign(makePlayer(q.id), q); applyLook(p); if (!WEAPONS[p.weapon.id]) p.weapon = { id: 'carbine', grade: 1, alt: p.weapon.alt, traits: [] }; p.weapon.traits = p.weapon.traits.filter(t => G.TRAITS[t]); players.push(p); recalc(p); p.hp = Math.min(q.hp, p.maxHp); p.dashT = 0; p.inv = 1.5; }
+    for (const q of d.players) { const p = Object.assign(makePlayer(q.id), q); applyLook(p); if (!WEAPONS[p.weapon.id]) p.weapon = { id: 'carbine', grade: 1, alt: p.weapon.alt, traits: [] }; p.weapon.traits = p.weapon.traits.filter(t => G.TRAITS[t]); p.echoes = Math.max(0, +q.echoes || 0); players.push(p); recalc(p); p.hp = Math.min(q.hp, p.maxHp); p.dashT = 0; p.inv = 1.5; }
+    if (run.recon) { players[0].recon += run.recon; run.recon = 0; }
     S.coop = run.coop; S.screen = 'play'; banners.length = 0; fade = fadeDir = 0;
     enterRoom(rooms.get(key(d.at[0], d.at[1])), d.from); G.music(run.floor);
     G.banner('LOOP ' + run.loop, 'Resuming on ' + run.theme.name); return true;
@@ -947,20 +968,21 @@ const runLine = d => `Floor ${d.run.floor + 1} · ${d.run.rooms} rooms · ${d.pl
 function whenLine(ms) { const m = Math.round((Date.now() - ms) / 60000); return !ms ? '' : m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : new Date(ms).toLocaleDateString(); }
 function openSaves(mode) { S.savesFrom = S.screen; S.saveMode = mode; S.slots = SLOTS.map(n => peekRun(slotKey(n))); S.confirm = 0; S.screen = 'saves'; S.menu = null; S.menuSel = mode === 'load' ? Math.max(0, S.slots.findIndex(x => x)) : 0; }
 // Permanent currency is paid once per loop, so reloading a save and dying again can't farm it.
-function bank(amount) { const b = save.banked = save.banked || {}, k = run.id || run.loop, had = b[k] || 0, add = Math.max(0, amount - had); b[k] = Math.max(had, amount); const ks = Object.keys(b); if (ks.length > 60) delete b[ks[0]]; save.vestige += add; run.vestigeBanked = add; }
+function bank(amount) { const b = save.banked = save.banked || {}, k = run.id || run.loop, had = b[k] || 0, add = Math.max(0, amount - had); b[k] = Math.max(had, amount); const ks = Object.keys(b); if (ks.length > 60) delete b[ks[0]]; save.vestige += add; if (run.coop) save.p2.vestige += add; run.vestigeBanked = add; }
 
 // ---------------------------------------------------------------- run lifecycle
 function newRun() {
   save.loops++; fixLooks(); writeSave();
   const coop = S.coop;
-  run = G.run = { id: 'r' + Date.now().toString(36), loop: save.loops, seed: (Math.random() * 2 ** 32) >>> 0, floor: 0, depth: save.wins, echoes: 0, kills: 0, rooms: 0, time: 0, coop, recon: 0,
+  run = G.run = { id: 'r' + Date.now().toString(36), loop: save.loops, seed: (Math.random() * 2 ** 32) >>> 0, floor: 0, depth: save.wins, kills: 0, rooms: 0, time: 0, coop,
     poolSeen: {}, vestige: 0, diff: null, boss: null, cause: '' };
   players.length = 0; players.push(makePlayer(0)); if (coop) players.push(makePlayer(1));
   for (const p of players) {
     recalc(p); p.hp = p.maxHp;
-    if (save.up.arms) p.weapon = rollWeapon(0, { grade: 2 });
-    if (save.up.kit) { const id = drawPool('relic'); if (id) { p.relics.push(id); recalc(p); safe(() => G.RELICS[id].gain && G.RELICS[id].gain(p)); } }
-    if (save.up.cell) p.consumable = choice(openIds('consumable', G.CONSUMABLES)) || null;
+    const up = prof(p.id).up;
+    if (up.arms) p.weapon = rollWeapon(0, { grade: 2, who: p.id });
+    if (up.kit) { const id = drawPool('relic'); if (id) { p.relics.push(id); recalc(p); safe(() => G.RELICS[id].gain && G.RELICS[id].gain(p)); } }
+    if (up.cell) p.consumable = choice(openIds('consumable', G.CONSUMABLES)) || null;
     recalc(p); p.hp = p.maxHp;
   }
   feat('loop_start'); story('event', 'loop_start', { loop: run.loop, depth: run.depth, coop });
@@ -970,7 +992,7 @@ function startFloor(f) {
   run.floor = f; run.bossDown = false; save.bestFloor = Math.max(save.bestFloor, f + 1); writeSave();
   run.map = genFloor(f, mulberry32(run.seed + f * 7919)); run.theme = THEMES[f];
   const d = run.depth;
-  run.diff = { hp: (1 + 0.45 * f + 0.3 * d) * (run.coop ? 1.3 : 1), dmg: 1 + 0.2 * f + 0.2 * d, bspd: 1 + 0.06 * f + 0.05 * d, rate: 1 + 0.08 * f + 0.08 * d };
+  run.diff = { hp: (1 + 0.45 * f + 0.3 * d) * (run.coop ? 1.5 : 1), dmg: 1 + 0.2 * f + 0.2 * d, bspd: 1 + 0.06 * f + 0.05 * d, rate: 1 + 0.08 * f + 0.08 * d };
   for (const p of players) emit(p, 'floor');
   enterRoom(run.map.start, null);
   G.banner('FLOOR ' + (f + 1), THEMES[f].name); G.music(f);
@@ -995,7 +1017,7 @@ function updatePlay(dt) {
   updFade(dt); if (fadeDir === 1) return;
   if (hitstop > 0) { hitstop -= dt; return; }
   for (const p of players) updPlayer(p, dt);
-  for (const p of players) { p.echoes = run.echoes; if (!p.downed) recalcLight(p); }
+  for (const p of players) { if (!p.downed) recalcLight(p); }
   // keep co-op partners on one screen
   if (players.length > 1) leash();
   for (const e of enemies) if (!e.dead) updEnemy(e, dt);
@@ -1123,17 +1145,17 @@ function updPickups(dt) {
   for (let i = pk.length - 1; i >= 0; i--) {
     const k = pk[i]; k.vx *= 0.9; k.vy *= 0.9;
     let best = null, bd = Infinity;
-    for (const p of players) { if (p.downed) continue; const d = Math.hypot(p.x - k.x, p.y - k.y); if (d < bd) { bd = d; best = p; } }
+    for (const p of players) { if (p.downed || claimed(k, p)) continue; const d = Math.hypot(p.x - k.x, p.y - k.y); if (d < bd) { bd = d; best = p; } }
     if (best) {
       const mag = k.k === 'heal' ? 46 : (best.magnet || 90);
       if (bd < mag || room.cleared && k.k !== 'heal' && !k.stash && bd < 2000) { const a = angTo(k, best), sp = (k.k === 'heal' ? 300 : 520) * (room.cleared ? 1.6 : 1); k.vx = lerp(k.vx, Math.cos(a) * sp, 0.25); k.vy = lerp(k.vy, Math.sin(a) * sp, 0.25); }
-      if (bd < best.r + 9) { collect(best, k); pk.splice(i, 1); continue; }
+      if (bd < best.r + 9) { collect(best, k); if (k.k === 'heal') { claim(best, k); if (!k.gone) continue; } pk.splice(i, 1); continue; }
     }
     k.x += k.vx * dt; k.y += k.vy * dt; k.x = clamp(k.x, T + 6, G.W - T - 6); k.y = clamp(k.y, T + 6, G.H - T - 6);
   }
 }
 function collect(p, k) {
-  if (k.k === 'echo') { G.addEchoes(p, k.v); sfx('pickup'); }
+  if (k.k === 'echo') { for (const q of players) if (q === p || !(q.magnet <= 25)) G.addEchoes(q, k.v); sfx('pickup'); }      // it pays both wallets in full, so nobody has to race for it
   else if (k.k === 'vestige') { run.vestige += k.v; sfx('item'); G.text(p.x, p.y - 22, '+' + k.v + ' VESTIGE', '#e8c6ff'); }
   else if (k.k === 'heal') {
     if (p.hp >= p.maxHp - 0.5) { p.growth += 0.34; G.text(p.x, p.y - 22, 'INTEGRITY +', '#ffb3c8'); if (p.growth >= 1) { p.growth -= 1; p.bonusHp += 10; recalc(p); p.hp += 10; G.text(p.x, p.y - 36, '+10 MAX INTEGRITY', '#ff8fb0'); } }
@@ -1145,7 +1167,7 @@ function collect(p, k) {
 // ---------------------------------------------------------------- menus
 function buildMenu() {
   if (S.screen === 'title') {
-    const items = [{ label: 'Enter the loop', id: 'go', enabled: true }, { label: 'Players: ' + (S.coop ? '2 (co-op)' : '1'), id: 'players', enabled: true, sub: 'Same-screen co-op' }, { label: 'Robot locker', id: 'locker', enabled: true }, { label: 'Aim: ' + (save.autoAim ? 'Auto' : 'Manual'), id: 'aim', enabled: true }];
+    const items = [{ label: 'Enter the loop', id: 'go', enabled: true }, { label: 'Players: ' + (S.coop ? '2 (co-op)' : '1'), id: 'players', enabled: true, sub: 'Same-screen co-op' }, { label: 'Robot locker', id: 'locker', enabled: true }, { label: 'Options', id: 'options', enabled: true }];
     if (window.loopbornDesktop && window.loopbornDesktop.quit) items.push({ label: 'Quit game', id: 'quit', enabled: true });
     return { items };
   }
@@ -1160,24 +1182,54 @@ function buildMenu() {
     return { items };
   }
   if (S.screen === 'terminal') {
-    const items = UPGRADES.map(u => { const l = save.up[u.id] || 0, maxed = l >= u.max, cost = maxed ? 0 : u.cost(l); return { kind: 'upgrade', id: u.id, label: u.name, sub: u.desc, level: l, max: u.max, cost, enabled: !maxed && save.vestige >= cost }; });
+    const who = S.coop ? S.upP || 0 : 0, mine = prof(who);
+    const items = UPGRADES.map(u => { const l = mine.up[u.id] || 0, maxed = l >= u.max, cost = maxed ? 0 : u.cost(l); return { kind: 'upgrade', id: u.id, label: u.name, sub: u.desc, level: l, max: u.max, cost, enabled: !maxed && mine.vestige >= cost }; });
+    if (S.coop) items.unshift({ kind: 'who', id: 'upWho', label: 'Upgrades for P' + (who + 1), enabled: true });
     if (S.saved === undefined) S.saved = peekRun();
     if (S.saved) items.unshift({ kind: 'continue', id: 'continue', label: 'CONTINUE LOOP ' + S.saved.run.loop, sub: `Floor ${S.saved.run.floor + 1} · ${S.saved.players.length === 2 ? '2 players' : '1 player'} · ${S.saved.run.kills} kills`, enabled: true });
     items.push({ kind: 'players', id: 'players', label: S.coop ? '2 PLAYERS' : '1 PLAYER', enabled: true });
     items.push({ kind: 'begin', id: 'begin', label: 'BEGIN LOOP ' + (save.loops + 1), enabled: true });
     items.push({ kind: 'locker', id: 'locker', label: 'Robot locker', enabled: true });
     if (G.feats && G.feats.screen) items.push({ kind: 'feats', id: 'feats', label: 'Achievements', enabled: true });
+    items.push({ kind: 'options', id: 'options', label: 'Options', enabled: true });
     items.push({ kind: 'load', id: 'load', label: 'Load game', enabled: SLOTS.some(n => store.has(slotKey(n))) });
     if (G.story && G.story.codex) items.push({ kind: 'codex', id: 'codex', label: 'Archive', enabled: true });
     items.push({ kind: 'back', id: 'back', label: 'Title', enabled: true });
     return { items };
   }
-  if (S.screen === 'pause') return { items: [{ label: 'Resume', id: 'resume', enabled: true }, { label: 'Save game', id: 'save', enabled: true }, { label: 'Aim: ' + (save.autoAim ? 'Auto' : 'Manual'), id: 'aim', enabled: true }, { label: 'Mute: ' + (G.isMuted && G.isMuted() ? 'On' : 'Off'), id: 'mute', enabled: true }, { label: 'Quit to menu', id: 'savequit', enabled: true }, { label: 'Abandon loop', id: 'abandon', enabled: true }] };
+  if (S.screen === 'pause') return { items: [{ label: 'Resume', id: 'resume', enabled: true }, { label: 'Save game', id: 'save', enabled: true }, { label: 'Options', id: 'options', enabled: true }, { label: 'Quit to menu', id: 'savequit', enabled: true }, { label: 'Abandon loop', id: 'abandon', enabled: true }] };
   if (S.screen === 'saves') return { items: [...SLOTS.map((n, i) => { const d = S.slots[i], sure = S.confirm === n;
     return { kind: 'slot', id: 'slot', n, label: sure ? 'Overwrite slot ' + n + '? Press again' : d ? 'Slot ' + n + ' · Loop ' + d.run.loop : 'Slot ' + n + ' · Empty', sub: d ? runLine(d) + ' · ' + whenLine(d.when) : S.saveMode === 'save' ? 'Save here' : '', empty: !d, confirm: sure, enabled: S.saveMode === 'save' || !!d }; }), { kind: 'back', id: 'savesBack', label: 'Back', enabled: true }] };
+  if (S.screen === 'options') return { items: [...optionRows(), { kind: 'back', id: 'optBack', label: 'Back', enabled: true }] };
   return { items: [] };
 }
+// ---- options. bar: 0..1 draws a slider; steps change by 10%
+const LIGHTS = [['auto', 'Auto'], ['high', 'High'], ['low', 'Low'], ['off', 'Off']], SHAKES = [[1, 'Full'], [0.5, 'Half'], [0, 'Off']];
+const isFull = () => !!document.fullscreenElement || (innerHeight >= screen.height - 1 && innerWidth >= screen.width - 1);
+function optionRows() {
+  const pct = v => Math.round(v * 100) + '%', vol = (key, label, get) => ({ kind: 'setting', id: 'setting', key, label, bar: get, value: get <= 0.001 ? 'Off' : pct(get), enabled: true });
+  const pick = (key, label, list, v, sub) => ({ kind: 'setting', id: 'setting', key, label, value: (list.find(x => x[0] === v) || list[0])[1], sub, enabled: true }), rows = [];
+  if (G.getVolume) rows.push(vol('volume', 'Master volume', G.isMuted && G.isMuted() ? 0 : G.getVolume()));
+  if (G.getMusicVolume) rows.push(vol('music', 'Music', G.getMusicVolume()), vol('sfx', 'Sound effects', G.getSfxVolume()));
+  if (G.light) rows.push(pick('light', 'Lighting', LIGHTS, save.opts.light, 'Lower it if the game runs slowly'));
+  rows.push(pick('shake', 'Screen shake', SHAKES, save.opts.shake));
+  if (window.loopbornDesktop && window.loopbornDesktop.toggleFullscreen || document.fullscreenEnabled) rows.push({ kind: 'setting', id: 'setting', key: 'full', label: 'Fullscreen', value: isFull() ? 'On' : 'Off', enabled: true });
+  return rows;
+}
+function setBar(key, v) {
+  v = clamp(Math.round(v * 20) / 20, 0, 1);
+  if (key === 'volume') { if (G.isMuted && G.isMuted()) G.toggleMute(); G.setVolume(v); } else if (key === 'music') G.setMusicVolume(v); else if (key === 'sfx') G.setSfxVolume(v);
+}
+function stepSetting(it, d, press) {
+  const cyc = (list, v) => list[(Math.max(0, list.findIndex(x => x[0] === v)) + d + list.length) % list.length][0];
+  if (it.bar != null) setBar(it.key, press && it.bar >= 0.999 ? 0 : it.bar + d * 0.1);
+  else if (it.key === 'light') { save.opts.light = cyc(LIGHTS, save.opts.light); applyOpts(); writeSave(); }
+  else if (it.key === 'shake') { save.opts.shake = cyc(SHAKES, save.opts.shake); writeSave(); G.shake(8); }
+  else if (it.key === 'full') { if (window.loopbornDesktop && window.loopbornDesktop.toggleFullscreen) window.loopbornDesktop.toggleFullscreen(); else { const q = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); if (q && q.catch) q.catch(() => {}); } }
+}
+const stepItem = (it, d, press) => it.kind === 'setting' ? stepSetting(it, d, press) : stepLook(it, d);
 function toTerminal() { S.screen = 'terminal'; S.saved = peekRun(); S.menu = null; const m = buildMenu().items, i = m.findIndex(x => x.id === (S.saved ? 'continue' : 'begin')); S.menuSel = Math.max(0, i); }
+const lookColors = () => [0, 1].map(i => { const p = { id: i }; applyLook(p); return p.color; });
 function nextLocked() {
   const it = S.menu && S.menu.items && S.menu.items[S.menuSel]; if (!it || it.kind !== 'option' || it.key === 'color') return null;
   const o = lookOpts(it.key), j = o.findIndex((_, i) => lookLocked(it.key, i)); if (j < 0) return null;
@@ -1212,37 +1264,43 @@ function menuAction(it) {
     case 'feats': S.screen = 'feats'; safe(() => G.feats.screen.open()); break;
     case 'codex': S.screen = 'codex'; safe(() => G.story.codex.open()); break;
     case 'quit': writeSave(); window.loopbornDesktop.quit(); break;
-    case 'aim': save.autoAim = !save.autoAim; writeSave(); break;
-    case 'players': S.coop = !S.coop; save.players = S.coop ? 2 : 1; fixLooks(); writeSave(); break;
+    case 'options': S.optFrom = S.screen; S.screen = 'options'; S.menuSel = 0; S.menu = null; break;
+    case 'setting': stepSetting(it, 1, true); break;
+    case 'optBack': S.screen = S.optFrom || 'title'; S.menu = null; if (S.screen === 'terminal') toTerminal(); S.menuSel = Math.max(0, buildMenu().items.findIndex(x => x.id === 'options')); break;
+    case 'upWho': S.upP = S.upP ? 0 : 1; break;
+    case 'players': S.coop = !S.coop; save.players = S.coop ? 2 : 1; S.upP = 0; fixLooks(); writeSave(); S.menu = null; S.menuSel = Math.max(0, buildMenu().items.findIndex(x => x.id === 'players')); break;
     case 'begin': newRun(); break;
     case 'back': S.screen = 'title'; S.menuSel = 0; break;
     case 'resume': S.screen = 'play'; break;
     case 'abandon': run.cause = 'Abandoned'; die(); break;
-    case 'mute': G.toggleMute && G.toggleMute(); break;
     default: {
       const u = UPGRADES.find(x => x.id === it.id);
-      if (u) { const l = save.up[u.id] || 0; if (l < u.max && save.vestige >= u.cost(l)) { save.vestige -= u.cost(l); save.up[u.id] = l + 1; writeSave(); sfx('buy'); } else sfx('deny'); }
+      const me = prof(S.coop ? S.upP || 0 : 0);
+      if (u) { const l = me.up[u.id] || 0; if (l < u.max && me.vestige >= u.cost(l)) { me.vestige -= u.cost(l); me.up[u.id] = l + 1; writeSave(); sfx('buy'); } else sfx('deny'); }
     }
   }
 }
 function updateMenu() {
   const prevItems = S.menu ? S.menu.items : null;
   S.menu = buildMenu();
-  if (prevItems) S.menu.items.forEach((it, i) => { if (prevItems[i] && prevItems[i].rect) { it.rect = prevItems[i].rect; it.rectL = prevItems[i].rectL; it.rectR = prevItems[i].rectR; it.swatchRects = prevItems[i].swatchRects; } });
+  if (prevItems) S.menu.items.forEach((it, i) => { if (prevItems[i] && prevItems[i].rect) { it.rect = prevItems[i].rect; it.rectL = prevItems[i].rectL; it.rectR = prevItems[i].rectR; it.swatchRects = prevItems[i].swatchRects; it.barRect = prevItems[i].barRect; it.tabRects = prevItems[i].tabRects; } });
   const m = menuInput(), items = S.menu.items;
   if (!items.length) return;
   S.menuSel = clamp(S.menuSel, 0, items.length - 1);
   if (m.up) { S.menuSel = (S.menuSel + items.length - 1) % items.length; sfx('menu_move'); }
   if (m.down) { S.menuSel = (S.menuSel + 1) % items.length; sfx('menu_move'); }
   const inR = q => q && mouse.x >= q.x && mouse.x <= q.x + q.w && mouse.y >= q.y && mouse.y <= q.y + q.h, hit = it => inR(it.rect);
-  const cur = items[S.menuSel]; if (cur && cur.kind === 'option' && (m.left || m.right)) { stepLook(cur, m.right ? 1 : -1); sfx('menu_move'); }
+  const cur = items[S.menuSel]; if (cur && (cur.kind === 'option' || cur.kind === 'setting') && (m.left || m.right)) { stepItem(cur, m.right ? 1 : -1); sfx('menu_move'); }
+  else if (cur && (cur.kind === 'upgrade' || cur.kind === 'who') && S.coop && (m.left || m.right)) { S.upP = m.right ? 1 : 0; sfx('menu_move'); return; }
+  const tab = m.click && items.find(i => i.tabRects && i.tabRects.some(inR)); if (tab) { S.upP = tab.tabRects.findIndex(inR); sfx('menu_ok'); return; }
+  const bar = m.click && items.find(i => i.bar != null && inR(i.barRect)); if (bar) { setBar(bar.key, (mouse.x - bar.barRect.x) / bar.barRect.w); sfx('menu_ok'); S.menuSel = items.indexOf(bar); return; }
   const strip = m.click && items.find(i => i.swatchRects && i.swatchRects.some(inR));                // a click on a colour picks it, unless the partner wears it
   if (strip) { const j = strip.swatchRects.findIndex(inR), who = S.lockP || 0; if (colorTaken(who, j)) sfx('menu_move'); else { save.looks[who].color = j; writeSave(); sfx('menu_ok'); } S.menuSel = items.indexOf(strip); S.menu = null; return; }
-  const arrow = m.click && items.find(i => inR(i.rectL)); if (arrow) { stepLook(arrow, -1); sfx('menu_move'); S.menu.sel = S.menuSel = items.indexOf(arrow); return; }
+  const arrow = m.click && items.find(i => inR(i.rectL)); if (arrow) { stepItem(arrow, -1); sfx('menu_move'); S.menu.sel = S.menuSel = items.indexOf(arrow); return; }
   if (mouse.moved) items.forEach((it, i) => { if (hit(it)) S.menuSel = i; });
   if (m.click) { const i = items.findIndex(hit); if (i >= 0) { S.menuSel = i; menuAction(items[i]); } }
   else if (m.ok) menuAction(items[S.menuSel]);
-  else if (m.back) { if (S.screen === 'pause') S.screen = 'play'; else if (S.screen === 'terminal') { S.screen = 'title'; S.menuSel = 0; S.menu = null; } else if (S.screen === 'locker') menuAction({ id: 'lockBack' }); else if (S.screen === 'saves') menuAction({ id: 'savesBack' }); }
+  else if (m.back) { if (S.screen === 'pause') S.screen = 'play'; else if (S.screen === 'terminal') { S.screen = 'title'; S.menuSel = 0; S.menu = null; } else if (S.screen === 'locker') menuAction({ id: 'lockBack' }); else if (S.screen === 'saves') menuAction({ id: 'savesBack' }); else if (S.screen === 'options') menuAction({ id: 'optBack' }); }
   if (S.menu) S.menu.sel = S.menuSel;
 }
 function update(dt) {
@@ -1315,11 +1373,12 @@ function drawWorld() {
   for (const it of room.items) {
     if (it.gone) continue;
     const near = players.some(p => p.near === it);
-    const view = { kind: it.kind, x: it.x, y: it.y, malign: !!it.malign, price: it.price || 0, name: itemInfo(it).title };
+    const view = { kind: it.kind, x: it.x, y: it.y, malign: !!it.malign, price: it.price || 0, name: itemInfo(it, players.find(q => q.near === it)).title };
     if (G.art && G.art.drawModPedestal && (it.kind === 'relic' || it.kind === 'graft' || it.kind === 'consumable')) safe(() => G.art.drawModPedestal(ctx, Object.assign(view, { id: it.id }), S.t, near));
     else if (G.art && G.art.drawPedestal) safe(() => G.art.drawPedestal(ctx, view, S.t, near));
     else { ctx.fillStyle = near ? '#fff' : it.kind === 'log' ? '#8fe8ff' : '#ffd36b'; ctx.fillRect(it.x - 10, it.y - 10, 20, 20); }
-    if (it.price) { ctx.font = '600 13px Rajdhani, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = run.echoes >= it.price ? '#bff' : '#ff6a8a'; ctx.fillText('◆ ' + it.price, it.x, it.y + 40); }
+    if (it.price) { ctx.font = '600 13px Rajdhani, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = players.some(q => !claimed(it, q) && q.echoes >= it.price) ? '#bff' : '#ff6a8a'; ctx.fillText('◆ ' + it.price, it.x, it.y + 40); }
+    if (it.by && it.by.length) { const q = players.find(q => !claimed(it, q)); if (q) { ctx.font = '700 12px Rajdhani, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = q.color; ctx.fillText('FOR P' + (q.id + 1), it.x, it.y + (it.price ? 55 : 40)); } }
   }
   for (const k of room.pickups) drawPick(k);
   // blocks, enemies and players, sorted by depth so characters pass behind tall blocks
@@ -1433,20 +1492,20 @@ function drawRevive(p) {
 }
 function hudView() {
   const v = {
-    players: players.map(p => ({ label: p.label || 'P' + (p.id + 1), color: p.color, hp: p.hp, maxHp: p.maxHp, growth: p.growth, flow: p.flow, flowProg: p.flowProg, mods: [...p.relics.map(id => ({ id, glitched: false })), ...p.grafts.map(id => ({ id, glitched: true }))], downed: p.downed, reviveFrac: p.revive, shield: p.shield || 0,
+    players: players.map(p => ({ label: p.label || 'P' + (p.id + 1), color: p.color, hp: p.hp, maxHp: p.maxHp, growth: p.growth, flow: p.flow, flowProg: p.flowProg, mods: [...p.relics.map(id => ({ id, glitched: false })), ...p.grafts.map(id => ({ id, glitched: true }))], echoes: Math.floor(p.echoes), recon: p.recon || 0, downed: p.downed, reviveFrac: p.revive, shield: p.shield || 0,
       weapon: { name: WEAPONS[p.weapon.id].name, grade: p.weapon.grade, traits: p.weapon.traits.map(t => (G.TRAITS[t] || {}).name || t) },
       heat: p.heat, overheat: p.oh ? { prog: p.oh.t / p.oh.dur, winA: p.oh.a, winB: p.oh.b } : null, overclockT: Math.max(0, p.overclockT),
       altName: p.weapon.alt && G.ALTS[p.weapon.alt] ? G.ALTS[p.weapon.alt].name : '—', altFrac: p.weapon.alt && G.ALTS[p.weapon.alt] ? clamp(1 - p.altCd / ((G.ALTS[p.weapon.alt].cd || 8) * p.stats.altCd), 0, 1) : 0,
       dashFrac: clamp(1 - p.dashCd / p.stats.dashCd, 0, 1), meleeFrac: clamp(1 - p.meleeCd / 0.65, 0, 1),
       consumable: p.consumable && G.CONSUMABLES[p.consumable] ? { name: G.CONSUMABLES[p.consumable].name, color: G.CONSUMABLES[p.consumable].color || '#9fffb0' } : null })),
-    echoes: Math.floor(run.echoes), vestige: Math.floor(run.vestige), floorIdx: run.floor, floorName: run.theme.name, loop: run.loop, recon: run.recon,
+    echoes: Math.floor(players[0].echoes), vestige: Math.floor(run.vestige), floorIdx: run.floor, floorName: run.theme.name, loop: run.loop, recon: players[0].recon || 0,
     boss: run.boss && run.boss.spawnT <= 0 ? { name: run.boss.def.name, title: run.boss.def.title || '', frac: Math.max(0, run.boss.hp / run.boss.maxHp), phase: run.boss.phase || 0 } : null,
     faults: [].concat(...players.map(p => p.faults.map(f => { const d = G.FAULTS[f.id] || {}; return { name: d.name, desc: d.desc, prog: Math.floor(f.prog), n: d.clear ? d.clear.n : 1, type: d.clear ? d.clear.type : 'kills' }; }))),
     minimap: { rooms: [...run.map.rooms.values()].map(r => ({ gx: r.gx, gy: r.gy, type: r.type, visited: r.visited, seen: r.seen, current: r === room, cleared: r.cleared, doors: r.doors })) },
     prompt: null, toast: toast ? { text: toast.text, a: Math.min(1, toast.t) } : null, coop: players.length > 1,
   };
-  const p = players.find(q => q.near && !q.downed);
-  if (p) { const it = p.near, info = itemInfo(it, p); v.prompt = { kind: it.kind, id: it.id || null, title: info.title, lines: info.lines.filter(Boolean), price: it.price || 0, canAfford: !it.price || run.echoes >= it.price, malign: !!it.malign, key: p.aimSrc === 'pad' ? 'Square / X' : (p.id === 1 && devicesFor(1, players.length).kb2 ? 'Enter' : 'F') }; }
+  v.prompts = players.filter(q => q.near && !q.downed).map(p => { const it = p.near, info = itemInfo(it, p); return { kind: it.kind, id: it.id || null, title: info.title, lines: info.lines.filter(Boolean), price: it.price || 0, canAfford: !it.price || p.echoes >= it.price, malign: !!it.malign, who: players.length > 1 ? 'P' + (p.id + 1) : '', color: p.color, key: p.aimSrc === 'pad' ? 'Square / X' : (p.id === 1 && devicesFor(1, players.length).kb2 ? 'Enter' : 'F') }; });
+  v.prompt = v.prompts[0] || null;
   return v;
 }
 function pauseInfo() {
@@ -1456,16 +1515,16 @@ function pauseInfo() {
     faults: p.faults.map(f => ({ name: (G.FAULTS[f.id] || {}).name, desc: (G.FAULTS[f.id] || {}).desc })),
     weapon: { name: weaponName(p.weapon), grade: p.weapon.grade, traits: p.weapon.traits.map(t => ({ name: (G.TRAITS[t] || {}).name, desc: (G.TRAITS[t] || {}).desc })), alt: { name: (G.ALTS[p.weapon.alt] || {}).name || '—', desc: (G.ALTS[p.weapon.alt] || {}).desc || '' } } })) };
 }
-function endInfo() { return { floor: run.floor + 1, rooms: run.rooms, kills: run.kills, time: run.time, echoes: Math.floor(run.echoes), vestigeBanked: run.vestigeBanked || 0, loop: run.loop, cause: run.cause || '', line: S.deathLine || '', depth: S.screen === 'win' ? run.depth : save.wins }; }
+function endInfo() { return { floor: run.floor + 1, rooms: run.rooms, kills: run.kills, time: run.time, echoes: players.map(p => Math.floor(p.echoes)).join(' / '), coop: run.coop, vestigeBanked: run.vestigeBanked || 0, loop: run.loop, cause: run.cause || '', line: S.deathLine || '', depth: S.screen === 'win' ? run.depth : save.wins }; }
 function savesScreen(menu, info) {
   ctx.fillStyle = 'rgba(4,8,18,0.86)'; ctx.fillRect(0, 0, VW, VH); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#eaffff'; ctx.font = '700 38px Rajdhani, system-ui, sans-serif'; ctx.fillText(info.mode === 'save' ? 'SAVE GAME' : 'LOAD GAME', VW / 2, 92);
-  ctx.fillStyle = 'rgba(190,220,235,0.7)'; ctx.font = '500 16px Rajdhani, system-ui, sans-serif'; ctx.fillText(info.mode === 'save' ? 'Saves are kept until you overwrite them. Saving mid-fight restarts that fight when you load.' : 'Loading never uses up a save.', VW / 2, 126);
+  ctx.fillStyle = '#eaffff'; ctx.font = '700 38px Rajdhani, system-ui, sans-serif'; ctx.fillText(info.mode === 'options' ? 'OPTIONS' : info.mode === 'save' ? 'SAVE GAME' : 'LOAD GAME', VW / 2, 92);
+  ctx.fillStyle = 'rgba(190,220,235,0.7)'; ctx.font = '500 16px Rajdhani, system-ui, sans-serif'; ctx.fillText(info.mode === 'options' ? '' : info.mode === 'save' ? 'Saves are kept until you overwrite them. Saving mid-fight restarts that fight when you load.' : 'Loading never uses up a save.', VW / 2, 126);
   menu.items.forEach((it, i) => {
-    const w = 520, h = it.kind === 'slot' ? 84 : 48, x = (VW - w) / 2, y = 164 + i * 98, on = i === S.menuSel; it.rect = { x, y, w, h };
+    const w = 520, h = it.kind === 'slot' ? 84 : 48, x = (VW - w) / 2, y = 164 + i * (info.mode === 'options' ? 58 : 98), on = i === S.menuSel; it.rect = { x, y, w, h };
     ctx.globalAlpha = it.enabled ? 1 : 0.4; ctx.fillStyle = on ? 'rgba(60,150,170,0.42)' : 'rgba(16,30,44,0.85)'; ctx.fillRect(x, y, w, h);
     ctx.strokeStyle = it.confirm ? '#ffd36b' : on ? '#7ff7ff' : 'rgba(120,190,210,0.3)'; ctx.lineWidth = on ? 2 : 1; ctx.strokeRect(x, y, w, h);
-    ctx.fillStyle = it.confirm ? '#ffd36b' : '#eaffff'; ctx.font = '700 23px Rajdhani, system-ui, sans-serif'; ctx.fillText(it.label, VW / 2, y + (it.sub ? 31 : h / 2));
+    ctx.fillStyle = it.confirm ? '#ffd36b' : '#eaffff'; ctx.font = '700 23px Rajdhani, system-ui, sans-serif'; ctx.fillText(it.kind === 'setting' ? it.label + ': ' + it.value : it.label, VW / 2, y + (it.sub ? 31 : h / 2));
     if (it.sub) { ctx.fillStyle = 'rgba(190,220,235,0.8)'; ctx.font = '500 16px Rajdhani, system-ui, sans-serif'; ctx.fillText(it.sub, VW / 2, y + 58); }
     ctx.globalAlpha = 1;
   });
@@ -1474,7 +1533,7 @@ function ui(fn, ...a) { if (G.ui && G.ui[fn]) { ctx.save(); safe(() => G.ui[fn](
 function draw() {
   ctx.setTransform(K, 0, 0, K, 0, 0);
   ctx.fillStyle = '#05060a'; ctx.fillRect(0, 0, VW, VH);
-  const inGame = run && room && (S.screen === 'play' || S.screen === 'pause' || (S.screen === 'saves' && S.savesFrom === 'pause') || S.screen === 'log' || S.screen === 'dead' || S.screen === 'win');
+  const inGame = run && room && (S.screen === 'play' || S.screen === 'pause' || (S.screen === 'saves' && S.savesFrom === 'pause') || (S.screen === 'options' && S.optFrom === 'pause') || S.screen === 'log' || S.screen === 'dead' || S.screen === 'win');
   if (inGame) {
     drawWorld();
     if (G.light && G.light.post) { ctx.save(); safe(() => G.light.post(ctx, lightView())); ctx.restore(); }
@@ -1484,9 +1543,10 @@ function draw() {
     if (players.some(p => p.hurtT > 0.6)) { ctx.fillStyle = 'rgba(255,30,60,0.12)'; ctx.fillRect(0, 0, VW, VH); }
   }
   if (S.screen === 'title') ui('title', S.t, S.menu || buildMenu());
-  else if (S.screen === 'terminal') ui('terminal', S.t, S.menu || buildMenu(), { vestige: save.vestige, loops: save.loops, bestFloor: save.bestFloor, wins: save.wins, kills: save.kills, playersLabel: S.coop ? '2 PLAYERS' : '1 PLAYER', pads: pads.length, progress: story('progress') });
+  else if (S.screen === 'terminal') ui('terminal', S.t, S.menu || buildMenu(), { vestige: prof(S.coop ? S.upP : 0).vestige, vestiges: [save.vestige, save.p2.vestige], who: S.coop ? S.upP || 0 : 0, coop: S.coop, colors: lookColors(), loops: save.loops, bestFloor: save.bestFloor, wins: save.wins, kills: save.kills, playersLabel: S.coop ? '2 PLAYERS' : '1 PLAYER', pads: pads.length, progress: story('progress') });
   else if (S.screen === 'saves') { const m = S.menu || buildMenu(), info = { mode: S.saveMode, inRun: S.savesFrom === 'pause', slots: S.slots }; if (!ui('saves', S.t, m, info)) savesScreen(m, info); }
-  else if (S.screen === 'locker') ui('locker', S.t, S.menu || buildMenu(), { player: S.lockP || 0, coop: S.coop, looks: save.looks, lockedNext: nextLocked(), colors: [0, 1].map(i => { const p = { id: i }; applyLook(p); return p.color; }) });
+  else if (S.screen === 'locker') ui('locker', S.t, S.menu || buildMenu(), { player: S.lockP || 0, coop: S.coop, looks: save.looks, lockedNext: nextLocked(), colors: lookColors() });
+  else if (S.screen === 'options') { const m = S.menu || buildMenu(), info = { inRun: S.optFrom === 'pause' }; if (!ui('options', S.t, m, info)) savesScreen(m, { mode: 'options' }); }
   else if (S.screen === 'log' && logCard) { ctx.save(); safe(() => G.story.logCard(ctx, logCard.log, Math.min(1, logCard.t * 4))); ctx.restore(); }
   else if (S.screen === 'scene' || S.screen === 'codex' || S.screen === 'feats') { ctx.save(); safe(() => (S.screen === 'codex' ? G.story.codex : S.screen === 'feats' ? G.feats.screen : S.scene).draw(ctx, S.t)); ctx.restore(); }
   else if (S.screen === 'pause') ui('pause', S.t, S.menu || buildMenu(), pauseInfo());
@@ -1506,10 +1566,10 @@ function frame(now) {
 }
 G.start = () => {
   if (!Object.keys(G.ALTS).length) G.ALTS.pulse = { name: 'Pulse Wave', desc: 'Clear nearby bullets', cd: 8, fire(p) { G.clearBullets(p.x, p.y, 200); G.explode(p.x, p.y, 160, 40 * p.stats.dmg, p, p.color); } };
-  G.music('menu'); requestAnimationFrame(frame);
+  safe(applyOpts); G.music('menu'); requestAnimationFrame(frame);
 };
 // debug/test hooks
 // Closing the window keeps progress and the automatic copy of the current loop.
-addEventListener('beforeunload', () => { writeSave(); if (run && room && ['play', 'pause', 'log'].includes(S.screen)) saveRun(); });
+addEventListener('beforeunload', () => { writeSave(); if (run && room && (['play', 'pause', 'log'].includes(S.screen) || S.screen === 'saves' && S.savesFrom === 'pause' || S.screen === 'options' && S.optFrom === 'pause')) saveRun(); });
 G._dbg = { openSaves, buildMenu, saveRun, resumeRun, peekRun, save, toTerminal, step(dt) { update(dt); }, render() { draw(); }, errs, win,  get run() { return run; }, get room() { return room; }, S, players, enemies, ebul, pbul, cam, newRun, enterRoom, startFloor, die, clearRoom, spawnBoss, keys, pressed, mouse };
 })();

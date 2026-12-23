@@ -567,25 +567,50 @@
     ctx.ellipse(e.x, e.y + 2, R * 0.6 * k, R * 0.3 * k, 0, 0, TAU);
     ctx.fill();
   }
-  // Dash warning lane on the ground: thin translucent wedge tapering to the landing
-  // point, with chevrons drifting along it. k = wind-up progress 0..1.
+  // Dash warning lane on the ground. A faint full-length outline appears at once;
+  // a brighter fill then grows from the creature to the landing point as the
+  // wind-up runs (k = progress 0..1), so the player can read when it will go.
   function drawLane(ctx, x1, y1, x2, y2, k, col, w, t) {
     const dx = x2 - x1, dy = y2 - y1, d = Math.hypot(dx, dy) || 1;
     const ux = dx / d, uy = dy / d, nx = -uy, ny = ux;
-    const pulse = 0.65 + 0.35 * Math.sin(t * 16);
+    const pulse = 0.75 + 0.25 * Math.sin(t * 18);
     const w0 = w * 0.5, w1 = 1.5 + w * 0.12;
+    const wedge = (f) => {
+      const wf = lerp(w0, w1, f);
+      ctx.beginPath();
+      ctx.moveTo(x1 + nx * w0, y1 + ny * w0);
+      ctx.lineTo(x1 + dx * f + nx * wf, y1 + dy * f + ny * wf);
+      ctx.lineTo(x1 + dx * f - nx * wf, y1 + dy * f - ny * wf);
+      ctx.lineTo(x1 - nx * w0, y1 - ny * w0);
+      ctx.closePath();
+    };
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.beginPath();
-    ctx.moveTo(x1 + nx * w0, y1 + ny * w0);
-    ctx.lineTo(x2 + nx * w1, y2 + ny * w1);
-    ctx.lineTo(x2 - nx * w1, y2 - ny * w1);
-    ctx.lineTo(x1 - nx * w0, y1 - ny * w0);
-    ctx.closePath();
-    ctx.fillStyle = G.hexA(col, (0.05 + 0.11 * k) * pulse);
-    ctx.fill();
     ctx.lineCap = 'round';
-    ctx.strokeStyle = G.hexA(col, (0.2 + 0.35 * k) * pulse);
+    ctx.lineJoin = 'round';
+    // faint outline of the whole lane
+    wedge(1);
+    ctx.fillStyle = G.hexA(col, 0.05);
+    ctx.fill();
+    ctx.strokeStyle = G.hexA(col, 0.22);
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    // fill grows toward the target
+    const f = clamp(k, 0, 1);
+    if (f > 0.01) {
+      wedge(f);
+      ctx.fillStyle = G.hexA(col, (0.12 + 0.2 * f) * pulse);
+      ctx.fill();
+      const hx = x1 + dx * f, hy = y1 + dy * f, hw = lerp(w0, w1, f) + 2;
+      ctx.strokeStyle = G.hexA(col, 0.55 + 0.4 * f);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(hx + nx * hw, hy + ny * hw);
+      ctx.lineTo(hx - nx * hw, hy - ny * hw);
+      ctx.stroke();
+    }
+    // centre line and chevrons running along it
+    ctx.strokeStyle = G.hexA(col, (0.25 + 0.4 * f) * pulse);
     ctx.lineWidth = 1.2;
     ctx.beginPath();
     ctx.moveTo(x1, y1);
@@ -593,23 +618,57 @@
     ctx.stroke();
     ctx.lineWidth = 1.6;
     for (let i = 0; i < 4; i++) {
-      const f = (t * 1.4 + i / 4) % 1;
-      const px = x1 + dx * f, py = y1 + dy * f;
-      const s = lerp(w0, w1, f) * 0.8 + 2;
-      ctx.strokeStyle = G.hexA(col, (0.15 + 0.45 * k) * (1 - f * 0.6));
+      const q = (t * 1.6 + i / 4) % 1;
+      const px = x1 + dx * q, py = y1 + dy * q;
+      const s2 = lerp(w0, w1, q) * 0.8 + 2;
+      ctx.strokeStyle = G.hexA(col, (q < f ? 0.5 : 0.15) * (1 - q * 0.5));
       ctx.beginPath();
-      ctx.moveTo(px - ux * s * 0.6 + nx * s, py - uy * s * 0.6 + ny * s);
+      ctx.moveTo(px - ux * s2 * 0.6 + nx * s2, py - uy * s2 * 0.6 + ny * s2);
       ctx.lineTo(px, py);
-      ctx.lineTo(px - ux * s * 0.6 - nx * s, py - uy * s * 0.6 - ny * s);
+      ctx.lineTo(px - ux * s2 * 0.6 - nx * s2, py - uy * s2 * 0.6 - ny * s2);
       ctx.stroke();
     }
-    ctx.strokeStyle = G.hexA(col, (0.25 + 0.4 * k) * pulse);
-    ctx.lineWidth = 1.5;
+    // landing mark tightens as the wind-up completes
+    const R = 4 + w * 0.35 * (1.8 - f);
+    ctx.strokeStyle = G.hexA(col, 0.3 + 0.6 * f);
+    ctx.lineWidth = 1.5 + f;
     ctx.beginPath();
-    ctx.ellipse(x2, y2, 4 + w * 0.3 * (1.6 - k), (4 + w * 0.3 * (1.6 - k)) * 0.6, 0, 0, TAU);
+    ctx.ellipse(x2, y2, R, R * 0.6, 0, 0, TAU);
     ctx.stroke();
     ctx.restore();
   }
+  // Ground charge ring: shrinks onto the creature as an attack charges (k 0..1).
+  function chargeRing(ctx, e, R, k, col, t) {
+    if (k <= 0.02) return;
+    const rr = R * (2.1 - 1.1 * k);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = G.hexA(col, 0.15 + 0.55 * k);
+    ctx.lineWidth = 1.5 + 2 * k;
+    ctx.setLineDash([6, 5]);
+    ctx.lineDashOffset = -t * 40;
+    ctx.beginPath();
+    ctx.ellipse(e.x, e.y + 2, rr, rr * 0.6, 0, 0, TAU);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = G.hexA(col, 0.1 * k);
+    ctx.beginPath();
+    ctx.ellipse(e.x, e.y + 2, R * 0.9, R * 0.54, 0, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+  // Wind-up tremble: small fast jitter (px) that grows with k.
+  function tremble(e, k, amp) {
+    const t = A(e).t;
+    return { x: Math.sin(t * 71) * k * amp, y: Math.cos(t * 59) * k * amp * 0.6 };
+  }
+  // Short bright flare (k 0..1), e.g. the instant before a dash.
+  function flare(ctx, x, y, R, k, col) {
+    if (k <= 0) return;
+    halo(ctx, col, x, y, R * (1 + k), k);
+    halo(ctx, '#fff1b8', x, y, R * 0.6 * (1 + k), k * 0.8);
+  }
+
   // Leaf-shaped 3D polygon from base point along direction d (unit offset vector),
   // widening along s (unit side vector), with a cup lift along n.
   function leaf(base, d, s, n, len, w, cup) {
@@ -690,7 +749,7 @@
       keepRange(e, dt, 210, 75, 70 * e.sd);
       if (e.hitWall) e.sd = -e.sd;
       e.cd -= dt;
-      an.antT = clamp(1 - e.cd / 0.45, 0, 1);
+      an.antT = inRange(e) ? clamp(1 - e.cd / 0.6, 0, 1) : 0;
       if (e.cd <= 0) {
         if (!inRange(e)) e.cd = 0.4;
         else {
@@ -709,15 +768,20 @@
     },
     hover(e) {
       const an = A(e);
-      return e.r * 1.6 + Math.sin(an.t * 2.4) * e.r * 0.18 + an.rec * e.r * 0.25;
+      return e.r * (1.6 + 0.55 * an.ant) + Math.sin(an.t * 2.4) * e.r * 0.18 * (1 - an.ant) + an.rec * e.r * 0.25;
     },
     draw(ctx, e) {
       const an = A(e), r = e.r, z = G.ENEMIES.sporeling.hover(e);
       const MB = mat(SPORE_M.body), MF = mat(SPORE_M.frill), MT = mat(SPORE_M.ten), MG = mat(C.pink);
       shadow(ctx, e, r * 0.95, z);
+      chargeRing(ctx, e, r * 1.2, an.ant, C.pink, an.t);
+      const jt = tremble(e, an.ant, 1.2);
+      ctx.save();
+      ctx.translate(jt.x, jt.y);
       rig(ctx, e, an.face);
-      // body (stretches with speed, jiggles on recoil)
-      ell(L(0, 0, z), r * 0.82 * (1 + an.sq * 0.5 - an.rec * 0.08), r * 0.78, r * 0.74 * (1 + an.rec * 0.12), an.face, 0, MB);
+      // body (stretches with speed, puffs up in the wind-up, jiggles on recoil)
+      const puff = 1 + 0.18 * an.ant;
+      ell(L(0, 0, z), r * 0.82 * (1 + an.sq * 0.5 - an.rec * 0.08) * puff, r * 0.78 * puff, r * 0.74 * (1 + an.rec * 0.12) * puff, an.face, 0, MB);
       // speckles
       for (let k = 0; k < 3; k++) ell(L(-0.35 * r, (k - 1) * 0.35 * r, z + 0.55 * r), r * 0.11, r * 0.11, r * 0.06, an.face, 0, MF, { bias: 1 });
       // frill petals: fold up around the body at rest, flare open to fire, snap shut on the shot
@@ -729,7 +793,7 @@
         const d = L(Math.cos(a) * Math.cos(tilt), Math.sin(a) * Math.cos(tilt), Math.sin(tilt));
         const s = L(-Math.sin(a), Math.cos(a), 0);
         const base = L(Math.cos(a) * r * 0.55, Math.sin(a) * r * 0.55, z + r * 0.1);
-        poly(leaf(base, d, s, up, r * (0.7 + 0.45 * open), r * 0.3, r * 0.08), MF);
+        poly(leaf(base, d, s, up, r * (0.7 + 0.7 * open), r * (0.3 + 0.12 * open), r * 0.08), an.ant > 0.5 ? MG : MF);
       }
       // tendrils
       for (let i = 0; i < 3; i++) {
@@ -737,10 +801,11 @@
         if (c) tube(c.map(off), taper(c.length, r * 0.26, r * 0.06), MT);
       }
       // spore vent on top glows before firing
-      if (an.ant > 0.05) ell(L(0.2 * r, 0, z + 0.7 * r), r * 0.14 * (1 + an.ant), r * 0.14 * (1 + an.ant), r * 0.1, an.face, 0, mat(C.gold), { glow: C.gold, bias: 2 });
-      // big single eye
-      eye(L(0.72 * r, 0, z + 0.12 * r), r * 0.28, L(1, 0, 0.2), C.pink, blink(e));
+      if (an.ant > 0.05) ell(L(0.2 * r, 0, z + 0.7 * r), r * 0.14 * (1 + 2 * an.ant), r * 0.14 * (1 + 2 * an.ant), r * 0.1 * (1 + an.ant), an.face, 0, mat(C.gold), { glow: C.gold, bias: 2 });
+      // big single eye (wide open while charging)
+      eye(L(0.72 * r * puff, 0, z + 0.12 * r), r * (0.28 + 0.08 * an.ant), L(1, 0, 0.2), C.pink, an.ant > 0.2 ? 1 : blink(e));
       paint(ctx);
+      ctx.restore();
       e.artH = z + r;
     },
   };
@@ -765,7 +830,8 @@
       e.rot += dt * (e.state === 'burst' ? e.spin * 1.3 : 0.5 * Math.sign(e.spin));
       if (e.state === 'idle') {
         e.cd -= dt;
-        an.antT = clamp(1 - e.cd / 0.55, 0, 1);
+        an.antT = inRange(e) ? clamp(1 - e.cd / 0.8, 0, 1) : 0;
+        an.auxT = 0;
         if (e.cd <= 0) {
           if (!inRange(e)) e.cd = 0.4;
           else {
@@ -777,6 +843,7 @@
         }
       } else {
         an.antT = 1;
+        an.auxT = 1;
         e.a += e.spin * dt;
         e.fire -= dt;
         const arms = e.elite ? 3 : 2;
@@ -792,23 +859,33 @@
           e.cd = 2.2 / rate;
         }
       }
-      animate(e, dt, { turn: 2, stride: e.r * 1.1 });
-      // arms rise and uncurl while firing, trailing behind the spin
-      const ext = an.ant;
-      SPIRE_ARM.curl = -(0.42 - 0.3 * ext) * Math.sign(e.spin);
-      SPIRE_ARM.seg = 0.27 + 0.1 * ext;
-      const top = e.r * (2.0 + 0.15 * ext);
+      animate(e, dt, { turn: 2, stride: e.r * 1.1, antRate: 7, auxRate: 6 });
+      // Wind-up: the arms straighten and lift high into a wide crown above the bulb
+      // (visible from any side). Burst: they swing down level and whirl.
+      const up = an.ant * (1 - an.aux), lvl = an.aux;
+      SPIRE_ARM.curl = -(0.42 * (1 - an.ant) + 0.12 * lvl) * Math.sign(e.spin);
+      SPIRE_ARM.curlP = lerp(-0.1, -0.04, up);
+      SPIRE_ARM.seg = 0.27 + 0.13 * an.ant;
+      SPIRE_ARM.stiff = 9 + 6 * up;
+      const top = e.r * (2.0 + 0.25 * up);
+      const pitch = lerp(lerp(1.0, 1.05, up), 0.15, lvl);
       for (let k = 0; k < 3; k++) {
         const a = e.rot + (k * TAU) / 3;
-        chain(e, k, SPIRE_ARM, e.x + Math.cos(a) * e.r * 0.28, e.y + Math.sin(a) * e.r * 0.28, top, a, lerp(1.0, 0.15, ext), dt, k * 2);
+        chain(e, k, SPIRE_ARM, e.x + Math.cos(a) * e.r * 0.28, e.y + Math.sin(a) * e.r * 0.28, top, a, pitch, dt, k * 2, 1 - 0.8 * up);
       }
     },
     draw(ctx, e) {
       const an = A(e), r = e.r;
-      const MB = mat(SPIRE_M.bark), MR = mat(SPIRE_M.root), MT = mat(SPIRE_M.thorn), MK = mat(SPIRE_M.knob);
+      const MB = mat(SPIRE_M.bark), MR = mat(SPIRE_M.root), MT = mat(SPIRE_M.thorn), MK = mat(SPIRE_M.knob), MG = mat(C.gold), MO = mat(C.orange);
+      const w = an.ant * (1 - an.aux); // wind-up only
       shadow(ctx, e, r * 1.3, 0);
+      chargeRing(ctx, e, r * 1.5, w, C.orange, an.t);
+      const jt = tremble(e, w, 1.6);
+      ctx.save();
+      ctx.translate(jt.x, jt.y);
+      if (an.ant > 0.05) halo(ctx, C.orange, e.x, e.y - r * 1.1, r * (1.6 + 1.4 * an.ant), 0.5 * an.ant);
       rig(ctx, e, an.face);
-      const swell = 1 + 0.08 * an.ant - an.rec * 0.05;
+      const swell = 1 + 0.16 * w + 0.06 * an.aux - an.rec * 0.05;
       // root legs with a slow creeping gait
       const md = an.mv - an.face, mv = clamp(an.spd / 30, 0, 1);
       for (let k = 0; k < 4; k++) {
@@ -821,9 +898,11 @@
       }
       // bulb + bark knobs
       ell(L(0, 0, r * 1.05), r * 0.8 * swell, r * 0.8 * swell, r * 0.92 * swell, an.face, 0, MB);
+      // knobs light up from inside as it charges
+      const hot = an.ant > 0.35;
       for (let k = 0; k < 7; k++) {
         const a = (k * TAU) / 7 + 0.3;
-        ell(L(Math.cos(a) * r * 0.74, Math.sin(a) * r * 0.74, r * (k % 2 ? 0.75 : 1.25)), r * 0.15, r * 0.15, r * 0.15, an.face, 0, MK);
+        ell(L(Math.cos(a) * r * 0.74 * swell, Math.sin(a) * r * 0.74 * swell, r * (k % 2 ? 0.75 : 1.25)), r * 0.15, r * 0.15, r * 0.15, an.face, 0, hot ? MG : MK, hot ? { glow: C.orange } : undefined);
       }
       // neck
       ell(L(0, 0, r * 1.9), r * 0.36, r * 0.36, r * 0.3, an.face, 0, MB);
@@ -843,15 +922,22 @@
             { x: p.x + (dx / dl) * r * 0.12, y: p.y + (dy / dl) * r * 0.12, z: p.z },
           ], MT, 1, 1.2);
         }
-        if (an.ant > 0.4) ell(pts[pts.length - 1], r * 0.12, r * 0.12, r * 0.12, 0, 0, mat(C.gold), { glow: C.orange, bias: 1 });
+        // light runs up the arm from base to tip, then the tip swells
+        const lit = an.ant * (pts.length + 1);
+        for (let i = 1; i < pts.length - 1; i++) {
+          if (i < lit) ell(pts[i], r * 0.1, r * 0.1, r * 0.1, 0, 0, MG, { glow: C.orange, bias: 2 });
+        }
+        const ts = r * (0.14 + 0.34 * clamp(an.ant * 1.4 - 0.4, 0, 1));
+        ell(pts[pts.length - 1], ts, ts, ts, 0, 0, an.ant > 0.3 ? MG : MO, { glow: an.ant > 0.3 ? C.orange : null, bias: 3 });
       }
       // eye cluster on the bulb front
       const op = blink(e);
       for (const [b, z] of [[-0.32, 1.2], [0, 1.0], [0.32, 1.2]]) {
-        eye(L(r * 0.74, b * r, z * r), r * 0.13, L(1, b, 0.2), C.orange, op);
+        eye(L(r * 0.74 * swell, b * r, z * r), r * (0.13 + 0.05 * w), L(1, b, 0.2), C.orange, op);
       }
       paint(ctx);
-      e.artH = r * 2.6;
+      ctx.restore();
+      e.artH = r * (2.6 + 1.2 * w);
     },
   };
 
@@ -872,7 +958,7 @@
       e.charge = clamp(1 - e.cd / 0.45, 0, 1);
       if (e.charge > 0) brake(e, dt, 8);
       else wander(e, dt, 45);
-      an.antT = e.charge;
+      an.antT = inRange(e) ? clamp(1 - e.cd / 0.65, 0, 1) : 0;
       if (e.cd <= 0) {
         if (!inRange(e)) e.cd = 0.5;
         else {
@@ -893,7 +979,7 @@
       for (let i = 0; i < n; i++) {
         const a = (i * TAU) / n + 0.3;
         const p = wpt(e, Math.cos(a) * R * 0.62, Math.sin(a) * R * 0.62, z - R * 0.2);
-        chain(e, i, BLOOM_TEN, p.x, p.y, p.z, an.face + a, -1.3 + an.rec * 0.5 + an.ant * 0.2, dt, i * 1.1, 1 + an.rec);
+        chain(e, i, BLOOM_TEN, p.x, p.y, p.z, an.face + a, -1.3 + an.rec * 0.5 + an.ant * 0.95, dt, i * 1.1, 1 + an.rec - 0.6 * an.ant);
       }
     },
     hover(e) {
@@ -902,28 +988,34 @@
     },
     bell(e) {
       const an = A(e);
-      return e.r * (0.95 + 0.06 * Math.sin(an.t * 4) + 0.2 * an.ant - 0.22 * an.rec);
+      return e.r * (0.95 + 0.06 * Math.sin(an.t * 4) * (1 - an.ant) + 0.42 * an.ant - 0.3 * an.rec);
     },
     draw(ctx, e) {
       const an = A(e), r = e.r, z = G.ENEMIES.bloomer.hover(e), R = G.ENEMIES.bloomer.bell(e);
       const MB = mat(BLOOM_M.bell), ML = mat(BLOOM_M.lobe), MT = mat(BLOOM_M.ten), MG = mat(C.gold);
       shadow(ctx, e, R * 0.95, z);
+      chargeRing(ctx, e, r * 1.4, an.ant, C.gold, an.t);
+      const jt = tremble(e, an.ant, 1.4);
+      ctx.save();
+      ctx.translate(jt.x, jt.y);
+      if (an.ant > 0.05) halo(ctx, C.gold, e.x, e.y - z, R * (1.8 + an.ant), 0.5 * an.ant);
       rig(ctx, e, an.face);
       for (const c of an.ch) if (c) tube(c.map(off), taper(c.length, r * 0.2, r * 0.05), MT);
       // dome bell with a scalloped skirt of lobes
       ell(L(0, 0, z), R, R, R * 0.66, an.face, 0, MB);
       for (let i = 0; i < 10; i++) {
         const a = (i * TAU) / 10 + an.t * 0.15;
-        ell(L(Math.cos(a) * R * 0.95, Math.sin(a) * R * 0.95, z - R * 0.12), R * 0.22, R * 0.22, R * 0.17, an.face, 0, ML);
+        ell(L(Math.cos(a) * R * 0.95, Math.sin(a) * R * 0.95, z - R * 0.12), R * 0.22, R * 0.22, R * 0.17, an.face, 0, an.ant > 0.55 ? MG : ML, an.ant > 0.55 ? { glow: C.gold } : undefined);
       }
       // glowing organs on top swell with the charge
       for (let i = 0; i < 4; i++) {
         const a = (i * TAU) / 4 - an.t * 0.5;
-        const s = R * (0.13 + 0.08 * an.ant);
+        const s = R * (0.13 + 0.12 * an.ant);
         ell(L(Math.cos(a) * R * 0.34, Math.sin(a) * R * 0.34, z + R * 0.5), s, s, s * 0.8, an.face, 0, MG, { glow: an.ant > 0.2 ? C.gold : null, bias: 2 });
       }
-      eye(L(R * 0.86, 0, z + R * 0.05), r * 0.17, L(1, 0, 0.3), C.gold, blink(e));
+      eye(L(R * 0.86, 0, z + R * 0.05), r * 0.17, L(1, 0, 0.3), C.gold, an.ant > 0.2 ? 1 : blink(e));
       paint(ctx);
+      ctx.restore();
       e.artH = z + R * 0.8;
     },
   };
@@ -951,7 +1043,7 @@
         e.st -= dt;
         if (e.st <= 0) {
           if (!inRange(e)) e.st = 0.4;
-          else startWind(e, 0.65 / Math.min(rate, 1.3), 160, 340, 90);
+          else startWind(e, 0.75 / Math.min(rate, 1.3), 160, 340, 90);
         }
       } else if (e.state === 'wind') {
         brake(e, dt, 10);
@@ -977,20 +1069,35 @@
       const locked = e.state === 'wind' || e.state === 'dash';
       animate(e, dt, { face: locked ? e.face : undefined, turn: locked ? 14 : 5, stride: e.r * 1.6, sref: 520 });
       const bz = G.ENEMIES.lunger.bodyZ(e);
-      const p = wpt(e, -1.0 * e.r, 0, bz + 0.15 * e.r);
-      chain(e, 0, LUNG_TAIL, p.x, p.y, p.z, an.face + Math.PI, 0.25 + an.ant * 0.3, dt, an.gait * 2, 0.5 + clamp(an.spd / 80, 0, 1));
+      // wind-up: the tail swings up and arches forward over the head
+      LUNG_TAIL.curlP = 0.3 - 0.16 * an.ant;
+      LUNG_TAIL.seg = 0.34 + 0.08 * an.ant;
+      LUNG_TAIL.stiff = 8 + 6 * an.ant;
+      const rb = G.ENEMIES.lunger.rear(e);
+      const p = wpt(e, -1.0 * e.r + rb, 0, bz + 0.15 * e.r);
+      chain(e, 0, LUNG_TAIL, p.x, p.y, p.z, an.face + Math.PI, 0.25 + an.ant * 1.0, dt, an.gait * 2, (0.5 + clamp(an.spd / 80, 0, 1)) * (1 - 0.7 * an.ant));
     },
     bodyZ(e) {
       const an = A(e);
-      return e.r * (0.8 - 0.3 * an.ant + 0.1 * an.aux + 0.04 * Math.sin(an.gait * TAU * 2));
+      return e.r * (0.8 - 0.42 * an.ant + 0.1 * an.aux + 0.04 * Math.sin(an.gait * TAU * 2));
+    },
+    // body pulled back over its hind legs during the wind-up (local forward offset)
+    rear(e) {
+      return -0.38 * e.r * A(e).ant;
     },
     draw(ctx, e) {
       const an = A(e), r = e.r, bz = G.ENEMIES.lunger.bodyZ(e);
       const MS = mat(LUNG_M.shell), MP = mat(LUNG_M.plate), ML = mat(LUNG_M.leg), MJ = mat(LUNG_M.jaw);
-      if (e.state === 'wind') drawLane(ctx, e.x, e.y, e.tx, e.ty, 1 - e.st / e.wind, C.magenta, r * 2, an.t);
+      const wk = e.state === 'wind' ? clamp(1 - e.st / e.wind, 0, 1) : 0;
+      if (e.state === 'wind') drawLane(ctx, e.x, e.y, e.tx, e.ty, wk, C.magenta, r * 2, an.t);
       shadow(ctx, e, r * 1.35, 0);
-      rig(ctx, e, an.face);
       const crouch = an.ant, tuck = an.aux;
+      // rear back and tremble like a loaded spring
+      const rb = G.ENEMIES.lunger.rear(e), jt = tremble(e, crouch, 1.3);
+      const fc = Math.cos(an.face), fs = Math.sin(an.face);
+      const RB = { x: e.x + fc * rb + jt.x, y: e.y + fs * rb + jt.y, an, flash: e.flash, seed: e.seed };
+      if (crouch > 0.1) halo(ctx, C.magenta, RB.x, RB.y - r * 1.2, r * (1.5 + 1.5 * crouch), 0.45 * crouch);
+      rig(ctx, RB, an.face);
       // six legs, tripod gait; crouch spreads them, dashing tucks them back
       const md = an.mv - an.face, mv = clamp(an.spd / 60, 0, 1) * (1 - tuck);
       const LEGS = [[0.32, 0.95, 0], [-0.05, 0.2, 1], [-0.42, -0.65, 0]];
@@ -1000,7 +1107,7 @@
           const st = Math.sin(ph) * r * 0.34 * mv;
           const spread = 1 + 0.2 * crouch;
           let fx = fx0 * r * spread + Math.cos(md) * st, fy = s * r * 1.1 * spread + Math.sin(md) * st;
-          fx = lerp(fx, hx * r - r * 0.6, tuck * 0.7);
+          fx = lerp(fx, hx * r - r * 0.6, tuck * 0.7) - rb * 0.8;
           fy = lerp(fy, s * r * 0.6, tuck * 0.7);
           const hip = L(hx * r, s * r * 0.3, bz);
           const foot = L(fx, fy, Math.max(0, Math.cos(ph)) * r * 0.32 * mv + tuck * r * 0.3);
@@ -1012,41 +1119,119 @@
       ell(L(-0.62 * r * stretch, 0, bz + 0.1 * r), r * 0.55, r * 0.44, r * 0.38, an.face, -0.12, MS);
       ell(L(0, 0, bz), r * 0.5 * stretch, r * 0.4, r * 0.34, an.face, 0, MS);
       // dorsal plates
-      for (let k = 0; k < 3; k++) ell(L(-r * (0.85 - k * 0.32) * stretch, 0, bz + r * (0.42 - k * 0.04)), r * 0.2, r * 0.3, r * 0.08, an.face, 0, MP, { bias: 1 });
-      const hz = bz + 0.12 * r - crouch * 0.1 * r;
-      ell(L(0.62 * r * stretch, 0, hz), r * 0.38, r * 0.33, r * 0.3, an.face, 0.1 - crouch * 0.25, MS);
-      // mandibles: open in the crouch, snap shut on stop
-      const open = clamp(0.15 + 0.85 * crouch - 0.9 * Math.max(0, an.rec), -0.1, 1);
+      const plateHot = crouch > 0.3, MPG = mat(C.magenta);
+      for (let k = 0; k < 3; k++) ell(L(-r * (0.85 - k * 0.32) * stretch, 0, bz + r * (0.42 - k * 0.04)), r * 0.2, r * 0.3, r * 0.08, an.face, 0, plateHot ? MPG : MP, plateHot ? { bias: 1, glow: C.magenta } : { bias: 1 });
+      // head lifts up in the wind-up (rearing)
+      const hz = bz + 0.12 * r + crouch * 0.32 * r;
+      ell(L(0.62 * r * stretch, 0, hz), r * 0.38, r * 0.33, r * 0.3, an.face, 0.1 + crouch * 0.35, MS);
+      // mandibles: gape wide in the wind-up, snap shut on stop
+      const open = clamp(0.15 + 1.25 * crouch - 0.9 * Math.max(0, an.rec), -0.1, 1.4);
       for (const s of [-1, 1]) {
         const a0 = s * (0.15 + 0.55 * open);
         const base = L(0.9 * r * stretch, s * 0.14 * r, hz - 0.08 * r);
         const d = L(Math.cos(a0), Math.sin(a0), 0), sd = L(-Math.sin(a0) * s, Math.cos(a0) * s, 0);
+        const ml = 1 + 0.35 * crouch;
         poly([
           base,
-          add3(add3(base, d, r * 0.3), sd, r * 0.12),
-          add3(add3(base, d, r * 0.62), sd, -r * 0.08),
-          add3(add3(base, d, r * 0.32), sd, -r * 0.06),
+          add3(add3(base, d, r * 0.3 * ml), sd, r * 0.12),
+          add3(add3(base, d, r * 0.62 * ml), sd, -r * 0.08),
+          add3(add3(base, d, r * 0.32 * ml), sd, -r * 0.06),
         ], MJ, 1, 1.4);
       }
-      const ob = blink(e);
-      for (const s of [-1, 1]) eye(L(0.86 * r * stretch, s * 0.17 * r, hz + 0.18 * r), r * 0.1, L(0.8, s * 0.5, 0.4), C.magenta, ob);
+      const ob = crouch > 0.2 ? 1 : blink(e);
+      for (const s of [-1, 1]) eye(L(0.86 * r * stretch, s * 0.17 * r, hz + 0.18 * r), r * (0.1 + 0.05 * crouch), L(0.8, s * 0.5, 0.4), C.magenta, ob);
       // scorpion tail with a glowing stinger
       const c = an.ch[0];
       if (c) {
         const pts = c.map(off);
         tube(pts, taper(pts.length, r * 0.34, r * 0.12), MS);
-        ell(pts[pts.length - 1], r * 0.17, r * 0.17, r * 0.17, 0, 0, mat(C.magenta), { glow: an.ant > 0.2 ? C.magenta : null, bias: 1 });
+        const sg = r * (0.17 + 0.2 * crouch);
+        ell(pts[pts.length - 1], sg, sg, sg * 1.15, 0, 0, crouch > 0.2 ? mat(C.pale) : mat(C.magenta), { glow: an.ant > 0.2 ? C.magenta : null, bias: 2 });
       }
       paint(ctx);
-      e.artH = r * 2.4;
+      // bright flash in the last instant before it goes
+      if (e.state === 'wind' && e.st < 0.12) flare(ctx, RB.x, RB.y - bz, r * 1.4, 1 - e.st / 0.12, C.magenta);
+      e.artH = r * (2.4 + 0.8 * crouch);
     },
   };
 
   // ==================================================================
-  // FLOOR 1 / 2 creatures (flat art; to be rebuilt in the 3/4 rig next)
+  // FLOOR 2 — THE GLASS EXPANSE  (3/4-view creatures)
+  // Rafi's mirror field, left running under the stars: bronze, sandstone,
+  // amber glass. Bullets stay warm (ember / rose / hot pink / amber).
   // ==================================================================
 
-  // --- Prism Sentinel (floor 1/2): heavy; sweeping aimed stream, then big slow orbs. ---
+  // Shaded flat pane from a base point: d = length direction, s = width direction (unit offsets).
+  function pane(base, d, s, len, w, taperK) {
+    const tk = taperK == null ? 0.5 : taperK;
+    return [
+      add3(base, s, -w * tk),
+      add3(add3(base, d, len * 0.85), s, -w),
+      add3(base, d, len),
+      add3(add3(base, d, len * 0.85), s, w),
+      add3(base, s, w * tk),
+    ];
+  }
+  const lin = (a, b, ka, kb) => ({ x: a.x * ka + b.x * kb, y: a.y * ka + b.y * kb, z: a.z * ka + b.z * kb });
+  // Four-point twinkle (mirror glint), additive.
+  function glint(g, x, y, R, a, col) {
+    if (a <= 0.02) return;
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    g.strokeStyle = G.hexA(col || '#fff1b8', a);
+    g.lineWidth = 1.4;
+    g.beginPath();
+    g.moveTo(x - R, y); g.lineTo(x + R, y);
+    g.moveTo(x, y - R * 0.8); g.lineTo(x, y + R * 0.8);
+    g.stroke();
+    g.restore();
+    halo(g, col || '#ffd24a', x, y, R * 1.2, a * 0.8);
+  }
+
+  // --- Prism Sentinel: one of Rafi's mirror posts on three heavy legs. A faceted mirror
+  // dish with a lens eye. Stream wind-up: braces low and dips the dish at you, the lens
+  // brightens. Orb wind-up: two side mirrors unfold wide and the dish tilts up to lob. ---
+  const PRISM_M = { stone: '#6b5638', bronze: '#a87a3e', leg: '#5e4a30', mirror: '#ead6a4', foot: '#3e3122' };
+  function prismThink(e, dt, rate) {
+    keepRange(e, dt, 260, 30, 0);
+    e.face = lerpAng(e.face, aimAt(e), Math.min(1, dt * 1.8));
+    if (e.state === 'rest') {
+      e.cd -= dt;
+      if (e.cd > 0) return;
+      if (!inRange(e)) { e.cd = 0.4; return; }
+      if (e.mode === 0) {
+        e.state = 'stream';
+        e.st = 1.4;
+        e.fire = 0;
+      } else {
+        const n = e.elite ? 5 : 3;
+        if (room(n)) G.fan(e.x, e.y, aimAt(e), n, 0.45, 95, 14, C.ember, { dmg: 18, acc: 18 });
+        G.particles(e.x, e.y, 10, C.ember, 160, 0.4, 3);
+        e.cd = 1.8 / rate;
+        e.mode = 0;
+        kick(e, 1.3);
+      }
+    } else {
+      e.st -= dt;
+      e.fire -= dt;
+      while (e.fire <= 0) {
+        e.fire += 0.1 / rate;
+        const a = e.face + Math.sin((e.t || 0) * 7) * 0.12;
+        if (!room(3)) continue;
+        G.eShot(e.x, e.y, a, 220, 6, C.rose);
+        if (e.elite) {
+          G.eShot(e.x, e.y, a + 0.2, 220, 6, C.rose);
+          G.eShot(e.x, e.y, a - 0.2, 220, 6, C.rose);
+        }
+      }
+      if (e.st <= 0) {
+        e.state = 'rest';
+        e.cd = 1.6 / rate;
+        e.mode = 1;
+        kick(e, 0.6);
+      }
+    }
+  }
   G.ENEMIES.prism = {
     name: 'Prism Sentinel', hp: 110, r: 19, speed: 30, color: C.ember, bc: C.rose, echo: 6,
     init(e) {
@@ -1055,62 +1240,176 @@
       e.state = 'rest';
       e.face = 0;
       e.fire = 0;
+      A(e);
     },
     update(e, dt, rate) {
-      keepRange(e, dt, 260, 30, 0);
-      e.face = lerpAng(e.face, aimAt(e), Math.min(1, dt * 1.8));
+      const an = A(e);
+      prismThink(e, dt, rate);
       if (e.state === 'rest') {
-        e.cd -= dt;
-        if (e.cd > 0) return;
-        if (!inRange(e)) { e.cd = 0.4; return; }
-        if (e.mode === 0) {
-          e.state = 'stream';
-          e.st = 1.4;
-          e.fire = 0;
-        } else {
-          const n = e.elite ? 5 : 3;
-          if (room(n)) G.fan(e.x, e.y, aimAt(e), n, 0.45, 95, 14, C.ember, { dmg: 18, acc: 18 });
-          G.particles(e.x, e.y, 10, C.ember, 160, 0.4, 3);
-          e.cd = 1.8 / rate;
-          e.mode = 0;
-        }
+        an.antT = inRange(e) ? clamp(1 - e.cd / 0.6, 0, 1) : 0;
+        an.auxT = 0;
       } else {
-        e.st -= dt;
-        e.fire -= dt;
-        while (e.fire <= 0) {
-          e.fire += 0.1 / rate;
-          const a = e.face + Math.sin((e.t || 0) * 7) * 0.12;
-          if (!room(3)) continue;
-          G.eShot(e.x, e.y, a, 220, 6, C.rose);
-          if (e.elite) {
-            G.eShot(e.x, e.y, a + 0.2, 220, 6, C.rose);
-            G.eShot(e.x, e.y, a - 0.2, 220, 6, C.rose);
-          }
-        }
-        if (e.st <= 0) {
-          e.state = 'rest';
-          e.cd = 1.6 / rate;
-          e.mode = 1;
-        }
+        an.antT = 1;
+        an.auxT = 1;
       }
+      animate(e, dt, { face: e.face, turn: 20, stride: e.r * 1.3, antRate: 8 });
     },
     draw(ctx, e) {
-      const r = e.r, t = e.t || 0, f = e.flash > 0;
-      glow(ctx, C.ember, e.x, e.y, r, e.state === 'stream' ? 1.35 : 1);
+      const an = A(e), r = e.r;
+      const MS = mat(PRISM_M.stone), MB = mat(PRISM_M.bronze), ML = mat(PRISM_M.leg), MM = mat(PRISM_M.mirror), MF = mat(PRISM_M.foot);
+      const orb = e.state === 'rest' && e.mode === 1;
+      const w = an.ant * (1 - an.aux);
+      const wing = orb ? w : 0;
+      const brace = Math.max(an.aux, orb ? 0 : w);
+      const col = orb ? C.ember : C.rose;
+      shadow(ctx, e, r * 1.45, 0);
+      chargeRing(ctx, e, r * 1.5, w, col, an.t);
+      const jt = tremble(e, w * 0.8 + an.aux * 0.5, 1.2);
       ctx.save();
-      ctx.translate(e.x, e.y);
-      polyPath(ctx, 6, r, Math.PI / 6);
-      neon(ctx, f, C.ember, 0.2, 3);
-      polyPath(ctx, 3, r * 0.62, t * 1.2);
-      neon(ctx, f, C.rose, 0.25, 2);
-      const fa = e.face || 0;
-      circlePath(ctx, Math.cos(fa) * r * 0.3, Math.sin(fa) * r * 0.3, r * 0.22);
-      neon(ctx, f, C.pale, 0.9, 1.5);
+      ctx.translate(jt.x, jt.y);
+      rig(ctx, e, an.face);
+      const bz = r * (0.95 - 0.28 * brace);
+      // three heavy legs, one step at a time; they splay wide to brace
+      const md = an.mv - an.face, mv = clamp(an.spd / 25, 0, 1);
+      for (let k = 0; k < 3; k++) {
+        const ha = Math.PI + (k * TAU) / 3;
+        const ph = an.gait * TAU + (k * TAU) / 3;
+        const lift = Math.max(0, Math.sin(ph)) * r * 0.35 * mv;
+        const st = Math.cos(ph) * r * 0.25 * mv;
+        const spread = 1.35 + 0.3 * brace;
+        const hip = L(Math.cos(ha) * r * 0.55, Math.sin(ha) * r * 0.55, bz);
+        const foot = L(Math.cos(ha) * r * spread + Math.cos(md) * st, Math.sin(ha) * r * spread + Math.sin(md) * st, lift);
+        tube([hip, ik(hip, foot, r * 0.72, r * 0.8), foot], [r * 0.34, r * 0.27, r * 0.2], ML);
+        ell(add3(foot, L(0, 0, 1), r * 0.05), r * 0.28, r * 0.24, r * 0.1, an.face + ha, 0, MF);
+      }
+      // sandstone drum with a bronze band and glass crust
+      ell(L(0, 0, bz), r * 0.9, r * 0.9, r * 0.52, an.face, 0, MS);
+      for (let i = 0; i < 8; i++) {
+        const a = (i * TAU) / 8 + 0.2;
+        ell(L(Math.cos(a) * r * 0.86, Math.sin(a) * r * 0.86, bz - r * 0.05), r * 0.1, r * 0.1, r * 0.1, an.face, 0, MB);
+      }
+      for (const [a, h] of [[2.3, 0.5], [3.6, 0.38], [4.4, 0.45]]) {
+        const p = L(Math.cos(a) * r * 0.5, Math.sin(a) * r * 0.5, bz + r * 0.35);
+        poly([add3(p, L(Math.cos(a + 1.6), Math.sin(a + 1.6), 0), r * 0.12), L(Math.cos(a) * r * 0.62, Math.sin(a) * r * 0.62, bz + r * (0.35 + h)), add3(p, L(Math.cos(a - 1.6), Math.sin(a - 1.6), 0), r * 0.12)], MM, 1, 1.2);
+      }
+      // neck
+      const N0 = L(0, 0, bz + r * 0.3), N1 = L(r * 0.05, 0, bz + r * 0.95);
+      tube([N0, N1], [r * 0.44, r * 0.34], MB);
+      // dish: dips toward you to stream, tilts up to lob
+      const pitch = -0.08 - 0.32 * brace + 0.45 * wing - an.rec * 0.35;
+      const H = L(r * 0.12, 0, bz + r * 1.6);
+      const n = L(Math.cos(pitch), 0, Math.sin(pitch)), u = L(0, 1, 0), v = L(-Math.sin(pitch), 0, Math.cos(pitch));
+      const R = r * 0.8;
+      for (const s of [-1, 1]) tube([N1, add3(N1, u, s * R * 0.75), add3(H, u, s * R * 1.02)], [r * 0.18, r * 0.16, r * 0.14], MB);
+      ell(add3(H, n, -r * 0.17), r * 0.2, R * 1.04, R * 1.04, an.face, pitch, MB);
+      ell(add3(add3(H, n, -r * 0.3), v, R * 1.02), r * 0.12, r * 0.12, r * 0.2, an.face, pitch, MB);
+      // side mirrors: folded flat behind the dish, swing out wide for the orb volley
+      const fold = lerp(1.5, 0.08, wing);
+      for (const s of [-1, 1]) {
+        const hinge = add3(add3(H, u, s * R * 1.02), n, -r * 0.06);
+        const d = lin(u, n, s * Math.cos(fold), -Math.sin(fold));
+        poly([add3(hinge, v, -R * 0.55), add3(add3(hinge, d, R * 1.05), v, -R * 0.4), add3(add3(hinge, d, R * 1.2), v, R * 0.15), add3(add3(hinge, d, R * 0.9), v, R * 0.6), add3(hinge, v, R * 0.55)], MM, 0.5, 1.6);
+      }
+      // faceted mirror face + lens eye, when the dish faces the camera
+      const vis = n.y + 0.6 * n.z;
+      const charge = clamp(w + an.aux * 0.6, 0, 1);
+      if (vis > -0.05) {
+        const C0 = add3(H, n, r * 0.03), pts = [];
+        for (let i = 0; i < 6; i++) {
+          const a = (i * TAU) / 6 + Math.PI / 6;
+          const p = add3(add3(C0, u, Math.cos(a) * R * 0.95), v, Math.sin(a) * R * 0.95);
+          pts.push(SX(p), SY(p));
+        }
+        const cx = SX(C0), cy = SY(C0), t = an.t, lit = 0.35 + 0.65 * clamp(vis, 0, 1);
+        custom(DEP(C0) + r * 0.3, (g) => {
+          for (let i = 0; i < 6; i++) {
+            const j = (i + 1) % 6;
+            const sh = 0.5 + 0.5 * Math.sin(t * 0.8 + i * 1.7);
+            g.beginPath();
+            g.moveTo(cx, cy);
+            g.lineTo(pts[i * 2], pts[i * 2 + 1]);
+            g.lineTo(pts[j * 2], pts[j * 2 + 1]);
+            g.closePath();
+            g.fillStyle = `rgba(${Math.round(40 + 160 * sh * lit)},${Math.round(34 + 120 * sh * lit)},${Math.round(70 + 60 * sh * lit)},1)`;
+            g.fill();
+          }
+          g.strokeStyle = 'rgba(255,236,190,0.55)';
+          g.lineWidth = 1;
+          g.beginPath();
+          for (let i = 0; i < 6; i++) { g.moveTo(cx, cy); g.lineTo(pts[i * 2], pts[i * 2 + 1]); }
+          g.stroke();
+          g.strokeStyle = '#2a1d10';
+          g.lineWidth = 2.2;
+          g.beginPath();
+          g.moveTo(pts[0], pts[1]);
+          for (let i = 1; i < 6; i++) g.lineTo(pts[i * 2], pts[i * 2 + 1]);
+          g.closePath();
+          g.stroke();
+          glint(g, pts[6], pts[7], 5, 0.6 * (0.5 + 0.5 * Math.sin(t * 2.3)));
+        });
+        const lens = add3(H, n, r * 0.1);
+        if (charge > 0.05) ell(lens, r * 0.24 * (1 + charge), r * 0.24 * (1 + charge), r * 0.24 * (1 + charge), an.face, pitch, mat(orb ? C.ember : C.rose), { glow: col, bias: r * 0.3 });
+        eye(add3(lens, n, r * 0.05), r * (0.2 + 0.08 * charge), n, col, charge > 0.2 ? 1 : blink(e));
+      }
+      paint(ctx);
       ctx.restore();
+      e.artH = r * 2.9;
     },
   };
 
-  // --- Shardcaster (floor 1/2): blinks to a new spot near the target, casts two curving pincer fans. ---
+  // --- Shardcaster: a loose amber pane that hovers like a kite, with two scissor blades.
+  // It shatters to blink, reassembles near you, and opens its blades wide before each
+  // pincer volley; they snap shut on the throw. ---
+  const SHARD_TAIL = { n: 4, seg: 0.38, stiff: 7, wig: 0.35, wigP: 0.2, freq: 3, floor: 3 };
+  const SHARD_M = { frame: '#a8763a', glass: '#f0c27e', blade: '#e2ad62', core: '#e0457e' };
+  function shardThink(e, dt, rate) {
+    e.rot += dt * 2;
+    if (e.state === 'idle') {
+      keepRange(e, dt, 280, 50, 50 * e.sd);
+      if (e.hitWall) e.sd = -e.sd;
+      e.cd -= dt;
+      if (e.cd <= 0) {
+        e.state = 'out';
+        e.st = 0.35;
+      }
+    } else if (e.state === 'out') {
+      brake(e, dt, 14);
+      e.st -= dt;
+      e.alpha = clamp(e.st / 0.35, 0, 1);
+      if (e.st <= 0) {
+        G.particles(e.x, e.y, 10, C.hot, 160, 0.35, 2);
+        const t = G.target(e);
+        const p = pointNear(t.x, t.y, 360, 240, e.r + 20, 220);
+        e.x = p.x;
+        e.y = p.y;
+        e.vx = 0;
+        e.vy = 0;
+        e.state = 'in';
+        e.st = 0.45;
+        G.particles(e.x, e.y, 10, C.hot, 160, 0.35, 2);
+      }
+    } else if (e.state === 'in') {
+      brake(e, dt, 14);
+      e.st -= dt;
+      e.alpha = clamp(1 - e.st / 0.45, 0, 1);
+      if (e.st <= 0) {
+        e.alpha = 1;
+        if (inRange(e)) shardCast(e, 1);
+        kick(e, 1.2);
+        e.state = 'cast';
+        e.st = 0.45;
+      }
+    } else {
+      brake(e, dt, 6);
+      e.st -= dt;
+      if (e.st <= 0) {
+        if (inRange(e)) shardCast(e, 2);
+        kick(e, 1.2);
+        e.state = 'idle';
+        e.cd = rnd(2.4, 3.0) / rate;
+      }
+    }
+  }
   function shardCast(e, k) {
     const a = aimAt(e);
     const n = e.elite ? 6 : 4;
@@ -1127,103 +1426,203 @@
       e.alpha = 1;
       e.rot = 0;
       e.sd = e.seed % 2 < 1 ? 1 : -1;
+      A(e);
     },
     update(e, dt, rate) {
-      e.rot += dt * 2;
-      if (e.state === 'idle') {
-        keepRange(e, dt, 280, 50, 50 * e.sd);
-        if (e.hitWall) e.sd = -e.sd;
-        e.cd -= dt;
-        if (e.cd <= 0) {
-          e.state = 'out';
-          e.st = 0.35;
-        }
-      } else if (e.state === 'out') {
-        brake(e, dt, 14);
-        e.st -= dt;
-        e.alpha = clamp(e.st / 0.35, 0, 1);
-        if (e.st <= 0) {
-          G.particles(e.x, e.y, 10, C.hot, 160, 0.35, 2);
-          const t = G.target(e);
-          const p = pointNear(t.x, t.y, 360, 240, e.r + 20, 220);
-          e.x = p.x;
-          e.y = p.y;
-          e.vx = 0;
-          e.vy = 0;
-          e.state = 'in';
-          e.st = 0.45;
-          G.particles(e.x, e.y, 10, C.hot, 160, 0.35, 2);
-        }
-      } else if (e.state === 'in') {
-        brake(e, dt, 14);
-        e.st -= dt;
-        e.alpha = clamp(1 - e.st / 0.45, 0, 1);
-        if (e.st <= 0) {
-          e.alpha = 1;
-          if (inRange(e)) shardCast(e, 1);
-          e.state = 'cast';
-          e.st = 0.45;
-        }
-      } else {
-        brake(e, dt, 6);
-        e.st -= dt;
-        if (e.st <= 0) {
-          if (inRange(e)) shardCast(e, 2);
-          e.state = 'idle';
-          e.cd = rnd(2.4, 3.0) / rate;
-        }
-      }
+      const an = A(e);
+      shardThink(e, dt, rate);
+      an.antT = e.state === 'in' ? 1 : e.state === 'cast' ? clamp(1 - e.st / 0.4, 0, 1) : 0;
+      animate(e, dt, { turn: 9, stride: e.r * 2, antRate: 10 });
+      // bank into sideways motion
+      const side = (e.vx * -Math.sin(an.face) + e.vy * Math.cos(an.face)) / 60;
+      an.bank = lerp(an.bank || 0, clamp(side, -0.6, 0.6), Math.min(1, dt * 6));
+      const z = G.ENEMIES.shardcaster.hover(e);
+      const p = wpt(e, -0.1 * e.r, 0, z - e.r * 1.0);
+      chain(e, 0, SHARD_TAIL, p.x, p.y, p.z, an.face + Math.PI, -1.2, dt, 0);
+    },
+    hover(e) {
+      const an = A(e);
+      return e.r * 2.0 + Math.sin(an.t * 3.1) * e.r * 0.2 + an.ant * e.r * 0.3;
     },
     draw(ctx, e) {
-      const r = e.r, f = e.flash > 0, al = Math.max(0.12, e.alpha == null ? 1 : e.alpha);
-      glow(ctx, C.hot, e.x, e.y, r, 1, al);
-      ctx.save();
-      ctx.globalAlpha = al;
-      ctx.translate(e.x, e.y);
-      starPath(ctx, 4, r * 1.45, r * 0.42, e.rot * 0.6);
-      neon(ctx, f, C.hot, 0.25, 2.5);
-      polyPath(ctx, 4, r * 0.5, -e.rot * 1.4);
-      neon(ctx, f, C.pale, 0.4, 1.5);
-      ctx.restore();
+      const an = A(e), r = e.r, z = G.ENEMIES.shardcaster.hover(e);
+      const MFr = mat(SHARD_M.frame), MG = mat(SHARD_M.glass), MBl = mat(SHARD_M.blade), MC = mat(SHARD_M.core);
+      const al = e.alpha == null ? 1 : e.alpha;
+      const boom = e.state === 'out' || e.state === 'in' ? 1 - al : 0;
+      const ga = ctx.globalAlpha;
+      ctx.globalAlpha = ga * clamp(0.25 + al, 0, 1);
+      shadow(ctx, e, r * 0.9, z);
+      chargeRing(ctx, e, r * 1.3, an.ant, C.hot, an.t);
+      rig(ctx, e, an.face);
+      const bk = an.bank || 0;
+      const n = L(1, 0, 0), u = L(0, Math.cos(bk), Math.sin(bk)), v = L(0, -Math.sin(bk), Math.cos(bk));
+      const C0 = L(0, 0, z);
+      const P = (a, b) => add3(add3(C0, u, a * r), v, b * r);
+      const T = P(0, 1.7), Rt = P(0.95, 0.1), B = P(0, -1.2), Lt = P(-0.95, 0.1), O = P(0, 0.15);
+      // the pane: four shards that fly apart to blink and fly back together
+      const tri = [[O, T, Rt], [O, Rt, B], [O, B, Lt], [O, Lt, T]];
+      tri.forEach((q, i) => {
+        if (boom > 0.01) {
+          const cx = (q[0].x + q[1].x + q[2].x) / 3, cy = (q[0].y + q[1].y + q[2].y) / 3, cz = (q[0].z + q[1].z + q[2].z) / 3;
+          const dx = cx - C0.x, dy = cy - C0.y, dz = cz - C0.z, dl = Math.hypot(dx, dy, dz) || 1;
+          const k = boom * r * 2.2, sp = boom * (i % 2 ? 2 : -2);
+          q = q.map((p) => {
+            const px = p.x - cx, py = p.y - cy;
+            return { x: cx + px * Math.cos(sp) - py * Math.sin(sp) + (dx / dl) * k, y: cy + px * Math.sin(sp) + py * Math.cos(sp) + (dy / dl) * k, z: p.z + (dz / dl) * k + boom * r * 0.6 };
+          });
+        }
+        poly(q, MG, 0, 1.3);
+      });
+      if (boom < 0.05) tube([T, Rt, B, Lt, T], [r * 0.14, r * 0.14, r * 0.14, r * 0.14, r * 0.14], MFr, 1);
+      // glowing heart, swells while charging
+      const cs = r * (0.24 + 0.16 * an.ant);
+      ell(add3(O, n, r * 0.02), cs, cs, cs * 1.15, an.face, 0, MC, { glow: C.hot, bias: 2 });
+      if (boom < 0.5) eye(add3(O, n, cs * 0.9), r * (0.15 + 0.05 * an.ant), n, C.hot, an.ant > 0.2 ? 1 : blink(e));
+      // scissor blades hinged under the pane: spread wide to charge, snap shut to throw
+      const open = clamp(0.12 + 0.95 * an.ant - 1.1 * Math.max(0, an.rec), -0.05, 1.1);
+      if (boom < 0.6) {
+        const pv = add3(B, n, r * 0.25);
+        for (const s of [-1, 1]) {
+          const d = lin(lin(n, u, Math.cos(open), s * Math.sin(open)), v, 1, 0.35);
+          const sd = lin(lin(u, n, s * Math.cos(open), -s * Math.sin(open)), v, 0.6, 0.8);
+          poly([pv, add3(add3(pv, d, r * 0.95), sd, r * 0.34), add3(pv, d, r * 2.0), add3(add3(pv, d, r * 1.0), sd, -r * 0.1)], MBl, 1, 1.6);
+        }
+        ell(pv, r * 0.13, r * 0.13, r * 0.13, an.face, 0, MFr, { bias: 2 });
+      }
+      // trailing glass splinters
+      const c = an.ch[0];
+      if (c && boom < 0.3) {
+        for (let i = 1; i < c.length; i++) {
+          const p = off(c[i]), s2 = r * (0.3 - i * 0.05), a = an.t * 2 + i;
+          poly([add3(p, L(0, 0, 1), s2), add3(p, L(Math.cos(a), Math.sin(a), 0), s2 * 0.55), add3(p, L(0, 0, 1), -s2), add3(p, L(Math.cos(a), Math.sin(a), 0), -s2 * 0.55)], MG, 0, 1);
+        }
+      }
+      // sheen sliding across the glass
+      if (boom < 0.05) {
+        const k = (an.t * 0.35) % 1.6 - 0.3;
+        const a1 = add3(P(-0.95, 0.1), v, r * 1.4 * k), b1 = add3(P(0, -1.2), v, r * 1.4 * k);
+        const x1 = SX(a1), y1 = SY(a1), x2 = SX(b1), y2 = SY(b1);
+        custom(DEP(C0) + r, (g) => {
+          g.save();
+          g.globalCompositeOperation = 'lighter';
+          g.strokeStyle = 'rgba(255,240,200,0.35)';
+          g.lineWidth = 2;
+          g.beginPath();
+          g.moveTo(x1, y1);
+          g.lineTo(x2, y2);
+          g.stroke();
+          g.restore();
+        });
+      }
+      paint(ctx);
+      ctx.globalAlpha = ga;
+      e.artH = z + r * 1.8;
     },
   };
 
-  // --- Cinderwisp (floor 1/2): fast skittish mine layer; mines are delayed rings. ---
+  // --- Cinderwisp: a cinder moth, a charcoal body with ember seams and flame wings.
+  // Skittish and jittery. Before each mine it claps its wings straight up and curls a
+  // swelling, glowing abdomen under itself, then flicks the mine out. ---
+  const CINDER_TAIL = { n: 5, seg: 0.3, stiff: 5, wig: 0.45, wigP: 0.25, freq: 7, floor: 2 };
+  const CINDER_M = { body: '#3c2b26', wing: '#d8572c', inner: '#ffb03a', seam: '#ff8a3d' };
+  function cinderThink(e, dt, rate) {
+    wander(e, dt, 115, 170);
+    if (e.drop > 0) e.drop -= dt;
+    e.cd -= dt;
+    if (e.cd <= 0) {
+      if (!inRange(e)) { e.cd = 0.4; return; }
+      e.cd = 1.35 / rate;
+      const n = e.elite ? 8 : 6;
+      if (room(n + 1)) {
+        G.ring(e.x, e.y, n, Math.random() * TAU, 130, 7, C.ember, { delay: 1.4, life: 4 });
+        e.mines++;
+        if (e.mines % 3 === 0) G.eShot(e.x, e.y, aimAt(e), 200, 7, C.amber);
+      }
+      e.drop = 0.3;
+      kick(e, 1.1);
+    }
+  }
   G.ENEMIES.cinderwisp = {
     name: 'Cinderwisp', hp: 36, r: 11, speed: 115, color: C.ember, bc: C.ember, echo: 3,
     init(e) {
       e.cd = rnd(0.9, 1.6);
       e.mines = 0;
       e.drop = 0;
+      A(e);
     },
     update(e, dt, rate) {
-      wander(e, dt, 115, 170);
-      if (e.drop > 0) e.drop -= dt;
-      e.cd -= dt;
-      if (e.cd <= 0) {
-        if (!inRange(e)) { e.cd = 0.4; return; }
-        e.cd = 1.35 / rate;
-        const n = e.elite ? 8 : 6;
-        if (room(n + 1)) {
-          G.ring(e.x, e.y, n, Math.random() * TAU, 130, 7, C.ember, { delay: 1.4, life: 4 });
-          e.mines++;
-          if (e.mines % 3 === 0) G.eShot(e.x, e.y, aimAt(e), 200, 7, C.amber);
-        }
-        e.drop = 0.3;
-      }
+      const an = A(e);
+      cinderThink(e, dt, rate);
+      an.antT = inRange(e) ? clamp(1 - e.cd / 0.45, 0, 1) : 0;
+      animate(e, dt, { face: an.mv, turn: 9, stride: e.r * 2, antRate: 12, sref: 300 });
+      const z = G.ENEMIES.cinderwisp.hover(e);
+      const p = wpt(e, -0.95 * e.r, 0, z - e.r * (0.2 + 0.3 * an.ant));
+      chain(e, 0, CINDER_TAIL, p.x, p.y, p.z, an.face + Math.PI, 0.2, dt, 0, 1.4);
+    },
+    hover(e) {
+      const an = A(e);
+      return e.r * (1.8 + 0.3 * an.ant) + Math.sin(an.t * 9) * e.r * 0.14 + Math.sin(an.t * 23) * e.r * 0.05 + an.rec * e.r * 0.4;
     },
     draw(ctx, e) {
-      const r = e.r, t = e.t || 0, f = e.flash > 0;
-      glow(ctx, C.amber, e.x, e.y, r, 1 + (e.drop > 0 ? 0.6 : 0));
+      const an = A(e), r = e.r, z = G.ENEMIES.cinderwisp.hover(e);
+      const MB = mat(CINDER_M.body), MW = mat(CINDER_M.wing), MI = mat(CINDER_M.inner), MS = mat(CINDER_M.seam), MA = mat(C.amber);
+      const hot = clamp(an.ant + (e.drop > 0 ? e.drop / 0.3 : 0), 0, 1);
+      shadow(ctx, e, r * 0.9, z);
+      chargeRing(ctx, e, r * 1.2, an.ant, C.amber, an.t);
+      halo(ctx, C.ember, e.x, e.y - z, r * (2.2 + 1.5 * hot), 0.35 + 0.4 * hot);
+      const jt = tremble(e, an.ant, 1.5);
       ctx.save();
-      ctx.translate(e.x, e.y);
-      polyPath(ctx, 3, r * 1.15, t * 4);
-      neon(ctx, f, C.ember, 0.3, 2.5);
-      circlePath(ctx, 0, 0, r * 0.4);
-      neon(ctx, f, C.amber, 0.8, 1.5);
+      ctx.translate(jt.x, jt.y);
+      rig(ctx, e, an.face);
+      // body: head, thorax, abdomen (curls under and swells to lay)
+      ell(L(r * 0.55, 0, z + r * 0.08), r * 0.3, r * 0.28, r * 0.27, an.face, 0, MB);
+      ell(L(r * 0.1, 0, z), r * 0.42, r * 0.36, r * 0.34, an.face, 0, MB);
+      const ab = 1 + 0.4 * an.ant;
+      const ap = L(-r * (0.55 - 0.15 * an.ant), 0, z - r * (0.1 + 0.4 * an.ant));
+      ell(ap, r * 0.55 * ab, r * 0.36 * ab, r * 0.34 * ab, an.face, -0.3 - 0.7 * an.ant, hot > 0.4 ? MA : MB, hot > 0.4 ? { glow: C.ember } : undefined);
+      for (let k = 0; k < 3; k++) {
+        const a = -r * (0.35 + 0.22 * k) * (1 - 0.2 * an.ant);
+        ell(L(a, 0, z - r * (0.05 + 0.13 * k) * (1 + an.ant * 1.6) + r * 0.16), r * 0.08, r * 0.3 * ab, r * 0.06, an.face, -0.4, MS, hot > 0.1 ? { glow: C.ember, bias: 1 } : { bias: 1 });
+      }
+      // flame wings: fast flutter at rest, clapped straight up while charging
+      const flap = Math.sin(an.t * 26) * 0.65 + 0.25;
+      const wa = lerp(flap, 1.45, an.ant) - an.rec * 0.9;
+      for (const s of [-1, 1]) {
+        for (const [hx, len, wd, lag, back] of [[0.18, 1.9, 0.68, 0, -0.25], [-0.15, 1.35, 0.55, 0.25, -0.7]]) {
+          const a = wa - lag * Math.cos(an.t * 26) * (1 - an.ant);
+          const base = L(r * hx, s * r * 0.28, z + r * 0.18);
+          const d = L(back, s * Math.cos(a), Math.sin(a));
+          const dl = Math.hypot(d.x, d.y, d.z);
+          const dn = { x: d.x / dl, y: d.y / dl, z: d.z / dl };
+          const sd = L(1, 0, 0);
+          poly(leaf(base, dn, sd, L(0, 0, 1), r * len, r * wd, r * 0.06), MW, 0, 1.4);
+          poly(leaf(add3(base, dn, r * len * 0.3), dn, sd, L(0, 0, 1), r * len * 0.45, r * wd * 0.45, r * 0.04), MI, 1, 0);
+        }
+      }
+      // antennae twitch
+      const tw = Math.sin(an.t * 17) * 0.15;
+      for (const s of [-1, 1]) {
+        const h = L(r * 0.7, s * r * 0.1, z + r * 0.25);
+        tube([h, L(r * 1.0, s * r * (0.25 + tw), z + r * 0.55), L(r * 1.25, s * r * (0.5 + tw), z + r * (0.6 + an.ant * 0.3))], [r * 0.08, r * 0.06, r * 0.05], MB, 1);
+      }
+      for (const s of [-1, 1]) eye(L(r * 0.78, s * r * 0.14, z + r * 0.15), r * 0.1, L(0.8, s * 0.6, 0.2), C.amber, 1);
+      // ember tail
+      const c = an.ch[0];
+      if (c) {
+        for (let i = 1; i < c.length; i++) {
+          const s2 = r * (0.22 - i * 0.035) * (1 + 0.2 * Math.sin(an.t * 30 + i));
+          ell(off(c[i]), s2, s2, s2, 0, 0, i < 3 ? MA : MS, i < 3 ? { glow: C.ember } : undefined);
+        }
+      }
+      paint(ctx);
       ctx.restore();
+      e.artH = z + r * 1.2;
     },
   };
+
+  // ==================================================================
+  // FLOOR 3 creatures (flat art; 3/4 rebuild next)
+  // ==================================================================
 
   // --- Lurewisp (floor 2): keeps away, launches slow homing orbs, then a quick fan. ---
   G.ENEMIES.lurewisp = {
@@ -2110,8 +2509,19 @@
   };
 
   // ==================================================================
-  // BOSS 1 — GLASS LEVIATHAN (floor 1)   (flat art; 3/4 rebuild pending)
+  // BOSS 1 — GLASS LEVIATHAN (floor 2)
+  // Rafi's mirror field, grown into a serpent: an obsidian-glass body that
+  // slithers in coils over the sand, rearing up like a cobra with a hood of
+  // nine mirror panes. Before an attack it rears higher, flares the hood and
+  // opens its jaws; before a dash it coils low with the hood flattened back.
+  // Phase 2 (THE GLASS SHATTERS): panes break away and orbit it, ember light
+  // shows through the cracks.
   // ==================================================================
+  const LEVI_BODY = { n: 11, seg: 0.42, stiff: 3.2, wig: 0.3, freq: 1.4, curl: 0.22, floor: 12 };
+  const LEVI_COL = [
+    { body: '#3e3656', belly: '#8d7aa6', pane: '#ecd7a2', mirror: '#6a5f96', horn: '#f2d9a8', jaw: '#2a2238', glow: C.magenta, eye: C.rose, throat: C.magenta },
+    { body: '#3a2228', belly: '#9a6250', pane: '#f0a868', mirror: '#7a3a3a', horn: '#f6c48a', jaw: '#24141a', glow: C.ember, eye: C.pale, throat: C.ember },
+  ];
   const LEVI = {
     thresholds: [0.5],
     speed: 80,
@@ -2119,6 +2529,23 @@
     phaseCol: [C.magenta, C.ember],
     phaseCol2: [C.violet, C.violet],
     phaseText: ['', 'THE GLASS SHATTERS'],
+    face(b) {
+      return b.dashAng != null ? b.dashAng : undefined;
+    },
+    anim(b, dt) {
+      const an = b.an, r = b.r;
+      const p = wpt(b, -0.5 * r, 0, r * 0.4);
+      chain(b, 0, LEVI_BODY, p.x, p.y, p.z, an.face + Math.PI * 0.45, -0.2, dt, 0, 0.6 + clamp(an.spd / 160, 0, 1.2));
+    },
+    // Neck/head pose in local space.
+    pose(b) {
+      const an = A(b), r = b.r, coil = an.aux;
+      const sw = Math.sin(an.t * 1.2) * r * 0.14;
+      const rear = 1 - 0.5 * coil;
+      const hz = r * (2.75 * rear + 0.12 * Math.sin(an.t * 1.5)) + an.ant * r * 0.45 - an.rec * r * 0.25;
+      const hx = r * (0.2 + 0.25 * an.ant - 0.55 * coil);
+      return { sw, hz, hx, coil };
+    },
     phases: [
       [
         fans({ count: 5, n: 9, step: 0.14, speed: 200, r: 7, col: C.magenta, gap: 0.42, alt: 0.65 }),
@@ -2148,40 +2575,100 @@
     init(b) { bossInit(b); },
     update(b, dt, rate) { bossUpdate(b, dt, rate, LEVI); },
     draw(ctx, b) {
-      const r = b.r, t = b.rot || 0, f = b.flash > 0, ph = b.phase || 0;
-      const shell = ph ? C.ember : C.glass;
-      const inner = ph ? C.pale : C.magenta;
+      const an = A(b), r = b.r, ph = Math.min(b.phase || 0, 1), P = LEVI_COL[ph];
+      const MBd = mat(P.body), MBe = mat(P.belly), MP = mat(P.pane), MH = mat(P.horn), MJ = mat(P.jaw), MT = mat(P.throat), MM = mat(P.mirror);
+      const { sw, hz, hx, coil } = LEVI.pose(b);
+      const w = b.cur ? 0 : an.ant; // pre-attack wind-up
       drawBossTele(ctx, b);
-      const tr = b.trail || [];
-      for (let i = 1; i <= 7; i++) {
-        const idx = tr.length - 1 - i * 6;
-        if (idx < 0) break;
-        const p = tr[idx];
-        const sr = r * (0.55 - i * 0.05);
-        ctx.save();
-        ctx.translate(p.x, p.y);
-        polyPath(ctx, 6, sr, t * (i % 2 ? 1 : -1) + i);
-        neon(ctx, f, shell, 0.15, 2);
-        ctx.restore();
-      }
-      glow(ctx, inner, b.x, b.y, r, 1.1);
+      shadow(ctx, b, r * 1.9, 0);
+      chargeRing(ctx, b, r * 1.6, Math.max(w, coil), P.glow, an.t);
+      const jt = tremble(b, Math.max(w * 0.6, coil), 2);
       ctx.save();
-      ctx.translate(b.x, b.y);
-      ctx.rotate(A(b).face || 0);
-      ctx.beginPath();
-      ctx.moveTo(r * 1.4, 0);
-      ctx.lineTo(r * 0.5, -r * 0.8);
-      ctx.lineTo(-r * 0.7, -r * 0.72);
-      ctx.lineTo(-r * 1.0, 0);
-      ctx.lineTo(-r * 0.7, r * 0.72);
-      ctx.lineTo(r * 0.5, r * 0.8);
-      ctx.closePath();
-      neon(ctx, f, shell, 0.16, 3.5);
-      polyPath(ctx, 3, r * 0.5, t * 1.6);
-      neon(ctx, f, inner, 0.35, 2.5);
+      ctx.translate(jt.x, jt.y);
+      rig(ctx, b, an.face);
+      // coils on the ground, each segment carrying a standing glass fin
+      const c = an.ch[0];
+      if (c) {
+        const pts = c.map(off);
+        tube(pts, taper(pts.length, r * 0.66, r * 0.12), MBd);
+        for (let i = 1; i < pts.length; i++) {
+          const p = pts[i], q = pts[i - 1], k = 1 - i / pts.length;
+          if (ph === 1 && i % 3 === 1) continue;
+          const top = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, z: (p.z + q.z) / 2 + r * 0.3 * k + r * 0.1 };
+          poly([{ x: q.x, y: q.y, z: q.z + r * 0.2 * k }, { x: top.x + (q.x - p.x) * 0.3, y: top.y + (q.y - p.y) * 0.3, z: top.z + r * 0.42 * k }, { x: p.x, y: p.y, z: p.z + r * 0.2 * k }], MP, 2, 1.4);
+        }
+      }
+      // neck rising from the coils, with pale belly plates
+      const B0 = L(-0.5 * r, 0, r * 0.45), B1 = L(-0.35 * r, sw * 0.4, hz * 0.42), B2 = L(hx * 0.45 - 0.15 * r, sw * 0.8, hz * 0.76), B3 = L(hx, sw, hz);
+      tube([B0, B1, B2, B3], [r * 0.7, r * 0.62, r * 0.52, r * 0.44], MBd);
+      for (let i = 1; i < 6; i++) {
+        const k = i / 6;
+        const a = k < 0.5 ? lin(B1, B2, 1 - k * 2, k * 2) : lin(B2, B3, 2 - k * 2, k * 2 - 1);
+        ell(add3(a, L(1, 0, 0), r * 0.22), r * 0.12, r * 0.3, r * 0.14, an.face, 0.8, MBe, { bias: 1 });
+      }
+      // head + jaws
+      const hp = -0.35 + 0.3 * w - 0.25 * coil;
+      const fw = L(Math.cos(hp), 0, Math.sin(hp));
+      const Hc = add3(B3, fw, r * 0.32);
+      const open = clamp(0.08 + 0.85 * w + 0.4 * (b.cur ? an.ant : 0) - 0.6 * an.rec, 0, 1);
+      ell(Hc, r * 0.62, r * 0.42, r * 0.3, an.face, hp, MBd);
+      const jp = hp - 0.15 - open * 0.75;
+      const Jc = add3(add3(B3, L(Math.cos(jp), 0, Math.sin(jp)), r * 0.3), L(0, 0, 1), -r * 0.16);
+      if (open > 0.15) ell(add3(Hc, L(0, 0, 1), -r * 0.18), r * 0.4, r * 0.28, r * 0.14, an.face, hp - open * 0.4, MT, { glow: P.throat, bias: -2 });
+      ell(Jc, r * 0.52, r * 0.34, r * 0.16, an.face, jp, MJ);
+      // swept-back glass horns
+      for (const s of [-1, 1]) {
+        const base = add3(Hc, L(-0.1, s * 0.45, 0.6), r * 0.4);
+        poly([add3(base, L(1, 0, 0), r * 0.16), add3(base, L(-1.1, s * 0.5, 0.7), r * 0.7), add3(base, L(-1, 0, 0), r * 0.1), add3(base, L(0, 0, -1), r * 0.12)], MH, 2, 1.6);
+      }
+      for (const s of [-1, 1]) eye(add3(Hc, L(0.32, s * 0.62, 0.32), r * 0.6), r * (0.1 + 0.03 * w), L(0.55, s * 0.8, 0.4), P.eye, w > 0.2 ? 1 : blink(b));
+      // the hood: nine mirror panes behind the head; flares wide to attack, folds back to dash
+      const Hd = lin(B2, B3, 0.45, 0.55);
+      const hn = L(1, 0, 0.15), hu = L(0, 1, 0), hv = L(0, 0, 1);
+      const hOpen = clamp(0.3 + 0.75 * an.ant - 0.6 * coil + 0.3 * (ph === 1 ? 1 : 0), 0, 1.1);
+      const fold = lerp(1.25, 0.02, hOpen);
+      const tips = [];
+      for (let k = 0; k < 9; k++) {
+        const th = ((k - 4) / 4) * 1.4;
+        const dir = lin(hv, hu, Math.cos(th), Math.sin(th));
+        const sd = lin(hu, hv, Math.cos(th), -Math.sin(th));
+        const d = lin(dir, hn, Math.cos(fold), -Math.sin(fold));
+        const len = r * (1.15 + 0.4 * hOpen) * (1 - 0.2 * Math.abs(th)) * (1 + 0.04 * Math.sin(an.t * 2 + k));
+        const base = add3(add3(Hd, dir, r * 0.25), hn, -r * 0.12);
+        if (ph === 1 && (k === 1 || k === 5 || k === 7)) {
+          // a broken stub where a pane was
+          poly(pane(base, d, sd, len * 0.35, r * 0.16, 0.6), MP, -r * 0.1, 1.4);
+          continue;
+        }
+        poly(pane(base, d, sd, len, r * 0.2, 0.6), MP, -r * 0.1, 1.6);
+        poly(pane(add3(add3(base, d, len * 0.12), hn, r * 0.02), d, sd, len * 0.72, r * 0.12, 0.6), MM, -r * 0.1 + 0.5, 0);
+        tips.push(add3(base, d, len * 0.92));
+      }
+      // phase 2: broken panes orbit the head
+      if (ph === 1) {
+        for (let k = 0; k < 6; k++) {
+          const a = an.t * 0.9 + (k * TAU) / 6;
+          const p = add3(Hd, L(Math.cos(a), Math.sin(a), 0), r * 1.35);
+          p.z += Math.sin(a * 2 + k) * r * 0.35;
+          const d = L(Math.cos(a * 3), Math.sin(a * 3), 0.6);
+          const dl = Math.hypot(d.x, d.y, d.z);
+          poly(pane(p, { x: d.x / dl, y: d.y / dl, z: d.z / dl }, L(0, 0, 1), r * 0.5, r * 0.14, 0.5), MP, 0, 1.2);
+        }
+      }
+      // mirror glints along the hood
+      const tw = tips.map((p) => [SX(p), SY(p)]), tt = an.t;
+      custom(DEP(B3) + r * 2, (g) => {
+        tw.forEach(([x, y], k) => {
+          const s = Math.sin(tt * 1.7 + k * 1.9);
+          if (s > 0.6) glint(g, x, y, 7, (s - 0.6) * 2.2);
+        });
+      });
+      paint(ctx);
       ctx.restore();
-      drawSummonFx(ctx, b, C.magenta);
-      drawPhaseFx(ctx, b, inner);
+      halo(ctx, P.glow, b.x, b.y - hz, r * (1.2 + 1.4 * open), 0.25 + 0.4 * open);
+      drawSummonFx(ctx, b, P.glow);
+      drawPhaseFx(ctx, b, P.glow);
+      b.artH = hz + r * 0.9;
     },
   };
 

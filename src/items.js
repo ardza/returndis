@@ -385,7 +385,7 @@
   GR.echo_furnace = {
     name: 'Echo Furnace', role: 'attack', up: '+1% damage per 10 echoes held (max +40%).', down: 'Getting hit heats your gun by 30%.',
     on: {
-      fire(p, b) { const e = (G.run && G.run.echoes) || 0; b.dmg *= 1 + Math.min(0.4, e / 1000); },
+      fire(p, b) { const e = p.echoes || 0; b.dmg *= 1 + Math.min(0.4, e / 1000); },
       hurt(p) { G.addHeat(p, 0.3); },
     },
   };
