@@ -729,17 +729,79 @@
     ctx.restore();
   }
 
-  function drawPrompt(ctx, pr, t) {
-    const w = 380;
+  // ---------------------------------------------------------------- item lookup (by id, else by name)
+  const TERM = (k, d) => (G.TERMS && G.TERMS[k]) || d;
+  const GLITCH_V = '#b45cff', GLITCH_A = '#c8ff3c', UP_C = '#7dff8a';
+  function findByName(name) {
+    if (!name) return null;
+    const n = String(name).toLowerCase();
+    const tables = [['relic', G.RELICS], ['graft', G.GRAFTS], ['consumable', G.CONSUMABLES]];
+    for (const [kind, tb] of tables) {
+      if (!tb) continue;
+      for (const id in tb) { const nm = tb[id] && tb[id].name; if (nm && (n === nm.toLowerCase() || n.startsWith(nm.toLowerCase() + ' ('))) return { kind, id }; }
+    }
+    return null;
+  }
+  function resolveItem(o) {
+    if (!o) return null;
+    if (o.id && (o.kind || (G.GRAFTS && G.GRAFTS[o.id]) || (G.RELICS && G.RELICS[o.id]) || (G.CONSUMABLES && G.CONSUMABLES[o.id]))) {
+      const kind = o.kind || (G.GRAFTS && G.GRAFTS[o.id] ? 'graft' : G.CONSUMABLES && G.CONSUMABLES[o.id] ? 'consumable' : 'relic');
+      return { kind, id: o.id };
+    }
+    return findByName(o.name || o.title);
+  }
+  const canIcon = () => !!(G.art && G.art.modIcon);
+  function icon(ctx, x, y, size, ref, t) {
+    if (!ref || !canIcon()) return false;
+    try { G.art.modIcon(ctx, x, y, size, ref.id, { kind: ref.kind, glitched: ref.kind === 'graft', t }); return true; } catch (e) { return false; }
+  }
+  // subtle glitch treatment for a glitched-mod card
+  function glitchCard(ctx, x, y, w, h, t) {
+    const seed = Math.floor(t * 7);
+    ctx.save();
+    chamfer(ctx, x, y, w, h, 10); ctx.clip();
+    ctx.fillStyle = 'rgba(200,255,60,0.035)';
+    for (let yy = y + ((t * 30) % 4); yy < y + h; yy += 4) ctx.fillRect(x, yy, w, 1);
+    if (hash(seed * 1.3) > 0.55) {
+      const sy = y + hash(seed * 2.1) * h;
+      ctx.fillStyle = A(GLITCH_V, 0.22); ctx.fillRect(x, sy, w, 2 + hash(seed) * 3);
+      ctx.fillStyle = A(GLITCH_A, 0.25); ctx.fillRect(x + hash(seed * 4.4) * w * 0.7, sy + 4, 30 + hash(seed * 5.5) * 60, 1);
+    }
+    ctx.restore();
+    // offset edge ghosts
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    chamfer(ctx, x - 1.5, y, w, h, 10); ctx.strokeStyle = 'rgba(255,42,109,0.35)'; ctx.lineWidth = 1; ctx.stroke();
+    chamfer(ctx, x + 1.5, y, w, h, 10); ctx.strokeStyle = 'rgba(34,230,255,0.3)'; ctx.stroke();
+    ctx.restore();
+  }
+  function lineStyle(l, glitched) {
+    const m = /^\s*([+\-−])\s*(.*)$/.exec(l);
+    if (m && glitched) return m[1] === '+' ? ['▲ ' + m[2], UP_C] : ['▼ ' + m[2], C.danger];
+    return [l, C.text];
+  }
+  function drawPrompt(ctx, pr, t, cxOpt, bottomOpt) {
+    const ref = resolveItem(Object.assign({ name: pr.title }, pr));
+    const hasIcon = !!ref && canIcon();
+    const glitched = ref && ref.kind === 'graft';
+    const w = hasIcon ? 430 : 380;
+    const tx0 = hasIcon ? 92 : 16;
     const lines = [];
-    for (const l of pr.lines || []) lines.push(...wrap(ctx, l, w - 32, 13, 500));
+    for (const l of pr.lines || []) {
+      const [s0, c0] = lineStyle(l, glitched);
+      for (const q of wrap(ctx, s0, w - tx0 - 16, 13, 500)) lines.push([q, c0]);
+    }
     const shown = lines.slice(0, 5);
     const mal = !!pr.malign;
-    const h = 64 + shown.length * 17 + (mal ? 22 : 0);
-    const x = (VW() - w) / 2, y = VH() - 76 - h;
-    const acc = mal ? C.danger : C.p1;
+    const tagH = hasIcon ? 14 : 0;
+    const h = Math.max(64 + tagH + shown.length * 17, hasIcon ? 108 : 0) + (mal ? 22 : 0);
+    const cxp = cxOpt != null ? cxOpt : VW() / 2;
+    const x = cxp - w / 2, y = (bottomOpt != null ? bottomOpt : VH() - 76) - h;
+    const roleCol = ref && G.art && G.art.modRoleColor && ref.kind === 'relic' ? G.art.modRoleColor(ref.id) : null;
+    const acc = mal ? C.danger : glitched ? GLITCH_V : ref && ref.kind === 'consumable' ? (((G.CONSUMABLES || {})[ref.id] || {}).color || C.p1) : roleCol || C.p1;
     ctx.save();
-    panel(ctx, x, y, w, h, acc, { fill: C.glassHi, c: 10 });
+    panel(ctx, x, y, w, h, acc, { fill: glitched ? 'rgba(14,6,22,0.86)' : C.glassHi, c: 10 });
+    if (glitched) glitchCard(ctx, x, y, w, h, t);
     let cy = y + 24;
     if (mal) {
       ctx.save();
@@ -749,28 +811,50 @@
       ctx.strokeStyle = A(C.danger, 0.35); ctx.lineWidth = 4;
       for (let sx = -20 + ((t * 20) % 14); sx < w + 20; sx += 14) { ctx.beginPath(); ctx.moveTo(x + sx, y + 20); ctx.lineTo(x + sx + 12, y); ctx.stroke(); }
       ctx.restore();
-      txt(ctx, '⚠ MALIGN — CARRIES A FAULT', x + w / 2, y + 14, 11, '#ffd0dc', 'center', 700, 2);
+      txt(ctx, '⚠ ' + TERM('malign', 'Corrupted').toUpperCase() + ' — MAY CARRY A ' + TERM('fault', 'Fault').toUpperCase(), x + w / 2, y + 14, 11, '#ffd0dc', 'center', 700, 2);
       cy += 20;
     }
-    txt(ctx, fit(ctx, pr.title || '', w - 32, 19, 700, 1), x + 16, cy, 19, mal ? '#ffd0dc' : C.white, 'left', 700, 1);
+    if (hasIcon) {
+      const iy = cy - 12 + 42;
+      // icon bay
+      chamfer(ctx, x + 14, iy - 36, 70, 72, 8);
+      ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill();
+      ctx.strokeStyle = A(acc, 0.35); ctx.lineWidth = 1; ctx.stroke();
+      glowAt(ctx, glitched ? '#ff3df0' : acc, x + 49, iy, 16, 0.25);
+      icon(ctx, x + 49, iy, 56, ref, t);
+      const kindLabel = ref.kind === 'graft' ? TERM('graft', 'Glitched Mod') : ref.kind === 'consumable' ? 'Consumable' : TERM('relic', 'Mod');
+      const role = ref.kind === 'relic' && G.art.modRole ? '  ·  ' + G.art.modRole(ref.id).toUpperCase() : '';
+      txt(ctx, kindLabel.toUpperCase() + role, x + tx0, cy - 4, 11, glitched ? GLITCH_A : acc, 'left', 700, 2.5);
+      cy += tagH;
+    }
+    // title (with RGB ghosts when glitched)
+    const title = fit(ctx, String(pr.title || '').replace(/\s*\((glitched mod|graft)\)\s*$/i, ''), w - tx0 - 16, 19, 700, 1);
+    if (glitched) {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      const jd = hash(Math.floor(t * 9)) > 0.8 ? 2.5 : 1;
+      txt(ctx, title, x + tx0 - jd, cy, 19, 'rgba(255,42,109,0.45)', 'left', 700, 1);
+      txt(ctx, title, x + tx0 + jd, cy, 19, 'rgba(34,230,255,0.4)', 'left', 700, 1);
+      ctx.restore();
+    }
+    txt(ctx, title, x + tx0, cy, 19, mal ? '#ffd0dc' : glitched ? '#f1e4ff' : C.white, 'left', 700, 1);
     cy += 18;
-    for (const l of shown) { txt(ctx, l, x + 16, cy, 13, C.text, 'left', 500); cy += 17; }
+    for (const [l, c0] of shown) { txt(ctx, l, x + tx0, cy, 13, c0, 'left', c0 === C.text ? 500 : 600); cy += 17; }
     // footer
     const fy = y + h - 28;
     ctx.fillStyle = A(acc, 0.15);
-    ctx.fillRect(x + 12, fy - 4, w - 24, 1);
+    ctx.fillRect(x + tx0 - 4, fy - 4, w - tx0 - 8, 1);
     const price = num(pr.price);
-    let kx = x + 16;
-    const kw = keycap(ctx, kx, fy + 1, String(pr.key || 'F'), 12, mal ? C.danger : C.p1);
+    let kx = x + tx0;
+    const kw = keycap(ctx, kx, fy + 1, String(pr.key || 'F'), 12, mal ? C.danger : glitched ? GLITCH_A : C.p1);
     kx += kw + 8;
-    txt(ctx, price > 0 ? 'PURCHASE' : mal ? 'ACCEPT' : 'TAKE', kx, fy + 15, 12, C.text, 'left', 700, 2);
+    txt(ctx, price > 0 ? 'PURCHASE' : mal || glitched ? 'INSTALL' : ref && ref.kind === 'consumable' ? 'TAKE' : ref ? 'INSTALL' : 'TAKE', kx, fy + 15, 12, C.text, 'left', 700, 2);
     if (price > 0) {
       const ok = pr.canAfford !== false;
       const pc = ok ? C.gold : C.danger;
       const ps = String(price);
       txt(ctx, ps, x + w - 16, fy + 16, 16, pc, 'right', 700);
       echoGlyph(ctx, x + w - 24 - tw(ctx, ps, 16, 700), fy + 10, 6, pc);
-      if (!ok) txt(ctx, 'INSUFFICIENT ECHOES', x + w - 38 - tw(ctx, ps, 16, 700), fy + 15, 11, C.danger, 'right', 700, 1);
+      if (!ok) txt(ctx, 'NOT ENOUGH ' + TERM('money', 'echoes').toUpperCase(), x + w - 38 - tw(ctx, ps, 16, 700), fy + 15, 11, C.danger, 'right', 700, 1);
     }
     ctx.restore();
   }
@@ -2003,5 +2087,5 @@
     ctx.restore();
   }
 
-  G.ui = { hud, banner, title, terminal, locker, pause, death, win, cursor };
+  G.ui = { hud, banner, title, terminal, locker, pause, death, win, cursor, promptCard: (ctx, pr, t, cx, bottom) => { ctx.save(); drawPrompt(ctx, pr, num(t), cx, bottom); ctx.restore(); } };
 })();

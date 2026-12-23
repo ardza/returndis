@@ -3,29 +3,29 @@
 //   G.light.post(ctx, v)  screen coordinates, after the world and before the HUD
 //   G.light.quality       0 off, 1 low, 2 high
 //
-// Everything soft is accumulated in quarter-resolution buffers. The light map is composited with ONE
-// hard-light pass: a map value of 0.5 leaves the scene alone, below 0.5 multiplies it darker and above
-// 0.5 screens light on top. That gives multiply + bloom for the price of a single full-screen blend.
+// Everything soft is accumulated in quarter-resolution buffers. The finished light map M goes over the
+// scene in ONE soft-light pass, which behaves like exposure: 0.5 changes nothing, lower values dim dark
+// pixels but leave bright ones alone (so neon edges, bodies and cover stay readable in the dark), and
+// higher values lift the floor texture up to a few times its brightness instead of washing it out.
 (() => {
 'use strict';
 const G = window.G = window.G || {};
 const VW = 960, VH = 640, TAU = Math.PI * 2;
 const Q = 4, PAD = 20;                        // light buffer scale and world-px margin (covers camera shake)
 const BW = (VW + PAD * 2) / Q + 1, BH = (VH + PAD * 2) / Q + 1;
-const PW = VW / Q, PH = VH / Q;
 const LEVEL = 22;                             // drawn height of one block level (matches core)
-const LIGHT_K = 0.4;                          // how far a fully lit pixel climbs above ambient in the map
 
 // ---------------------------------------------------------------- theme moods
-// amb: brightness of unlit floor. sun: direction of the soft baked shadow blocks cast.
+// amb: colour and brightness of unlit floor (1 = as painted). shade: colour of ambient shadow.
+// gain: how far full light climbs above ambient. sun: direction of the soft baked shadow blocks cast.
 const MOODS = [
-  { amb: [0.50, 0.63, 0.57], shade: '#04120e', sun: [0.5, 0.85], pat: 'dapple', patC: '#7dffc0', patA: 0.30, patS: 620, drift: [7, 4],
+  { amb: [0.55, 0.66, 0.62], gain: 0.44, shade: '#020c0a', sun: [0.5, 0.85], pat: 'dapple', patC: '#7dffc0', patA: 0.30, patS: 620, drift: [7, 4],
     fog: '#3f8f78', fogA: 0.17, fog2: '#9fd66b', ray: '#8dffc4', rayA: 0.055,
     lights: [['#8bff5a', 150], ['#3dffc0', 170], ['#c8ff6a', 120], ['#ff9a4a', 130]], mote: ['#c6ffb0', '#8dffd2'], moteV: [5, -13] },
-  { amb: [0.64, 0.54, 0.55], shade: '#120812', sun: [0.95, 0.55], pat: 'caustic', patC: '#ffb45a', patA: 0.20, patS: 760, drift: [5, 9],
+  { amb: [0.66, 0.59, 0.64], gain: 0.42, shade: '#0a0410', sun: [0.95, 0.55], pat: 'caustic', patC: '#ffb45a', patA: 0.20, patS: 760, drift: [5, 9],
     fog: '#b8763c', fogA: 0.14, fog2: '#d07a8a', ray: '#ffd08a', rayA: 0.05,
     lights: [['#ffb64a', 170], ['#ff7ab0', 120], ['#6ad8ff', 130], ['#ffd98a', 150]], mote: ['#ffe2ac', '#ffc9d6'], moteV: [-20, 7] },
-  { amb: [0.49, 0.53, 0.76], shade: '#05041a', sun: [-0.35, 0.85], pat: 'caustic', patC: '#6fb4ff', patA: 0.42, patS: 440, drift: [11, 8],
+  { amb: [0.55, 0.60, 0.76], gain: 0.44, shade: '#02021a', sun: [-0.35, 0.85], pat: 'caustic', patC: '#6fb4ff', patA: 0.42, patS: 440, drift: [11, 8],
     fog: '#4650b4', fogA: 0.18, fog2: '#2f9fb0', ray: '#8fb8ff', rayA: 0.07,
     lights: [['#7a6bff', 170], ['#3fd8ff', 150], ['#d06bff', 140], ['#5affd8', 120]], mote: ['#bcd4ff', '#a8fff0'], moteV: [3, -18] },
 ];
@@ -61,7 +61,8 @@ function maskCanvas(w, h, fn) {                // white canvas whose alpha is fn
 let R = null;
 function init() {
   const mk = (w, h) => { const c = canvas(w, h), g = c.getContext('2d'); return { c, g }; };
-  R = { L: mk(BW, BH), M: mk(BW, BH), A: mk(BW, BH), B: mk(BW, BH), P: mk(PW, PH), room: mk(8, 8), soft: mk(8, 8), tints: new Map() };
+  R = { L: mk(BW, BH), M: mk(BW, BH), U: mk(BW * 2, BH * 2), A: mk(BW, BH), B: mk(BW, BH), F: mk(BW / 2, BH / 2), grid: mk(GX, GY), room: mk(8, 8), soft: mk(8, 8), tints: new Map() };
+  R.gridData = R.grid.g.createImageData(GX, GY);
   // round falloff
   R.dot = maskCanvas(64, 64, (x, y) => { const d = Math.hypot(x - 31.5, y - 31.5) / 31.5; return d >= 1 ? 0 : Math.pow(1 - d * d, 2.1) * (0.72 + 0.28 * (1 - d)); });
   // torch cone, apex at (0, 64) pointing +x
@@ -71,9 +72,9 @@ function init() {
   });
   R.noise = noiseTile(128);
   R.pats = { caustic: causticTile(128), dapple: dappleTile(R.noise) };
-  // edge vignettes for post
-  const vig = (p, q) => maskCanvas(PW, PH, (x, y) => { const u = Math.abs(x / PW * 2 - 1), w = Math.abs(y / PH * 2 - 1); return smooth(p, q, Math.pow(Math.pow(u, 3) + Math.pow(w, 3), 1 / 3)); });
-  R.vig = vig(0.72, 1.3); R.edge = vig(0.72, 1.12);
+  // screen-edge falloffs: corner darkening and the low-health pulse
+  const vig = (W, H, p, q) => maskCanvas(W, H, (x, y) => { const u = Math.abs((x + 0.5) / W * 2 - 1), w = Math.abs((y + 0.5) / H * 2 - 1); return smooth(p, q, Math.pow(Math.pow(u, 3) + Math.pow(w, 3), 1 / 3)); });
+  R.vig = vig(BW, BH, 0.72, 1.25); R.edge = vig(VW / 2, VH / 2, 0.74, 1.12);
 }
 function noiseTile(n) {                        // tileable fractal noise as alpha
   const r = rng(77), oct = [4, 8, 16, 32].map(s => { const g = []; for (let i = 0; i < s * s; i++) g.push(r()); return [s, g]; });
@@ -81,24 +82,19 @@ function noiseTile(n) {                        // tileable fractal noise as alph
     return (v(i, j) * (1 - fx) + v(i + 1, j) * fx) * (1 - fy) + (v(i, j + 1) * (1 - fx) + v(i + 1, j + 1) * fx) * fy; };
   return maskCanvas(n, n, (x, y) => { let s = 0, w = 0.5; for (const [k, g] of oct) { s += at(k, g, x, y) * w; w *= 0.5; } return smooth(0.28, 0.72, s); });
 }
-function gray(n, fn) {
-  const c = canvas(n, n), g = c.getContext('2d'), d = g.createImageData(n, n), a = d.data;
-  for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < n; x++, i += 4) { a[i] = a[i + 1] = a[i + 2] = clamp(fn(x, y), 0, 1) * 255; a[i + 3] = 255; }
-  g.putImageData(d, 0, 0); return c;
-}
+const lerp = (a, b, t) => a + (b - a) * t;
 function causticTile(n) {                      // tileable web of bright refraction lines
-  return gray(n, (x, y) => {
-    const px = x / n * TAU, py = y / n * TAU; let ix = px, iy = py, c = 1;
-    for (let k = 0; k < 4; k++) {
-      const t = 3.7 * (1 - 3.5 / (k + 1)), nx = px + Math.cos(t - ix) + Math.sin(t + iy), ny = py + Math.sin(t - iy) + Math.cos(t + ix); ix = nx; iy = ny;
-      c += 1 / Math.max(0.01, Math.hypot((px + 7) / (Math.sin(ix + t) / 0.02 || 1e-6) * 0 + Math.sin(ix + t) * 1.6, Math.cos(iy + t) * 1.6)) * 0.55;
-    }
-    return 0.12 + 0.88 * smooth(2.6, 6.2, c);
+  const r = rng(9), pts = []; for (let i = 0; i < 15; i++) pts.push([r() * n, r() * n]);
+  const wrap = d => { d = Math.abs(d) % n; return d > n / 2 ? n - d : d; };
+  return maskCanvas(n, n, (x, y) => {
+    const X = x + 5 * Math.sin(y / n * TAU * 2) + 3 * Math.sin(x / n * TAU * 3 + 1), Y = y + 5 * Math.sin(x / n * TAU * 2 + 2) + 3 * Math.cos(y / n * TAU * 3);
+    let a = 1e9, b = 1e9; for (const p of pts) { const d = Math.hypot(wrap(X - p[0]), wrap(Y - p[1])); if (d < a) { b = a; a = d; } else if (d < b) b = d; }
+    const e = b - a; return 0.1 + 0.62 * Math.exp(-e * 0.22) + 0.28 * Math.exp(-e * 0.9);
   });
 }
 function dappleTile(noise) {                   // canopy light: blotches with soft gaps
   const n = noise.width, a = noise.getContext('2d').getImageData(0, 0, n, n).data;
-  return gray(n, (x, y) => 0.1 + 0.9 * smooth(0.42, 0.78, a[(y * n + x) * 4 + 3] / 255));
+  return maskCanvas(n, n, (x, y) => lerp(0.08, 1, smooth(0.35, 0.8, a[(y * n + x) * 4 + 3] / 255)));
 }
 function tint(mask, name, color) {             // colourised copy of a mask, cached per colour
   const key = name + color; let c = R.tints.get(key); if (c) return c;
@@ -108,41 +104,44 @@ function tint(mask, name, color) {             // colourised copy of a mask, cac
   R.tints.set(key, c); return c;
 }
 const dot = color => tint(R.dot, 'd', color || '#ffffff');
+const pats = new Map();                        // CanvasPattern per image: one fill covers any area without seams
 function tile(g, img, size, ox, oy, w, h) {    // cover w x h with a repeating image, size in buffer px
-  for (let y = -mod(oy, size); y < h; y += size) for (let x = -mod(ox, size); x < w; x += size) g.drawImage(img, x, y, size, size);
+  let p = pats.get(img); if (!p) { if (pats.size > 30) pats.clear(); pats.set(img, p = g.createPattern(img, 'repeat')); }
+  const k = size / img.width; ox = mod(ox, size); oy = mod(oy, size);
+  g.save(); g.setTransform(k, 0, 0, k, -ox, -oy); g.fillStyle = p; g.fillRect(ox / k, oy / k, w / k, h / k); g.restore();
 }
 
 // ---------------------------------------------------------------- baked room ambience
-// Quarter-res map of the whole room at half scale (0.5 = neutral), rebuilt when the room changes.
+// Quarter-res map of the whole room holding ambient shade and sun, drawn over the flat ambient; rebuilt when the room changes.
 let baked = null, props = [];
 function bake(room, ti, mood) {
   const w = num(room.w, VW), h = num(room.h, VH), obs = arr(room.obstacles), W = Math.ceil(w / Q), H = Math.ceil(h / Q);
   const { c, g } = R.room, s = R.soft, r = rng((num(room.seed, 1) | 0) + 31);
   c.width = W; c.height = H;
-  const amb = k => `rgb(${mood.amb.map(v => Math.round(clamp(v * k, 0, 1) * 127.5)).join()})`;
-  g.fillStyle = amb(1); g.fillRect(0, 0, W, H);
   g.save(); g.scale(1 / Q, 1 / Q);
-  // broad uneven light so large floors are not flat
-  g.globalAlpha = 0.16; g.fillStyle = mood.shade;
-  for (let i = 0; i < 5; i++) { const R0 = 260 + r() * 260, x = r() * w, y = r() * h; g.drawImage(tint(R.dot, 'd', mood.shade), x - R0, y - R0, R0 * 2, R0 * 2); }
-  g.globalAlpha = 1;
-  if (ti === 1) shafts(g, w, h, r);
+  for (let i = 0; i < 5; i++) {                // broad uneven light so large floors are not flat
+    const R0 = 260 + r() * 260, x = r() * w, y = r() * h; g.globalAlpha = 0.2; g.drawImage(tint(R.dot, 'd', mood.shade), x - R0, y - R0, R0 * 2, R0 * 2);
+  }
   // soft layer: wall falloff, contact shade and sun shadows of blocks, drawn tiny and scaled up
-  s.c.width = Math.ceil(W / 2.5); s.c.height = Math.ceil(H / 2.5);
-  const sg = s.g; sg.save(); sg.scale(s.c.width / w, s.c.height / h); sg.fillStyle = mood.shade;
-  sg.globalAlpha = 0.5; sg.fillRect(0, 0, w, 30); sg.fillRect(0, h - 30, w, 30); sg.fillRect(0, 30, 30, h - 60); sg.fillRect(w - 30, 30, 30, h - 60);
-  sg.globalAlpha = 0.28; sg.fillRect(40, 40, w - 80, 22); sg.fillRect(40, 62, 14, h - 102); sg.fillRect(w - 54, 62, 14, h - 102);
+  const sw = Math.ceil(W / 2.5), sh = Math.ceil(H / 2.5), sg = s.g; s.c.width = sw; s.c.height = sh;
+  sg.save(); sg.scale(sw / w, sh / h); sg.fillStyle = mood.shade;
+  sg.globalAlpha = 0.4; sg.fillRect(0, 0, w, 26); sg.fillRect(0, h - 26, w, 26); sg.fillRect(0, 26, 26, h - 52); sg.fillRect(w - 26, 26, 26, h - 52);
+  sg.globalAlpha = 0.25; sg.fillRect(40, 40, w - 80, 22); sg.fillRect(40, 62, 14, h - 102); sg.fillRect(w - 54, 62, 14, h - 102);
   for (const o of obs) {
     const lv = clamp(num(o.level, 2), 1, 3), dx = mood.sun[0] * LEVEL * lv * 1.1, dy = mood.sun[1] * LEVEL * lv * 1.1;
-    sg.globalAlpha = 0.42; sg.beginPath(); hull(sg, o, o.x + o.w / 2 - dx * 1e3, o.y + o.h / 2 - dy * 1e3, Math.hypot(dx, dy)); sg.fill();
-    sg.globalAlpha = 0.35; sg.fillRect(o.x - 9, o.y - 9, o.w + 18, o.h + 20);
+    sg.globalAlpha = 0.36; sg.beginPath(); hull(sg, o, o.x + o.w / 2 - dx * 1e3, o.y + o.h / 2 - dy * 1e3, Math.hypot(dx, dy)); sg.fill();
+    sg.globalAlpha = 0.3; sg.fillRect(o.x - 9, o.y - 9, o.w + 18, o.h + 20);
   }
-  sg.restore(); g.imageSmoothingEnabled = true; g.drawImage(s.c, 0, 0, w, h);
-  // blocks always sit a little brighter than the floor so cover reads instantly
+  sg.restore(); g.globalAlpha = 1; g.imageSmoothingEnabled = true; g.drawImage(s.c, 0, 0, w, h);
+  if (ti === 1) {                              // sun patches on the floor
+    s.c.width = W; s.c.height = H; sg.save(); sg.scale(1 / Q, 1 / Q); shafts(sg, w, h, r); sg.restore();
+    g.globalAlpha = 0.4; g.drawImage(s.c, 0, 0, w, h);
+  }
+  // blocks always sit a little brighter than the floor so cover reads instantly, low ones most of all
+  g.fillStyle = '#ffffff';
   for (const o of obs) {
-    const lv = clamp(num(o.level, 2), 1, 3), T = LEVEL * lv;
-    g.fillStyle = amb(lv === 1 ? 1.5 : 1.3); g.fillRect(o.x, o.y - T, o.w, o.h);
-    g.fillStyle = amb(lv === 1 ? 1.18 : 0.98); g.fillRect(o.x, o.y + o.h - T, o.w, T);
+    const lv = clamp(num(o.level, 2), 1, 3), T = LEVEL * lv; g.clearRect(o.x, o.y - T, o.w, o.h + T);
+    g.globalAlpha = lv === 1 ? 0.14 : 0.07; g.fillRect(o.x, o.y - T, o.w, o.h); g.globalAlpha = lv === 1 ? 0.06 : 0.02; g.fillRect(o.x, o.y + o.h - T, o.w, T);
   }
   g.restore();
   // seeded ambient lights live on the walls and at the feet of blocks, never in open floor
@@ -160,17 +159,16 @@ function bake(room, ti, mood) {
   baked = { room, ti, n: obs.length, w, h, W, H };
 }
 function shafts(g, w, h, r) {                  // sun through broken panes: slanted patches split by mullions
-  g.globalCompositeOperation = 'lighter'; const n = 3 + Math.floor(r() * 2);
+  const n = 3 + Math.floor(r() * 2);
   for (let i = 0; i < n; i++) {
-    const x = w * (i + 0.25 + r() * 0.5) / n - 60, y = h * (0.08 + r() * 0.5), pw = 34 + r() * 26, len = 190 + r() * 170, panes = 2 + Math.floor(r() * 2);
+    const x = w * (i + 0.25 + r() * 0.5) / n - 60, y = h * (0.08 + r() * 0.5), pw = 34 + r() * 26, len = 190 + r() * 170, panes = 2 + Math.floor(r() * 2), sl = len * 0.55;
     for (let k = 0; k < panes; k++) {
-      const px = x + k * (pw + 9), gr = g.createLinearGradient(0, y, 0, y + len); const col = r() < 0.2 ? '110,80,84' : '118,82,34';
-      gr.addColorStop(0, `rgba(${col},0)`); gr.addColorStop(0.18, `rgba(${col},0.62)`); gr.addColorStop(0.7, `rgba(${col},0.42)`); gr.addColorStop(1, `rgba(${col},0)`);
-      g.fillStyle = gr; const sl = len * 0.55;
-      for (const [grow, al] of [[5, 0.35], [2, 0.35], [-1, 0.5]]) { g.globalAlpha = al; g.beginPath(); g.moveTo(px - grow, y); g.lineTo(px + pw + grow, y); g.lineTo(px + pw + sl + grow, y + len); g.lineTo(px + sl - grow, y + len); g.fill(); }
+      const px = x + k * (pw + 11), gr = g.createLinearGradient(0, y, 0, y + len), col = r() < 0.2 ? '255,170,190' : '255,196,96';
+      gr.addColorStop(0, `rgba(${col},0)`); gr.addColorStop(0.18, `rgba(${col},0.9)`); gr.addColorStop(0.65, `rgba(${col},0.6)`); gr.addColorStop(1, `rgba(${col},0)`);
+      g.fillStyle = gr;
+      for (const [grow, al] of [[5, 0.25], [2, 0.35], [-1, 0.6]]) { g.globalAlpha = al; g.beginPath(); g.moveTo(px - grow, y); g.lineTo(px + pw + grow, y); g.lineTo(px + pw + sl + grow, y + len); g.lineTo(px + sl - grow, y + len); g.fill(); }
     }
   }
-  g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
 }
 
 // ---------------------------------------------------------------- shadows
@@ -186,19 +184,22 @@ function hull(g, o, lx, ly, len) {
   if (ly < y1) edge(x0, y1, x1, y1);
   if (lx > x0) edge(x0, y0, x0, y1);
 }
-const JIT2 = [[0, -8], [7, 4], [-7, 4]], JIT1 = [[0, 0]];
+function inBeam(o, x, y, aim) {
+  const cx = o.x + o.w / 2 - x, cy = o.y + o.h / 2 - y, d = Math.hypot(cx, cy) || 1, half = Math.asin(Math.min(1, Math.hypot(o.w, o.h) / 2 / d));
+  let a = Math.atan2(cy, cx) - aim; a = Math.abs(a - Math.round(a / TAU) * TAU); return a < 0.47 + half;
+}
 // Light a player throws, with blocks and enemies carved out of it. Result is added to L.
 function playerLight(p, v, view, q, t) {
   const A = R.A.g, B = R.B.g, L = R.L.g, x = p.x, y = p.y - num(p.z, 0) * 0.5, aim = num(p.aim, 0), col = p.color || '#7ff7ff';
   const dim = p.downed ? 0.45 + 0.2 * Math.sin(t * 5) : 1, reach = 480;
   A.globalCompositeOperation = 'source-over'; A.setTransform(1, 0, 0, 1, 0, 0); A.clearRect(0, 0, BW, BH);
-  A.setTransform(1 / Q, 0, 0, 1 / Q, -view.x / Q, -view.y / Q); A.globalCompositeOperation = 'lighter';
-  A.globalAlpha = 0.62 * dim; A.drawImage(dot(mixWhite(col, 0.45)), x - 235, y - 235, 470, 470);
+  A.setTransform(1 / Q, 0, 0, 1 / Q, -view.x / Q, -view.y / Q); A.globalCompositeOperation = 'screen';   // screen: overlaps saturate softly and keep their hue
+  A.globalAlpha = 0.72 * dim; A.drawImage(dot(mixWhite(col, 0.16)), x - 235, y - 235, 470, 470);
   if (!p.downed) {
-    A.save(); A.translate(x, y); A.rotate(aim); A.globalAlpha = 0.95;
-    A.drawImage(tint(R.cone, 'c', mixWhite(col, 0.4)), 2, -reach / 2, reach, reach); A.restore();
+    A.save(); A.translate(x, y); A.rotate(aim); A.globalAlpha = 1;
+    A.drawImage(tint(R.cone, 'c', mixWhite(col, 0.2)), 2, -reach / 2, reach, reach); A.restore();
     const s = num(p.sinceFire, 9);
-    if (s < 0.06) { const m = 1 - s / 0.06, r = 120 + 50 * m; A.globalAlpha = 0.3 + 0.35 * m; A.drawImage(dot(mixWhite(p.bulletColor || col, 0.3)), x + Math.cos(aim) * 26 - r, y + Math.sin(aim) * 26 - r, r * 2, r * 2); }
+    if (s < 0.06) { const m = 1 - s / 0.06, r = 120 + 50 * m; A.globalAlpha = 0.3 + 0.35 * m; A.drawImage(dot(mixWhite(p.bulletColor || col, 0.15)), x + Math.cos(aim) * 26 - r, y + Math.sin(aim) * 26 - r, r * 2, r * 2); }
   }
   A.globalAlpha = 1;
   B.setTransform(1, 0, 0, 1, 0, 0); B.globalAlpha = 1; B.globalCompositeOperation = 'copy'; B.drawImage(R.A.c, 0, 0);
@@ -215,14 +216,18 @@ function playerLight(p, v, view, q, t) {
   // blocks from far to near, so a near block shades the ones behind it but not itself
   const list = []; for (const o of arr(v.room.obstacles)) {
     const nx = clamp(x, o.x, o.x + o.w), ny = clamp(y, o.y, o.y + o.h), d = Math.hypot(nx - x, ny - y);
-    if (d > 0 && d < reach) list.push([d, o]);
+    // skip blocks that neither the round lamp nor the torch beam can reach
+    if (d > 0 && d < reach && (d < 225 || (!p.downed && inBeam(o, x, y, aim)))) list.push([d, o]);
   }
   list.sort((a, b) => b[0] - a[0]);
-  const jit = q > 1 ? JIT2 : JIT1, ax = view.x, ay = view.y;
+  const ax = view.x, ay = view.y;
   for (const [d, o] of list) {
     const lv = clamp(num(o.level, 2), 1, 3), T = LEVEL * lv, low = lv === 1, len = low ? 34 + Math.min(40, d * 0.14) : 560;
-    B.globalCompositeOperation = 'destination-out'; B.globalAlpha = low ? (q > 1 ? 0.34 : 0.65) : (q > 1 ? 0.52 : 0.85);
-    for (const [jx, jy] of jit) { B.beginPath(); hull(B, o, x + jx, y + jy, len); B.fill(); }
+    B.globalCompositeOperation = 'destination-out'; B.globalAlpha = low ? (q > 1 ? 0.45 : 0.65) : (q > 1 ? 0.62 : 0.85);
+    if (q > 1) {                                // two offset copies make a soft penumbra
+      const ca = Math.atan2(o.y + o.h / 2 - y, o.x + o.w / 2 - x), jx = -Math.sin(ca) * 6, jy = Math.cos(ca) * 6;
+      B.beginPath(); hull(B, o, x + jx, y + jy, len); B.fill(); B.beginPath(); hull(B, o, x - jx, y - jy, len); B.fill();
+    } else { B.beginPath(); hull(B, o, x, y, len); B.fill(); }
     // the block itself catches the light: top always, front face only when lit from below
     const sx = (o.x - ax) / Q, sw = o.w / Q, sy = (o.y - T - ay) / Q, topH = o.h / Q, face = T / Q;
     if (sx + sw < 0 || sy + topH + face < 0 || sx > BW || sy > BH) continue;
@@ -235,27 +240,32 @@ function playerLight(p, v, view, q, t) {
 }
 
 // ---------------------------------------------------------------- bullets as lights
-const CELL = 40, GX = Math.ceil((VW + PAD * 2) / CELL) + 1, GY = Math.ceil((VH + PAD * 2) / CELL) + 1;
-const cn = new Uint16Array(GX * GY), cx = new Float32Array(GX * GY), cy = new Float32Array(GX * GY), cr = new Float32Array(GX * GY), cc = new Array(GX * GY);
-function bulletLights(g, list, view, colorOf, rOf, gain, cap) {
-  const n = list.length; if (!n) return;
-  if (n <= cap) {
-    g.globalAlpha = gain;
-    for (let i = 0; i < n; i++) { const b = list[i]; if (!b || !(b.x > view.x && b.x < view.x + view.w && b.y > view.y && b.y < view.y + view.h)) continue; const r = rOf(b); g.drawImage(dot(colorOf(b)), b.x - r, b.y - r, r * 2, r * 2); }
-    return;
-  }
-  cn.fill(0); cx.fill(0); cy.fill(0); cr.fill(0);   // crowded: one light per grid cell at the average position
-  for (let i = 0; i < n; i++) {
-    const b = list[i]; if (!b) continue; const X = (b.x - view.x) / CELL | 0, Y = (b.y - view.y) / CELL | 0;
-    if (!(b.x >= view.x && b.y >= view.y && X < GX && Y < GY)) continue;
-    const k = Y * GX + X; cn[k]++; cx[k] += b.x; cy[k] += b.y; cr[k] += rOf(b); cc[k] = colorOf(b);
-  }
-  for (let k = 0; k < cn.length; k++) {
-    const m = cn[k]; if (!m) continue; const r = cr[k] / m * (1 + 0.12 * Math.min(4, m - 1));
-    g.globalAlpha = Math.min(0.7, gain * (1 + 0.35 * (m - 1))); g.drawImage(dot(cc[k]), cx[k] / m - r, cy[k] / m - r, r * 2, r * 2);
+// Every bullet is splatted with a smooth 3x3 kernel into a tiny colour grid that is stretched over the
+// light map. Cost barely depends on the count, nothing is dropped, and lights never pop between cells.
+const CELL = 22, GX = Math.ceil((VW + PAD * 2) / CELL) + 4, GY = Math.ceil((VH + PAD * 2) / CELL) + 4;
+const acc = new Float32Array(GX * GY * 4), rgbs = new Map(), wx = [0, 0, 0], wy = [0, 0, 0];
+function rgbOf(c) {
+  let p = rgbs.get(c); if (p) return p;
+  p = hex3(c); if (!p) { const g = R.soft.g; g.fillStyle = '#ffffff'; g.fillStyle = c || '#ffffff'; const f = String(g.fillStyle), m = f.match(/[\d.]+/g); p = hex3(f) || (m && m.length > 2 ? [+m[0], +m[1], +m[2]] : [255, 255, 255]); }
+  if (rgbs.size > 300) rgbs.clear(); rgbs.set(c, p); return p;
+}
+function splat(list, view, gain, size) {
+  for (let i = 0; i < list.length; i++) {
+    const b = list[i]; if (!b) continue; const X = (b.x - view.x) / CELL + 1.5, Y = (b.y - view.y) / CELL + 1.5, i0 = Math.floor(X), j0 = Math.floor(Y);
+    if (!(i0 > 0 && j0 > 0 && i0 < GX - 1 && j0 < GY - 1)) continue;
+    const u = X - i0 - 0.5, w = Y - j0 - 0.5, c = rgbOf(b.c || b.color), a = gain * (0.55 + num(b.r || b.size, size) / size * 0.45) * (b.delay > 0 ? 0.5 : 1);
+    wx[0] = 0.5 * (0.5 - u) * (0.5 - u); wx[1] = 0.75 - u * u; wx[2] = 0.5 * (0.5 + u) * (0.5 + u);
+    wy[0] = 0.5 * (0.5 - w) * (0.5 - w); wy[1] = 0.75 - w * w; wy[2] = 0.5 * (0.5 + w) * (0.5 + w);
+    for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) { const k = ((j0 + y - 1) * GX + i0 + x - 1) * 4, m = a * wx[x] * wy[y]; acc[k] += c[0] * m; acc[k + 1] += c[1] * m; acc[k + 2] += c[2] * m; acc[k + 3] += m; }
   }
 }
-const ebC = b => b.c || b.color, ebR = b => 26 + num(b.r, 5) * 4.5, pbC = b => b.color || b.c, pbR = b => 30 + num(b.size, 3) * 5;
+function bulletLights(L, eb, pb, view) {
+  if (!eb.length && !pb.length) return;
+  acc.fill(0); splat(eb, view, 0.95, 6); splat(pb, view, 0.75, 3);
+  const d = R.gridData.data;
+  for (let k = 0; k < acc.length; k += 4) { const m = acc[k + 3]; if (m < 0.004) { d[k + 3] = 0; continue; } d[k] = acc[k] / m; d[k + 1] = acc[k + 1] / m; d[k + 2] = acc[k + 2] / m; d[k + 3] = 215 * (1 - Math.exp(-m)); }
+  R.grid.g.putImageData(R.gridData, 0, 0); L.globalAlpha = 1; L.drawImage(R.grid.c, view.x - CELL, view.y - CELL, GX * CELL, GY * CELL);
+}
 
 // ---------------------------------------------------------------- draw
 function drawLight(ctx, v) {
@@ -270,15 +280,15 @@ function drawLight(ctx, v) {
   const L = R.L.g, M = R.M.g;
 
   // --- moving pattern (canopy dapple, glass refraction, underwater caustics)
-  L.setTransform(1, 0, 0, 1, 0, 0); L.globalAlpha = 1; L.globalCompositeOperation = 'source-over'; L.fillStyle = '#000'; L.fillRect(0, 0, BW, BH);
+  L.setTransform(1, 0, 0, 1, 0, 0); L.globalAlpha = 1; L.globalCompositeOperation = 'source-over'; L.clearRect(0, 0, BW, BH);
   if (q > 1) {
     const g = R.A.g, S = mood.patS / Q, img = R.pats[mood.pat], ox = view.x / Q, oy = view.y / Q, dx = mood.drift[0] * t / Q, dy = mood.drift[1] * t / Q;
-    g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; tile(g, img, S, ox + dx, oy + dy, BW, BH);
-    g.globalCompositeOperation = 'multiply'; tile(g, img, S * 0.83, ox - dy + 31, oy + dx * 0.8 + 17, BW, BH);
-    g.fillStyle = mood.patC; g.fillRect(0, 0, BW, BH);
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'copy'; tile(g, img, S, ox + dx, oy + dy, BW, BH);
+    g.globalCompositeOperation = 'destination-in'; tile(g, img, S * 0.83, ox - dy + 31, oy + dx * 0.8 + 17, BW, BH);
+    g.globalCompositeOperation = 'source-in'; g.fillStyle = mood.patC; g.fillRect(0, 0, BW, BH);
     L.globalAlpha = mood.patA; L.drawImage(R.A.c, 0, 0);
   }
-  L.setTransform(1 / Q, 0, 0, 1 / Q, -view.x / Q, -view.y / Q); L.globalCompositeOperation = 'lighter';
+  L.setTransform(1 / Q, 0, 0, 1 / Q, -view.x / Q, -view.y / Q); L.globalCompositeOperation = 'screen';
   const glow = (c, x, y, r, a) => { if (a > 0.01 && vis(x, y, r)) { L.globalAlpha = Math.min(1, a); L.drawImage(dot(c), x - r, y - r, r * 2, r * 2); } };
 
   // --- the room
@@ -297,30 +307,36 @@ function drawLight(ctx, v) {
 
   // --- the fight
   for (const p of arr(v.players)) if (p) playerLight(p, v, view, q, t);
-  L.globalCompositeOperation = 'lighter';
-  const eb = arr(v.ebul), pb = arr(v.pbul), crowd = 1 / (1 + (eb.length + pb.length) / 260);
-  bulletLights(L, eb, view, ebC, ebR, 0.2 + 0.3 * crowd, q > 1 ? 90 : 30);
-  bulletLights(L, pb, view, pbC, pbR, 0.16 + 0.24 * crowd, q > 1 ? 60 : 24);
+  bulletLights(L, arr(v.ebul), arr(v.pbul), view);
   for (const e of arr(v.enemies)) {
     if (!e || e.dead) continue; const r = num(e.r, 12), c = e.color || (e.def && e.def.color) || '#ff4f7b';
     const born = e.spawnT > 0 ? clamp(1 - e.spawnT / (e.isBoss ? 1.8 : 0.9), 0.1, 1) : 1;
-    if (e.isBoss) { glow(c, e.x, e.y, r * 8.5 + 10 * Math.sin(t * 2.4), 0.8 * born); glow('#ffffff', e.x, e.y, r * 2.6, 0.35 * born); }
-    else { glow(c, e.x, e.y, (48 + r * 4.4) * (e.elite ? 1.25 : 1), 0.62 * born); glow('#ffffff', e.x, e.y, 22 + r * 1.5, 0.3 * born); }
+    if (e.isBoss) { glow(c, e.x, e.y, r * 8.5 + 10 * Math.sin(t * 2.4), 0.8 * born); }
+    else { glow(c, e.x, e.y, (48 + r * 4.4) * (e.elite ? 1.25 : 1), 0.62 * born); }
   }
   let ns = 0; for (const s of arr(v.shocks)) {
     if (!s || ++ns > 14) break; const k = 1 - clamp(num(s.t, 0) / (num(s.dur, 0.25) || 0.25), 0, 1), r = clamp(num(s.max, 60) * 2.4, 60, 420);
     glow(mixWhite(s.c || '#ffd9a0', 0.25), s.x, s.y, r, 0.85 * k * Math.sqrt(k));
   }
 
-  // --- ambient + lights into one map
-  M.setTransform(1, 0, 0, 1, 0, 0); M.globalAlpha = 1; M.globalCompositeOperation = 'source-over';
-  M.fillStyle = `rgb(${mood.amb.map(a => Math.round(a * 52)).join()})`; M.fillRect(0, 0, BW, BH); M.drawImage(R.room.c, -view.x / Q, -view.y / Q);
-  // darken the ambient at the screen corners here, not in post, so anything lit there stays bright
-  M.globalAlpha = 0.34; M.drawImage(tint(R.vig, 'v', mood.shade), 0, 0, BW, BH);
-  M.globalCompositeOperation = 'lighter'; M.globalAlpha = LIGHT_K; M.drawImage(R.L.c, 0, 0);
+  // --- ambient, shade, haze, then every light on top
+  M.setTransform(1, 0, 0, 1, 0, 0); M.globalCompositeOperation = 'source-over'; M.globalAlpha = 1;
+  M.fillStyle = `rgb(${mood.amb.map(a => Math.round(a * 127.5)).join()})`; M.fillRect(0, 0, BW, BH); M.drawImage(R.room.c, -view.x / Q, -view.y / Q);
+  // corners darken here rather than in post: lights cut through it and bullets are never dimmed by it
+  M.globalAlpha = 0.5; M.drawImage(tint(R.vig, 'v', mood.shade), 0, 0);
+  const F = R.F.g, FS = 350 / Q; F.globalCompositeOperation = 'copy'; F.globalAlpha = mood.fogA;
+  tile(F, tint(R.noise, 'n', mood.fog), FS, (view.x + t * 9) / Q / 2, (view.y + t * 4 + Math.sin(t * 0.3) * 12) / Q / 2, R.F.c.width, R.F.c.height);
+  if (q > 1) { F.globalCompositeOperation = 'source-over'; F.globalAlpha = mood.fogA * 0.4; tile(F, tint(R.noise, 'n', mood.fog2), FS * 1.5, (num(cam.x, 0) * 1.3 - t * 14) / Q / 2 + 30, (num(cam.y, 0) * 1.3 + t * 5) / Q / 2 + 12, R.F.c.width, R.F.c.height); }
+  M.globalCompositeOperation = 'lighter'; M.globalAlpha = 0.6; M.drawImage(R.F.c, 0, 0, R.F.c.width * 2, R.F.c.height * 2);
+  M.globalAlpha = mood.gain; M.drawImage(R.L.c, 0, 0);
+  if (q > 1) rays(M, mood, ti, t, num(cam.x, 0));
+  // smooth 2x step first: on CPU canvases a filtered full-screen stretch costs four times a plain one
+  const U = R.U; U.g.globalCompositeOperation = 'copy'; U.g.drawImage(R.M.c, 0, 0, U.c.width, U.c.height);
+  let K = 1; try { const m = ctx.getTransform(); K = Math.hypot(m.a, m.b) || 1; } catch (e) {}
   ctx.save();
-  ctx.globalAlpha = 1; ctx.shadowBlur = 0; ctx.imageSmoothingEnabled = true; ctx.globalCompositeOperation = 'hard-light';
-  ctx.drawImage(R.M.c, view.x, view.y, view.w, view.h);
+  ctx.globalAlpha = 1; ctx.shadowBlur = 0; ctx.globalCompositeOperation = 'soft-light'; ctx.imageSmoothingEnabled = q > 1 && K > 1.3;
+  ctx.drawImage(U.c, view.x, view.y, view.w, view.h);
+  ctx.imageSmoothingEnabled = true;
   ctx.globalCompositeOperation = 'lighter';
   rims(ctx, v, view);
   for (const s of props) {                      // the little growths / shards the ambient lights come from
@@ -351,31 +367,22 @@ function rims(ctx, v, view) {
 }
 
 // ---------------------------------------------------------------- post
-const motes = []; { const r = rng(4242); for (let i = 0; i < 46; i++) motes.push({ x: r() * 2000, y: r() * 2000, d: r(), ph: r() * TAU, s: r(), big: i < 9 }); }
+const motes = []; { const r = rng(4242); for (let i = 0; i < 38; i++) motes.push({ x: r() * 2000, y: r() * 2000, d: r(), ph: r() * TAU, s: r(), big: i < 8 }); }
 function drawPost(ctx, v) {
   if (!v) return; const q = API.quality | 0; if (!R) init();
   const ti = mod(num(v.themeIndex, 0) | 0, MOODS.length), mood = MOODS[ti], cam = v.cam || { x: 0, y: 0 }, t = num(v.t, 0), cxm = num(cam.x, 0), cym = num(cam.y, 0);
   let hurt = 0; for (const p of arr(v.players)) if (p && !p.downed && p.hp > 0 && p.maxHp > 0) hurt = Math.max(hurt, 1 - p.hp / p.maxHp / 0.3);
   if (q <= 0 && hurt <= 0) return;
-  const P = R.P.g; P.setTransform(1, 0, 0, 1, 0, 0); P.globalCompositeOperation = 'source-over'; P.globalAlpha = 1; P.clearRect(0, 0, PW, PH);
-  if (q > 0) {
-    // fog banks: a low one that moves with the floor and, on high, a nearer one that slides faster
-    const S = 700 / Q; P.globalAlpha = mood.fogA;
-    tile(P, tint(R.noise, 'n', mood.fog), S, (cxm + t * 9) / Q, (cym + t * 4 + Math.sin(t * 0.3) * 12) / Q, PW, PH);
-    if (q > 1) { P.globalAlpha = mood.fogA * 0.4; tile(P, tint(R.noise, 'n', mood.fog2), S * 1.5, (cxm * 1.3 - t * 14) / Q + 60, (cym * 1.3 + t * 5) / Q + 25, PW, PH); rays(P, mood, ti, t, cxm); }
-    P.globalAlpha = 0.3; P.drawImage(tint(R.vig, 'v', mood.shade), 0, 0);
-  }
-  if (hurt > 0) { P.globalAlpha = (0.34 + 0.16 * Math.sin(t * 5.2)) * (0.55 + 0.45 * clamp(hurt, 0, 1)); P.drawImage(tint(R.edge, 'e', '#ff1f45'), 0, 0); }
-  ctx.save(); ctx.globalAlpha = 1; ctx.shadowBlur = 0; ctx.globalCompositeOperation = 'source-over'; ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(R.P.c, 0, 0, VW, VH);
-  if (q > 0) particles(ctx, mood, ti, t, cxm, cym, q);
+  ctx.save(); ctx.shadowBlur = 0; ctx.globalCompositeOperation = 'source-over';
+  if (hurt > 0) { ctx.imageSmoothingEnabled = false; ctx.globalAlpha = (0.42 + 0.16 * Math.sin(t * 5.2)) * (0.55 + 0.45 * clamp(hurt, 0, 1)); ctx.drawImage(tint(R.edge, 'e', '#ff1f45'), 0, 0, VW, VH); }
+  ctx.imageSmoothingEnabled = true; if (q > 0) particles(ctx, mood, ti, t, cxm, cym, q);
   ctx.restore();
 }
 function rays(P, mood, ti, t, camx) {           // slanted light beams hanging in the air
   const img = tint(rayMask(), 'r', mood.ray), n = 4; P.save(); P.globalCompositeOperation = 'lighter';
   for (let i = 0; i < n; i++) {
-    const a = 0.5 + 0.5 * Math.sin(t * (0.23 + i * 0.07) + i * 2.4), w = 34 + i * 9, x = mod(i * 83 + 20 - camx * 0.12 + Math.sin(t * 0.17 + i) * 8, PW + 90) - 60;
-    P.setTransform(1, 0, ti === 2 ? 0.16 * Math.sin(t * 0.3 + i) + 0.2 : 0.42, 1, x, -6); P.globalAlpha = mood.rayA * (0.4 + a); P.drawImage(img, 0, 0, w, PH * (0.75 + 0.2 * (i % 2)));
+    const a = 0.5 + 0.5 * Math.sin(t * (0.23 + i * 0.07) + i * 2.4), w = 34 + i * 9, x = mod(i * 83 + 20 - camx * 0.12 + Math.sin(t * 0.17 + i) * 8, BW + 90) - 60;
+    P.setTransform(1, 0, ti === 2 ? 0.16 * Math.sin(t * 0.3 + i) + 0.2 : 0.42, 1, x, -6); P.globalAlpha = mood.rayA * (0.4 + a); P.drawImage(img, 0, 0, w, BH * (0.75 + 0.2 * (i % 2)));
   }
   P.restore();
 }

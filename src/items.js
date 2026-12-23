@@ -63,12 +63,12 @@
   }
 
   // =====================================================================
-  // RELICS — passive, kept until the loop ends
+  // RELICS — shown to players as MODS: clean hardware, pure upside. Kept until the loop ends.
   // =====================================================================
   const R = G.RELICS;
 
   R.splinter_heart = {
-    name: 'Splinter Heart', desc: 'Kills burst into 3 seeking shards.',
+    name: 'Shrapnel Core', role: 'attack', desc: 'Kills burst into 3 seeking shards.',
     on: {
       kill(p, e) {
         if (busy) return;
@@ -82,7 +82,7 @@
   };
 
   R.ember_wake = {
-    name: 'Ember Wake', desc: 'Dashing leaves a trail of searing embers.',
+    name: 'Thermal Wake', role: 'move', desc: 'Dashing leaves a trail of searing embers.',
     on: {
       dash(p) { st(p).trail = 0.3; },
       tick(p, dt) {
@@ -100,7 +100,7 @@
 
   // Shield: first hit is negated; recharges on room clear or after 20 s.
   R.hollow_ward = {
-    name: 'Hollow Ward', desc: 'Negates a hit. Recharges on room clear or 20s.',
+    name: 'Aegis Cell', role: 'defence', desc: 'Negates a hit. Recharges on room clear or 20s.',
     gain(p) { const s = st(p); s.ward = true; s.wardT = 0; p.shield = 1; },
     on: {
       tick(p, dt) {
@@ -116,7 +116,7 @@
   };
 
   R.second_dawn = {
-    name: 'Second Dawn', desc: 'Once per loop, rise from death at 40% HP.',
+    name: 'Reboot Protocol', role: 'defence', desc: 'Once per loop, rise from death at 40% HP.',
     gain(p) { st(p).dawnUsed = false; },
     on: {
       hurt(p) { tryDawn(p); },
@@ -138,7 +138,7 @@
   }
 
   R.panic_bloom = {
-    name: 'Panic Bloom', desc: 'Hit below 30% HP: blast clears bullets. 15s cd.',
+    name: 'Panic Pulse', role: 'defence', desc: 'Hit below 30% HP: blast clears bullets. 15s cd.',
     on: {
       hurt(p) {
         if (p.hp > p.maxHp * 0.3 || p.hp <= 0 || !ready(p, 'panic', 15)) return;
@@ -153,7 +153,7 @@
 
   // Co-op flavoured: proximity bonus (solo gets a smaller flat bonus so it is never dead weight).
   R.tether_lens = {
-    name: 'Tether Lens', desc: 'Near an ally: +25% damage. Solo: +10%.',
+    name: 'Link Amp', role: 'support', desc: 'Near an ally: +25% damage. Solo: +10%.',
     on: {
       fire(p, b) {
         const others = partners(p);
@@ -164,14 +164,14 @@
   };
 
   R.kin_lattice = {
-    name: 'Kin Lattice', desc: 'Room clears heal every player for 10.',
+    name: 'Mesh Repair', role: 'support', desc: 'Room clears heal every player for 10.',
     on: {
       roomClear() { (G.players || []).forEach((q) => { if (!q.downed) G.heal(q, 10); }); },
     },
   };
 
   R.vigil_flare = {
-    name: 'Vigil Flare', desc: '+10 max HP. A falling ally wipes nearby bullets.',
+    name: 'Guardian Beacon', role: 'support', desc: '+10 max HP. A falling ally wipes nearby bullets.',
     apply(s) { s.maxHp += 10; },
     on: {
       tick(p) {
@@ -190,7 +190,7 @@
   };
 
   R.static_bloom = {
-    name: 'Static Bloom', desc: 'Every 8th shot is a double-damage piercing bolt.',
+    name: 'Static Breaker', role: 'attack', desc: 'Every 8th shot is a double-damage piercing bolt.',
     on: {
       fire(p, b) {
         if (b.item) return;
@@ -203,69 +203,152 @@
   };
 
   R.overflow_halo = {
-    name: 'Overflow Halo', desc: 'At max Flow, your shots gently seek.',
+    name: 'Flow Tracker', role: 'attack', desc: 'At max Flow, your shots gently seek.',
     on: { fire(p, b) { if (p.flow >= 5) b.home = (b.home || 0) + 2.5; } },
   };
 
   // Plain stat relics.
-  R.keen_filament = { name: 'Keen Filament', desc: '+12% damage.', apply(s) { s.dmg *= 1.12; } };
-  R.quick_coil = { name: 'Quickspring Coil', desc: '+12% fire rate.', apply(s) { s.fire *= 1.12; } };
+  R.keen_filament = { name: 'Keen Filament', role: 'attack', desc: '+12% damage.', apply(s) { s.dmg *= 1.12; } };
+  R.quick_coil = { name: 'Rapid Cycler', role: 'attack', desc: '+12% fire rate.', apply(s) { s.fire *= 1.12; } };
   R.feather_engine = {
-    name: 'Feather Engine', desc: 'Dash recharges 0.2s faster. +8% move speed.',
+    name: 'Lightstep Servo', role: 'move', desc: 'Dash recharges 0.2s faster. +8% move speed.',
     apply(s) { s.dashCd = Math.max(0.3, s.dashCd - 0.2); s.speed *= 1.08; },
   };
   R.graven_plate = {
-    name: 'Graven Plate', desc: '+25 max HP.',
+    name: 'Plate Weave', role: 'defence', desc: '+25 max HP.',
     apply(s) { s.maxHp += 25; }, gain(p) { G.heal(p, 25); },
   };
   R.echo_lure = {
-    name: 'Echo Lure', desc: 'Echoes drift to you from afar. +15% echoes.',
+    name: 'Echo Lure', role: 'support', desc: 'Echoes drift to you from afar. +15% echoes.',
     apply(s) { s.magnet += 90; s.echo *= 1.15; },
   };
-  R.root_siphon = { name: 'Root Siphon', desc: 'Clearing a room restores 8 HP.', apply(s) { s.healClear += 8; } };
-  R.cold_core = { name: 'Cold Core', desc: 'Weapons overheat 30% slower.', apply(s) { s.heat *= 0.7; } };
+  R.root_siphon = { name: 'Field Patch', role: 'defence', desc: 'Clearing a room restores 8 HP.', apply(s) { s.healClear += 8; } };
+  R.cold_core = { name: 'Cryo Core', role: 'attack', desc: 'Weapons overheat 30% slower.', apply(s) { s.heat *= 0.7; } };
   R.steady_pulse = {
-    name: 'Steady Pulse', desc: 'Hits only cost 2 Flow levels.',
+    name: 'Flow Buffer', role: 'attack', desc: 'Hits only cost 2 Flow levels.',
     apply(s) { s.flowKeep = Math.min(s.flowKeep, 2); },
   };
-  R.flow_catalyst = { name: 'Flow Catalyst', desc: 'Flow builds 40% faster.', apply(s) { s.flowGain *= 1.4; } };
+  R.flow_catalyst = { name: 'Flow Booster', role: 'attack', desc: 'Flow builds 40% faster.', apply(s) { s.flowGain *= 1.4; } };
+
+  // --- newer mods: these change how you play (state is read from core player fields) ---
+  R.dash_blade = {
+    name: 'Dash Blade', role: 'move', desc: 'Dashing through foes slices them for 30.',
+    on: {
+      dash(p) { st(p).sliced = new Set(); },
+      tick(p) {
+        const s = st(p);
+        if (!(p.dashT > 0) || !s.sliced) return;
+        for (const e of G.enemies) {
+          if (e.dead || e.spawnT > 0 || s.sliced.has(e) || Math.hypot(e.x - p.x, e.y - p.y) > e.r + 16) continue;
+          s.sliced.add(e); G.particles(e.x, e.y, 8, '#ffffff', 220, 0.3, 2);
+          hurtEnemy(e, dmgOf(p, 30), p);
+        }
+      },
+    },
+  };
+  R.overclock_sync = {
+    name: 'Overclock Sync', role: 'attack', desc: 'Overclocking blasts bullets away and half-loads alt.',
+    on: {
+      tick(p) {
+        const s = st(p), oc = p.overclockT || 0;
+        if (oc > 4.8 && !(s.ocPrev > 4.8)) {                               // an overclock just landed
+          G.clearBullets(p.x, p.y, 200);
+          G.particles(p.x, p.y, 24, '#ffe66b', 300, 0.5, 3);
+          p.altCd = (p.altCd || 0) * 0.5;
+        }
+        s.ocPrev = oc;
+      },
+    },
+  };
+  R.kinetic_edge = {
+    name: 'Kinetic Edge', role: 'attack', desc: 'Melee swings also launch a 5-blade wave.',
+    on: {
+      tick(p) {
+        const s = st(p), cd = p.meleeCd || 0;
+        if (cd > (s.mPrev || 0) + 0.3) {                                   // a melee swing just started
+          for (let i = -2; i <= 2; i++) {
+            shot(p, p.x, p.y, p.aim + i * 0.16, 620, dmgOf(p, 18), { size: 4, color: '#ffffff', life: 0.45, pierce: 2 });
+          }
+        }
+        s.mPrev = cd;
+      },
+    },
+  };
+  R.alt_recycler = {
+    name: 'Alt Recycler', role: 'support', desc: 'Each kill cuts alt-fire cooldown by 0.6s.',
+    on: { kill(p) { p.altCd = Math.max(0, (p.altCd || 0) - 0.6); } },
+  };
+  R.heat_vent = {
+    name: 'Heat Vent', role: 'defence', desc: 'Overheating vents a blast that clears bullets.',
+    on: {
+      tick(p) {
+        const s = st(p);
+        if (p.oh && !s.ohPrev) {
+          G.clearBullets(p.x, p.y, 180);
+          boom(p.x, p.y, 140, dmgOf(p, 40), p, '#ff8a3d');
+          G.shake(4);
+        }
+        s.ohPrev = !!p.oh;
+      },
+    },
+  };
+  R.orbit_drone = {
+    name: 'Orbit Drone', role: 'attack', desc: 'A drone circles you and fires at nearby foes.',
+    on: {
+      tick(p, dt) {
+        const s = st(p);
+        s.droneA = ((s.droneA || 0) + dt * 2.4) % TAU;
+        const x = p.x + Math.cos(s.droneA) * 34, y = p.y + Math.sin(s.droneA) * 34;
+        if (dt > 0) G.fx.push({ t: 0, dur: dt * 1.5, draw(ctx) {           // one-frame sprite (core ages fx each update)
+          ctx.globalCompositeOperation = 'lighter';
+          const spr = G.glow('#9fe8ff', 4); ctx.drawImage(spr, x - 12, y - 12, 24, 24);
+        } });
+        s.droneT = (s.droneT || 0) + dt;
+        if (s.droneT < 0.45) return;
+        const e = G.nearestEnemy(x, y, 360);
+        if (!e) return;
+        s.droneT = 0;
+        shot(p, x, y, Math.atan2(e.y - y, e.x - x), 900, dmgOf(p, 9), { size: 2.5, color: '#9fe8ff', life: 0.6 });
+      },
+    },
+  };
 
   // =====================================================================
-  // GRAFTS — trade-offs: one upside, one downside
+  // GRAFTS — shown as GLITCHED MODS: corrupted hardware, strong upside with a catch.
   // =====================================================================
   const GR = G.GRAFTS;
 
   GR.gutvine = {
-    name: 'Gutvine', up: '+30% damage.', down: 'Take 25% more damage.',
+    name: 'Overvolt Bus', role: 'attack', up: '+30% damage.', down: 'Take 25% more damage.',
     apply(s) { s.dmg *= 1.3; s.taken *= 1.25; },
   };
   GR.mirevein = {
-    name: 'Mirevein', up: 'Clearing a room restores 15 HP.', down: '-20 max HP.',
+    name: 'Leaky Nanites', role: 'defence', up: 'Clearing a room restores 15 HP.', down: '-20 max HP.',
     apply(s) { s.healClear += 15; s.maxHp = Math.max(20, s.maxHp - 20); },
   };
   GR.quillspine = {
-    name: 'Quillspine', up: '+1 projectile per shot.', down: '-15% fire rate.',
+    name: 'Forked Feed', role: 'attack', up: '+1 projectile per shot.', down: '-15% fire rate.',
     apply(s) { s.proj += 1; s.fire *= 0.85; },
   };
   GR.driftlung = {
-    name: 'Driftlung', up: 'Dash recharges 40% faster.', down: 'Enemy bullets fly 12% faster.',
+    name: 'Unstable Thrusters', role: 'move', up: 'Dash recharges 40% faster.', down: 'Enemy bullets fly 12% faster.',
     apply(s) { s.dashCd *= 0.6; s.bspd *= 1.12; },
   };
   GR.coinmaw = {
-    name: 'Coinmaw', up: '+50% echoes.', down: 'Healing is 30% weaker.',
+    name: 'Greedy Firmware', role: 'support', up: '+50% echoes.', down: 'Healing is 30% weaker.',
     apply(s) { s.echo *= 1.5; s.healMul *= 0.7; },
   };
   GR.leechroot = {
-    name: 'Leechroot', up: 'Kills restore 2 HP.', down: 'Health drops are half as common.',
+    name: 'Siphon Bug', role: 'defence', up: 'Kills restore 2 HP.', down: 'Health drops are half as common.',
     apply(s) { s.dropHeal *= 0.5; },
     on: { kill(p) { G.heal(p, 2); } },
   };
   GR.hotblood = {
-    name: 'Hotblood', up: '+25% fire rate.', down: 'Weapons heat 40% faster.',
+    name: 'Overdrive Loop', role: 'attack', up: '+25% fire rate.', down: 'Weapons heat 40% faster.',
     apply(s) { s.fire *= 1.25; s.heat *= 1.4; },
   };
   GR.thornskin = {
-    name: 'Thornskin', up: 'Getting hit sprays 10 thorns.', down: '-10% move speed.',
+    name: 'Spike Feedback', role: 'defence', up: 'Getting hit sprays 10 thorns.', down: '-10% move speed.',
     apply(s) { s.speed *= 0.9; },
     on: {
       hurt(p) {
@@ -277,12 +360,53 @@
     },
   };
   GR.paleglow = {
-    name: 'Paleglow', up: 'Shots pierce 1 more enemy.', down: 'Alt-fire cooldown +40%.',
+    name: 'Phase Leak', role: 'attack', up: 'Shots pierce 1 more enemy.', down: 'Alt-fire cooldown +40%.',
     apply(s) { s.pierce += 1; s.altCd *= 1.4; },
   };
   GR.hushmoth = {
-    name: 'Hushmoth', up: 'Flow builds 60% faster.', down: '-15 max HP.',
+    name: 'Corrupt Tempo', role: 'attack', up: 'Flow builds 60% faster.', down: '-15 max HP.',
     apply(s) { s.flowGain *= 1.6; s.maxHp = Math.max(20, s.maxHp - 15); },
+  };
+
+  // --- newer glitched mods ---
+  GR.berserk_kernel = {
+    name: 'Berserk Kernel', role: 'attack', up: '+40% damage while below half HP.', down: 'Max HP -25%.',
+    apply(s) { s.maxHp *= 0.75; },
+    on: { fire(p, b) { if (p.hp < p.maxHp * 0.5) b.dmg *= 1.4; } },
+  };
+  GR.blink_drive = {
+    name: 'Blink Drive', role: 'move', up: 'Each dash makes you untouchable for 1s.', down: 'Dash cooldown +60%.',
+    apply(s) { s.dashCd *= 1.6; },
+    on: { dash(p) { p.inv = Math.max(p.inv || 0, 1); } },
+  };
+  GR.echo_furnace = {
+    name: 'Echo Furnace', role: 'attack', up: '+1% damage per 10 echoes held (max +40%).', down: 'Getting hit burns 10% of echoes.',
+    on: {
+      fire(p, b) { const e = (G.run && G.run.echoes) || 0; b.dmg *= 1 + Math.min(0.4, e / 1000); },
+      hurt(p) { const e = (G.run && G.run.echoes) || 0, n = Math.floor(e * 0.1); if (n > 0) { G.addEchoes(p, -n); G.text(p.x, p.y - 24, '-' + n, '#ffd76b'); } },
+    },
+  };
+  GR.rogue_daemon = {
+    name: 'Rogue Daemon', role: 'attack', up: 'Alt-fire cooldown -45%.', down: 'Each alt-fire costs 8 HP.',
+    apply(s) { s.altCd *= 0.55; },
+    on: {
+      tick(p) {
+        const s = st(p), cd = p.altCd || 0;
+        if (cd > (s.aPrev || 0) + 1 && p.hp > 1) { p.hp = Math.max(1, p.hp - 8); G.text(p.x, p.y - 24, '-8', '#ff6a8a'); }
+        s.aPrev = cd;
+      },
+    },
+  };
+  GR.ghost_frame = {
+    name: 'Ghost Frame', role: 'defence', up: '20% of hits pass through you.', down: '-15% damage.',
+    apply(s) { s.dmg *= 0.85; },
+    on: {
+      hurt(p, dmg) {
+        if (Math.random() >= 0.2 || !(dmg > 0)) return;
+        p.hp = Math.min(p.maxHp, p.hp + dmg);                              // core applies the hit first; refund it
+        G.text(p.x, p.y - 22, 'PHASED', '#c9a6ff');
+      },
+    },
   };
 
   // =====================================================================
@@ -295,15 +419,15 @@
     apply(s) { s.dashCd *= 2; }, clear: { type: 'kills', n: 15 },
   };
   F.thin_blood = {
-    name: 'Thin Blood', desc: 'All healing is halved.',
+    name: 'Med Feed Leak', desc: 'All healing is halved.',
     apply(s) { s.healMul *= 0.5; }, clear: { type: 'rooms', n: 3 },
   };
   F.quickened_hail = {
-    name: 'Quickened Hail', desc: 'Enemy bullets fly 20% faster.',
+    name: 'Chrono Drift', desc: 'Enemy bullets fly 20% faster.',
     apply(s) { s.bspd *= 1.2; }, clear: { type: 'kills', n: 20 },
   };
   F.leaking_purse = {
-    name: 'Leaking Purse', desc: 'Getting hit spills 8 echoes.',
+    name: 'Cache Leak', desc: 'Getting hit spills 8 echoes.',
     clear: { type: 'echoes', n: 60 },
     on: {
       hurt(p) {
@@ -314,11 +438,11 @@
     },
   };
   F.fever_chamber = {
-    name: 'Fever Chamber', desc: 'Weapons heat 60% faster.',
+    name: 'Coolant Leak', desc: 'Weapons heat 60% faster.',
     apply(s) { s.heat *= 1.6; }, clear: { type: 'kills', n: 18 },
   };
   F.brittle_shell = {
-    name: 'Brittle Shell', desc: 'Take 25% more damage.',
+    name: 'Cracked Plating', desc: 'Take 25% more damage.',
     apply(s) { s.taken *= 1.25; }, clear: { type: 'rooms', n: 2 },
   };
   F.jammed_relay = {
@@ -326,29 +450,29 @@
     apply(s) { s.altCd *= 1.75; }, clear: { type: 'kills', n: 12 },
   };
   F.leaden_limbs = {
-    name: 'Leaden Limbs', desc: 'Move 15% slower.',
+    name: 'Servo Drag', desc: 'Move 15% slower.',
     apply(s) { s.speed *= 0.85; }, clear: { type: 'rooms', n: 2 },
   };
   F.dim_sense = {
-    name: 'Dim Sense', desc: 'Echo pull shrinks. Echo gains -25%.',
+    name: 'Scanner Fault', desc: 'Echo pull shrinks. Echo gains -25%.',
     apply(s) { s.magnet = Math.min(s.magnet, 25); s.echo *= 0.75; }, clear: { type: 'echoes', n: 40 },
   };
 
   // =====================================================================
-  // CONSUMABLES — one carried at a time
+  // CONSUMABLES — single-use gadgets, one carried at a time
   // =====================================================================
   const C = G.CONSUMABLES;
 
   C.mending_vial = {
-    name: 'Mending Vial', desc: 'Restore 35 HP.', color: '#5dffa1',
+    name: 'Repair Cell', desc: 'Restore 35 HP.', color: '#5dffa1',
     use(p) { G.heal(p, 35); G.particles(p.x, p.y, 20, '#5dffa1', 160, 0.6, 3); sfx('heal'); },
   };
   C.phase_shard = {
-    name: 'Phase Shard', desc: 'Become untouchable for 3 seconds.', color: '#9fe8ff',
+    name: 'Phase Cloak', desc: 'Become untouchable for 3 seconds.', color: '#9fe8ff',
     use(p) { p.inv = Math.max(p.inv || 0, 3); G.particles(p.x, p.y, 24, '#9fe8ff', 200, 0.6, 3); sfx('dash'); },
   };
   C.hush_charge = {
-    name: 'Hush Charge', desc: 'Erase every enemy bullet and blast around you.', color: '#fff2a8',
+    name: 'EMP Charge', desc: 'Erase every enemy bullet and blast around you.', color: '#fff2a8',
     use(p) {
       G.clearBullets(p.x, p.y, Infinity);
       boom(p.x, p.y, 200, dmgOf(p, 60), p, '#fff2a8');
@@ -356,15 +480,15 @@
     },
   };
   C.fury_draught = {
-    name: 'Fury Draught', desc: '+50% damage for 10 seconds.', color: '#ff5d5d',
+    name: 'Overload Chip', desc: '+50% damage for 10 seconds.', color: '#ff5d5d',
     use(p) { p.tempDmg = { mult: 1.5, t: 10 }; G.text(p.x, p.y - 24, 'FURY', '#ff5d5d'); sfx('pickup'); },
   };
   C.lodestone = {
-    name: 'Lodestone', desc: 'Pull in every echo for 8 seconds.', color: '#ffd76b',
+    name: 'Tractor Pulse', desc: 'Pull in every echo for 8 seconds.', color: '#ffd76b',
     use(p) { p.tempMagnet = { px: 2000, t: 8 }; G.text(p.x, p.y - 24, 'PULL', '#ffd76b'); sfx('pickup'); },
   };
   C.swarm_jar = {
-    name: 'Swarm Jar', desc: 'Release 14 hunting motes.', color: '#c9a6ff',
+    name: 'Swarm Canister', desc: 'Release 14 hunting motes.', color: '#c9a6ff',
     use(p) {
       for (let i = 0; i < 14; i++) {
         shot(p, p.x, p.y, i * TAU / 14, 300, dmgOf(p, 18), { size: 5, color: '#c9a6ff', life: 3, home: 6 });

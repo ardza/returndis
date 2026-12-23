@@ -129,7 +129,7 @@
   // Heavy pellet cone with a pump rhythm; the muzzle blast swats bullets right in front of you.
   W.breacher = {
     name: 'Breacher', desc: 'Pump shotgun. Point-blank blast swats bullets.',
-    rate: 1.35, dmg: 9, speed: 900, spread: 0.42, count: 9, size: 3.2, life: 0.42, heat: 0.16,
+    rate: 1.35, dmg: 10, speed: 900, spread: 0.36, count: 9, size: 3.2, life: 0.5, heat: 0.16,
     color: '#ffc46b', sfx: 'shoot_scatter',
     fire(p, w, dmg) {
       const n = Math.max(1, w.count + p.stats.proj * 2), c = col(p, this.color), m = muzzle(p, 18), out = [];
@@ -157,13 +157,13 @@
   // ================================================================ 3. Torrent (spin-up minigun)
   W.torrent = {
     name: 'Torrent', desc: 'Spins up the longer you hold. Shreds at full tilt.',
-    rate: 14, dmg: 6, speed: 1000, spread: 0.12, count: 1, size: 2.4, life: 0.8, heat: 0.017,
+    rate: 14, dmg: 6.5, speed: 1000, spread: 0.07, count: 1, size: 2.4, life: 0.8, heat: 0.017,
     color: '#7fd0ff', sfx: 'shoot_needle',
     rateMul(p) {
       const s = st(p), t = now();
       if (s.lastShot === undefined || t - s.lastShot > 0.3) s.spin = 0;      // let go: spin dies
       s.lastShot = t;
-      s.spin = Math.min(1, (s.spin || 0) + 0.045 * ((p.w && p.w.spinUp) || 1));
+      s.spin = Math.min(1, (s.spin || 0) + 0.06 * ((p.w && p.w.spinUp) || 1));
       return 0.4 + 1.1 * s.spin;                                           // 5.6/s -> 21/s
     },
     fire(p, w, dmg) {
@@ -236,7 +236,7 @@
   // ================================================================ 5. Twin Vipers (alternating pistols)
   W.twinfang = {
     name: 'Twin Vipers', desc: 'Two pistols, left-right-left. Shots cross on target.',
-    rate: 10, dmg: 10, speed: 1050, spread: 0.035, count: 1, size: 2.8, life: 1, heat: 0.045,
+    rate: 10, dmg: 11, speed: 1050, spread: 0.035, count: 1, size: 2.8, life: 1, heat: 0.045,
     color: '#b8ff6b', sfx: 'shoot_carbine',
     fire(p, w, dmg) {
       const s = st(p); s.side = s.side ? 0 : 1; s.n = (s.n || 0) + 1;
@@ -270,6 +270,7 @@
         .filter((o) => o.d < range && Math.abs(angDiff(p.aim, Math.atan2(o.e.y - p.y, o.e.x - p.x))) < cone && clearLine(m.x, m.y, o.e.x, o.e.y))
         .sort((a, b) => a.d - b.d);
       for (const o of cands) { if (pick.length >= n) break; pick.push(o.e); }
+      const spare = pick.length ? n - pick.length : 0;                     // unused forks hit the main target
       if (!pick.length) {                                                  // fizzle spark
         const b = G.pShot(p, m.x, m.y, p.aim + rand(-0.15, 0.15), 1100, dmg * 0.6, shotOpts(p, w, { color: c, life: range / 1100 * 0.6 }));
         zap(m.x, m.y, m.x + Math.cos(p.aim) * 60, m.y + Math.sin(p.aim) * 60, c, 1.5, 0.08);
@@ -297,6 +298,7 @@
         }
         G.particles(first.x, first.y, 4, c, 160, 0.2, 2);
       }
+      for (let i = 0; i < spare; i++) { zap(m.x, m.y, pick[0].x, pick[0].y, c, 1.6); G.damageEnemy(pick[0], dmg * 0.6, p); }
       flash(m, c, 3);
       return [];
     },
@@ -410,7 +412,7 @@
   // ================================================================ 9. Lumen Lance (ramping beam, hold)
   W.lumen = {
     name: 'Lumen Lance', desc: 'Continuous beam that burns hotter as you hold.',
-    rate: 10, dmg: 80, speed: 560, spread: 0, count: 1, size: 6, life: 1, heat: 0.34, pierce: 0,
+    rate: 10, dmg: 86, speed: 560, spread: 0, count: 1, size: 6, life: 1, heat: 0.34, pierce: 0,
     color: '#c9a6ff', sfx: 'shoot_needle',
     hold(p, w, dmg, dt, held) {
       const s = st(p);
@@ -424,8 +426,9 @@
         const e = G.nearestEnemy(p.x, p.y, w.speed);
         if (e) { const d = angDiff(aim, Math.atan2(e.y - p.y, e.x - p.x)); if (Math.abs(d) < 0.35) aim += d * 0.6; }
       }
-      const extra = (w.count - 1) + p.stats.proj + (w.prism ? 2 : 0);
-      const m = muzzle(p, 16), beams = [{ a: aim, k: 1 }];
+      // extra projectiles thicken the main beam (+25% each); Prism adds two side beams
+      const extra = w.prism ? 2 : 0, thick = 1 + 0.25 * Math.max(0, (w.count - 1) + p.stats.proj);
+      const m = muzzle(p, 16), beams = [{ a: aim, k: thick }];
       for (let i = 1; i <= extra; i++) beams.push({ a: aim + (i % 2 ? 1 : -1) * 0.14 * Math.ceil(i / 2), k: 0.5 });
       const maxHits = 1 + (w.pierce || 0) + p.stats.pierce;
       for (const bm of beams) {
@@ -456,7 +459,7 @@
       ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       for (const bm of s.beams) {
         const pts = cutPath(bm.pts, bm.cut);
-        const wid = ((p.w && p.w.size) || 6) * (0.7 + 0.6 * r) * bm.k * (1 + 0.12 * Math.sin(t * 50));
+        const wid = ((p.w && p.w.size) || 6) * (0.7 + 0.6 * r) * Math.min(1.6, bm.k) * (1 + 0.12 * Math.sin(t * 50));
         for (const [lw, cc] of [[wid * 3, G.hexA(c, 0.18 + 0.2 * r)], [wid * 1.3, G.hexA(c, 0.85)], [wid * 0.45, '#ffffff']]) {
           ctx.strokeStyle = cc; ctx.lineWidth = lw; ctx.beginPath();
           pts.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.stroke();

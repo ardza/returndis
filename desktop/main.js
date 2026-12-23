@@ -230,6 +230,10 @@ if (!app.requestSingleInstanceLock()) {
     wc.on('did-fail-load', (_e, code, desc, url, isMainFrame) => {
       if (isMainFrame) log.error('page failed to load', { code, desc, url });
     });
+    // Missing or unreadable game files (e.g. a src/*.js that was not packaged).
+    wc.session.webRequest.onErrorOccurred((d) => {
+      if (d.url.startsWith('file://')) log.error('failed to load file', d.url, d.error);
+    });
     wc.on('unresponsive', () => log.warn('game page is unresponsive'));
     wc.on('responsive', () => log.info('game page is responsive again'));
 

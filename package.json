@@ -14,7 +14,7 @@
   "scripts": {
     "start": "electron .",
     "dist:win": "electron-builder --win portable nsis --x64 --publish never",
-    "pack:win": "electron-packager . LOOPBORN --platform=win32 --arch=x64 --out=dist --overwrite --asar --icon=desktop/icon.ico --ignore=\"^/(dist|out|\\.github)\" && cd dist && bestzip LOOPBORN-win32-x64.zip LOOPBORN-win32-x64"
+    "pack:win": "electron-packager . LOOPBORN --platform=win32 --arch=x64 --out=dist --overwrite --asar --icon=desktop/icon.ico --ignore=\"^/(dist|out|\\.github|\\.gitignore)\" --ignore=\"\\.md$\" && cd dist && bestzip LOOPBORN-win32-x64.zip LOOPBORN-win32-x64"
   },
   "devDependencies": {
     "@electron/packager": "20.3.1",
