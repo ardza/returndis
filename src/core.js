@@ -96,8 +96,8 @@ const UPGRADES = G.UPGRADES = [
   { id: 'echo', name: 'Echo Resonance', desc: '+15% echoes gained', max: 4, cost: l => 45 + l * 40 },
   { id: 'alt', name: 'Alt-fire Tuning', desc: '-10% alt-fire cooldown', max: 3, cost: l => 45 + l * 35 },
   { id: 'arms', name: 'Armory Access', desc: 'Begin each loop with a Mk II weapon', max: 1, cost: () => 120 },
-  { id: 'kit', name: 'Field Kit', desc: 'Begin each loop with a random relic', max: 1, cost: () => 180 },
-  { id: 'cell', name: 'Med Locker', desc: 'Begin each loop carrying a consumable', max: 1, cost: () => 90 },
+  { id: 'kit', name: 'Field Kit', desc: 'Begin each loop with a random Mod', max: 1, cost: () => 180 },
+  { id: 'cell', name: 'Med Locker', desc: 'Begin each loop carrying a gadget', max: 1, cost: () => 90 },
 ];
 
 // ---------------------------------------------------------------- state
@@ -1228,7 +1228,7 @@ function menuAction(it) {
 function updateMenu() {
   const prevItems = S.menu ? S.menu.items : null;
   S.menu = buildMenu();
-  if (prevItems) S.menu.items.forEach((it, i) => { if (prevItems[i] && prevItems[i].rect) { it.rect = prevItems[i].rect; it.rectL = prevItems[i].rectL; it.rectR = prevItems[i].rectR; } });
+  if (prevItems) S.menu.items.forEach((it, i) => { if (prevItems[i] && prevItems[i].rect) { it.rect = prevItems[i].rect; it.rectL = prevItems[i].rectL; it.rectR = prevItems[i].rectR; it.swatchRects = prevItems[i].swatchRects; } });
   const m = menuInput(), items = S.menu.items;
   if (!items.length) return;
   S.menuSel = clamp(S.menuSel, 0, items.length - 1);
@@ -1236,6 +1236,8 @@ function updateMenu() {
   if (m.down) { S.menuSel = (S.menuSel + 1) % items.length; sfx('menu_move'); }
   const inR = q => q && mouse.x >= q.x && mouse.x <= q.x + q.w && mouse.y >= q.y && mouse.y <= q.y + q.h, hit = it => inR(it.rect);
   const cur = items[S.menuSel]; if (cur && cur.kind === 'option' && (m.left || m.right)) { stepLook(cur, m.right ? 1 : -1); sfx('menu_move'); }
+  const strip = m.click && items.find(i => i.swatchRects && i.swatchRects.some(inR));                // a click on a colour picks it, unless the partner wears it
+  if (strip) { const j = strip.swatchRects.findIndex(inR), who = S.lockP || 0; if (colorTaken(who, j)) sfx('menu_move'); else { save.looks[who].color = j; writeSave(); sfx('menu_ok'); } S.menuSel = items.indexOf(strip); S.menu = null; return; }
   const arrow = m.click && items.find(i => inR(i.rectL)); if (arrow) { stepLook(arrow, -1); sfx('menu_move'); S.menu.sel = S.menuSel = items.indexOf(arrow); return; }
   if (mouse.moved) items.forEach((it, i) => { if (hit(it)) S.menuSel = i; });
   if (m.click) { const i = items.findIndex(hit); if (i >= 0) { S.menuSel = i; menuAction(items[i]); } }

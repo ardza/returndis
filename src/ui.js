@@ -1625,7 +1625,7 @@
 
     // preview stage
     const px = 464, py = 100, pw = 456, ph = 524;
-    const fx = 692, fy = 318;
+    const fx = 692, fy = 334;
     panel(ctx, px, py, pw, ph, acc, { fill: 'rgba(6,10,16,0.55)' });
     txt(ctx, 'LIVE PREVIEW', px + 16, py + 24, 11, C.dim, 'left', 700, 2.5);
     // spotlight
@@ -1966,7 +1966,7 @@
       txt(ctx, 'LOOP ' + num(r.loop, 1), tx, y + 28, 20, C.white, 'left', 700, 2);
       const lw = tw(ctx, 'LOOP ' + num(r.loop, 1), 20, 700, 2);
       txt(ctx, 'FLOOR ' + (num(r.floor) + 1), tx + lw + 14, y + 28, 13, C.p1, 'left', 700, 2);
-      txt(ctx, whenText(d.when), x + w - 14, y + 26, 12, C.dim, 'right', 600, 0.5);
+      txt(ctx, whenText(d.when), x + w - (ps.length === 2 ? 112 : 64) - 30, y + 26, 12, C.dim, 'right', 600, 0.5);
       const meta = [(Array.isArray(r.rooms) ? r.rooms.length : num(r.rooms)) + ' rooms', fmtClock(r.time), ps.length === 2 ? '2 players' : '1 player'];
       if (r.kills != null) meta.push(num(r.kills) + ' kills');
       txt(ctx, meta.join('  ·  '), tx, y + 46, 12, C.text, 'left', 600, 0.5);
