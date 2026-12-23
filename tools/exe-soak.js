@@ -247,12 +247,14 @@ async function inFight(ms = 120000) { return waitFor((s) => s.screen === 'play' 
     await alive('another window in front for 5 s (alt-tab), then back');
     say(winOp('[W]::MoveWindow($h, 10, 10, 1000, 625, $true) | Out-Null; Start-Sleep 2; [W]::MoveWindow($h, 0, 0, 1600, 1000, $true) | Out-Null; Start-Sleep 2; [W]::MoveWindow($h, 20, 20, 1296, 839, $true) | Out-Null; "resized"'));
     await alive('resize smaller, larger, back');
+    // GitHub's Windows desktop is only 1024x768, smaller than the window, so "off" means back to the size it had before
+    const fsBefore = await js('({ w: innerWidth, h: innerHeight })');
     await js('window.loopbornDesktop.toggleFullscreen()'); await sleep(2500);
     const fsOn = await js('({ w: innerWidth, h: innerHeight, sw: screen.width, sh: screen.height })');
     check('window: fullscreen on (the game\'s own bridge)', !!(fsOn && fsOn.w >= fsOn.sw - 1 && fsOn.h >= fsOn.sh - 1), JSON.stringify(fsOn)); desktopShot('04-fullscreen'); await shot('04-fullscreen');
     say(winOp('[W]::SetForegroundWindow($h) | Out-Null; Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait("{F11}"); "F11 sent"')); await sleep(2500);
     const fsOff = await js('({ w: innerWidth, h: innerHeight, sw: screen.width, sh: screen.height })');
-    check('window: F11 key turns fullscreen off', !!(fsOff && fsOff.w < fsOff.sw), JSON.stringify(fsOff));
+    check('window: F11 key turns fullscreen off', !!(fsOff && fsBefore && fsOff.w === fsBefore.w && fsOff.h === fsBefore.h && (fsOff.w !== fsOn.w || fsOff.h !== fsOn.h)), `before ${JSON.stringify(fsBefore)}, after F11 ${JSON.stringify(fsOff)}`);
     await alive('after fullscreen on and off');
     await mode({ noFrames: false });
   }
