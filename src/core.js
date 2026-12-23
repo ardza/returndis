@@ -194,10 +194,23 @@ function pickTarget(p) {
   }
   return best;
 }
+// The bow is the one gun you aim yourself: right stick (or mouse) to aim, R2 to draw and loose. It never locks on.
+const HAND_AIM = { longbow: 1 };
 function autoAim(p, inp, dt) {
   if (inp.hint != null) { p.manT = 0.22; p.manA = inp.hint; p.manPad = true; }
   else if (inp.mouseAim != null) { if (mouse.mv > 5) { p.manT = 0.8; p.manPad = false; } if (p.manT > 0 && !p.manPad) p.manA = inp.mouseAim; }
   p.manual = (p.manT = (p.manT || 0) - dt) > 0;
+  const mouseBow = inp.mouseAim != null && p.dev !== 'pad', stick = !mouseBow && p.dev === 'pad';                    // the second keyboard player has nothing to aim with, so there it stays automatic
+  if (HAND_AIM[p.weapon.id] && inp.fire && (mouseBow || stick)) p.handT = 0.2;                                         // a moment longer than the button, so the shot itself leaves where it was aimed
+  else p.handT = Math.max(0, (p.handT || 0) - dt);
+  if (!(p.handT > 0)) p.handSet = false;
+  else if (HAND_AIM[p.weapon.id]) {
+    if (mouseBow) { p.manA = inp.mouseAim; p.manPad = false; p.handSet = true; } else if (p.manual) p.handSet = true;
+    p.manual = true; p.tgt = null; p.tgtT = 0; p.lockT = 0;
+    const want = p.handSet ? p.manA : Math.hypot(inp.mx, inp.my) > 0.2 ? Math.atan2(inp.my, inp.mx) : null;            // let go of the stick and the aim stays; never touched it and he aims where he runs
+    if (want != null) p.aim += angDiff(p.aim, want) * (1 - Math.exp(-dt * (p.handSet ? 40 : 14)));
+    return;
+  }
   if (p.manual) { p.tgt = null; p.tgtT = 0; p.aim += angDiff(p.aim, p.manA) * (1 - Math.exp(-dt * 40)); return; }
   // Lock on only while attacking (and a moment after); otherwise the robot faces where it runs. The first shot snaps straight to the target.
   const was = p.lockT > 0, act = inp.fire || inp.firePress || inp.alt || inp.melee; p.lockT = act ? 0.35 : Math.max(0, (p.lockT || 0) - dt);

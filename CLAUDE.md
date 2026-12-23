@@ -21,6 +21,7 @@ These are settled. Don't reopen them; build on them.
   something to use or a downed partner to revive (hold), and is melee the rest of the time. **Up to four gadgets** (one-use abilities you pick up), one per slot, no stacking, used with the **D-pad**. Triangle uses the first one you have. L3 and R3 do nothing. The right stick only overrides the aim; it never moves the camera.
 - **Aiming:** automatic, with manual override while the right stick is held or the mouse moves. Only the aim is automatic:
   **nothing shoots unless R2 is held**, and the lock-on only happens while attacking. Otherwise the robot faces where it runs.
+  **The Arc Longbow is the one exception:** you aim it yourself with the right stick (or mouse) and R2 draws and looses.
 - **Guns:** start with one, find the others. Each found gun rolls its own alt-fire. The guns are deliberately different from Returnal's.
 - **Melee:** yes. It also cuts bullets.
 - **Monsters:** attack wind-ups must be easy to notice at real game size, from any angle (the owner found the first Lunger and Thornspire too subtle).
@@ -44,7 +45,7 @@ These are settled. Don't reopen them; build on them.
   (both guys) made by the same **mother bot**, Tally.
 - **Saving:** manual saves in slots. Loading or dying never deletes a save. (There is also a hidden crash backup.)
 - **Achievements** unlock new items and new characters.
-- **Delivery:** a Windows .exe. It must not crash.
+- **Delivery:** a Windows .exe. It must not crash, and it must load fast (the owner has had trouble with load times). The trailer is separate and never ships in the game.
 
 ## Working style the owner wants
 
@@ -75,6 +76,7 @@ Or open `index.html` in a browser. The tools need Playwright (preinstalled in Cl
 | `coop-fairness.js` | No item's catch reaches the partner |
 | `separate.js` | Co-op wallets, loot and upgrades are separate; the Options menu |
 | `guns.js`, `items.js` | Every gun, alt-fire and item |
+| `load-times.js [slow-down]` | Waiting times: start-up, new game, every room |
 | `perf.js` | Drawing cost per part |
 | `fair-fight.js <floor 0-2> <ok or weak> <seconds> <co-op 0 or 1>` | How much health normal rooms cost a simple dodging bot, with no healing |
 | `screenshots.js [floors]`, `shop-shot.js` | Pictures of real play |

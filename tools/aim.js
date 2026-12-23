@@ -33,6 +33,13 @@ const { chromium } = require('playwright');
     pad.axes[2] = pad.axes[3] = 0; pad.buttons[7] = { pressed: true, value: 1 }; for (let i = 0; i < 30; i++) d.step(1 / 60); o.afterRelease = { manual: d.players[0].manual, target: !!d.players[0].tgt }; pad.buttons[7] = { pressed: false, value: 0 }; for (let i = 0; i < 40; i++) d.step(1 / 60); o.lockEndsAfterFiring = !d.players[0].tgt;
     // 3. mouse override in co-op: P1 mouse, P2 pad stays auto
     setup(true); d.mouse.x = 900; d.mouse.y = 600; d.mouse.mv = 50; d.mouse.moved = true; for (let i = 0; i < 6; i++) d.step(1 / 60); o.mouse = { p1: d.players[0].manual, p2: d.players[1].manual }; d.mouse.down = true; pad.buttons[7] = { pressed: true, value: 1 }; for (let i = 0; i < 70; i++) d.step(1 / 60); o.mouseLater = { p1: d.players[0].manual, tgts: d.players.map(x => !!x.tgt) };
+    // 4. the bow is aimed by hand: it follows the stick, keeps that aim when the stick is let go, and never locks on; the next gun is automatic again
+    d.mouse.down = false; pad.axes.fill(0); pad.buttons[7] = { pressed: false, value: 0 }; setup(false); const w = d.players[0], bow = () => { w.weapon = { id: 'longbow', grade: 1, alt: null, traits: [] }; w.wst = {}; G.recalc(w); w.heat = 0; w.oh = null; w.fireCd = 0; };
+    let lockd = false; const go = n => { for (let i = 0; i < n; i++) { w.hp = w.maxHp; w.inv = 9; d.step(1 / 60); lockd ||= !!w.tgt; } }, deg = x => +(ang(w.aim, x) * 57.3).toFixed(0), r2 = v => { pad.buttons[7] = { pressed: v, value: v ? 1 : 0 }; };
+    bow(); r2(true); pad.axes[0] = -1; go(30); const run = deg(Math.PI); pad.axes[0] = 0; pad.axes[3] = 1; go(10); const st = deg(Math.PI / 2); pad.axes[3] = 0; go(25); const kept = deg(Math.PI / 2); G.pbul.length = 0; r2(false); d.step(1 / 60); const s = G.pbul[0];
+    o.bow = { runErrDeg: run, stickErrDeg: st, letGoErrDeg: kept, shotErrDeg: s ? +(ang(Math.atan2(s.vy, s.vx), Math.PI / 2) * 57.3).toFixed(0) : 'no shot', everLocked: lockd };
+    go(40); w.weapon = { id: 'carbine', grade: 1, alt: null, traits: [] }; w.wst = {}; G.recalc(w); r2(true); go(20); o.nextGunAutomatic = !!w.tgt || !G.enemies.some(e => !e.dead); r2(false); go(30);
+    on = false; bow(); lockd = false; w.dev = 'kbm'; d.mouse.x = 900; d.mouse.y = 100; d.mouse.down = true; go(30); o.bowMouse = { errDeg: deg(Math.atan2(100 + d.cam.y - w.y, 900 + d.cam.x - w.x)), everLocked: lockd }; d.mouse.down = false; go(20);
     o.errs = d.errs.size; return o;
   });
   console.log(JSON.stringify(out, null, 1)); await b.close();

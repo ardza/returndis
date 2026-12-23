@@ -14,6 +14,7 @@ It is plain JavaScript and Canvas: no build step, and all art and sound are made
 |---|---|---|---|
 | Move | WASD | Left stick | Arrows |
 | Aim | Automatic; move the mouse to aim by hand | Automatic; hold the right stick to aim by hand | Automatic |
+| Aim the Arc Longbow | Always by hand, with the mouse | Always by hand, with the right stick | Automatic |
 | Fire (hold) | Left click | R2 / RT | `/` |
 | Alt-fire | Right click or E | L2 or R1 / LT or RB | `,` |
 | Dash, vault low cover | Space or Shift | Cross or Circle / A or B | `.` or Right Shift |
