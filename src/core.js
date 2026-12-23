@@ -1149,7 +1149,7 @@ function newRun() {
 // How tough and how hard-hitting monsters are. Ordinary rooms climb gently per floor; the boss room keeps the steeper numbers the bosses are tuned to.
 function setDiff(boss) {
   const f = run.floor, d = run.depth;
-  run.diff = { hp: (1.3 + (boss ? 0.9 : 0.6) * f + 0.2 * d) * (run.coop ? 1.5 : 1), dmg: 1.25 + (boss ? 0.25 : 0.05) * f - (boss && !f ? 0.2 : 0) + 0.1 * d, bspd: 1 + 0.06 * f + 0.03 * d, rate: 1 + 0.08 * f + 0.05 * d };
+  run.diff = { hp: (1.3 + (boss ? 0.9 : 0.6) * f + 0.2 * d) * (run.coop ? 1.5 : 1), dmg: 1.25 + (boss ? 0.25 : 0.05) * f - (boss && !f ? 0.35 : 0) + 0.1 * d, bspd: 1 + 0.06 * f + 0.03 * d, rate: 1 + 0.08 * f + 0.05 * d };
 }
 function startFloor(f) {
   run.floor = f; run.bossDown = false; save.bestFloor = Math.max(save.bestFloor, f + 1); writeSave();
