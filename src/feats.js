@@ -425,10 +425,13 @@
 
   // ================================================================ pop-up
   // Sits in the gap between the status strip / toast (ends y = 102) and the big banner (starts y = 165).
-  const queue = []; let cur = null; const SHOW = 3;
+  // While a player is behind it, it goes see-through: nobody should lose sight of their robot over a trophy.
+  const queue = []; let cur = null, veil = 1; const SHOW = 3;
+  const covers = () => { const c = G.cam; return !!c && G.S && G.S.screen === 'play' && (G.players || []).some((p) => { const x = p.x - c.x, y = p.y - c.y; return x > 270 && x < 690 && y > 50 && y < 200; }); };
   const update = guard((dt) => {
     dt = num(dt);
     if (G.run) for (const p of G.players || []) if (num(p.echoes) >= 1) raise(sv(), 'hold', Math.floor(p.echoes));
+    veil += ((covers() ? 0.16 : 1) - veil) * Math.min(1, dt * 12);
     if (cur && (cur.t += dt) >= SHOW) cur = null;
     if (!cur && queue.length) { cur = { f: queue.shift(), t: 0 }; if (G.sfx) G.sfx('item'); }
     flush();
@@ -438,7 +441,7 @@
     const f = cur.f, col = catOf[f.cat].col, k = Math.min(ease(cur.t / 0.35), ease((SHOW - cur.t) / 0.3));
     const w = 356, h = 56, x = 480 - w / 2, y0 = G.S && G.S.screen !== 'play' ? 40 : 106, y = y0 - (1 - k) * 16;
     const gifts = rw().of[f.id], words = rewardWords(f);
-    ctx.save(); ctx.globalAlpha = k;
+    ctx.save(); ctx.globalAlpha = k * veil;
     glow(ctx, col, 480, y + h / 2, 34, 0.16);
     chamfer(ctx, x, y, w, h, 10); ctx.fillStyle = 'rgba(5,9,15,0.9)'; ctx.fill();
     const g = ctx.createLinearGradient(x, 0, x + w, 0); g.addColorStop(0, A(col, 0.26)); g.addColorStop(0.5, A(col, 0.05)); g.addColorStop(1, A(col, 0.14)); ctx.fillStyle = g; ctx.fill();

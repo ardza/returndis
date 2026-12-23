@@ -15,11 +15,11 @@ It is plain JavaScript and Canvas: no build step, and all art and sound are made
 | Move | WASD | Left stick | Arrows |
 | Aim | Automatic; move the mouse to aim by hand | Automatic; hold the right stick to aim by hand | Automatic |
 | Fire (hold) | Left click | R2 / RT | `/` |
-| Alt-fire | Right click or E | L2 / LT | `,` |
+| Alt-fire | Right click or E | L2 or R1 / LT or RB | `,` |
 | Dash, vault low cover | Space or Shift | Cross or Circle / A or B | `.` or Right Shift |
-| Melee (cuts bullets) | V or middle click | R1 or R3 / RB or R3 (Square / X when nothing is near) | K |
-| Interact | F | Square / X | Enter |
-| Use gadget | Q | Triangle / Y | L |
+| Melee (cuts bullets) | V or middle click | Square / X when nothing is near | K |
+| Interact, or hold to revive your partner | F | Square / X when something is near | Enter |
+| Use gadget (a one-use ability you found) | Q | R3 (click the right stick) | L |
 | Pause | Esc | Options / Menu | Esc |
 
 When a gun overheats, press fire again inside the bright window to Overclock it.

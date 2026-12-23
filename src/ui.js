@@ -532,7 +532,7 @@
       ctx.restore();
       const rf = clamp(num(p.reviveFrac));
       meter(ctx, x + 24, my + 1, w - 48, 6, rf, C.white, { glow: true, edge: 'rgba(255,255,255,0.3)' });
-      txt(ctx, rf > 0 ? 'RECONNECTING  ' + Math.round(rf * 100) + '%' : 'Stand near your partner to revive', x + w / 2, my + 22, 11, C.text, 'center', 600, 1);
+      txt(ctx, rf > 0 ? 'RECONNECTING  ' + Math.round(rf * 100) + '%' : 'Your partner can hold interact to revive you', x + w / 2, my + 22, 11, C.text, 'center', 600, 1);
     }
     ctx.restore();
   }
@@ -1170,10 +1170,10 @@
     txt(ctx, 'CONTROLS', x + 16, y + 22, 13, C.white, 'left', 700, 3);
     const colW = (w - 40) / 2;
     const kbm = [['WASD', 'Move'], ['Mouse', 'Move to aim by hand'], ['LMB', 'Fire'], ['RMB / E', 'Alt-fire'], ['Space / Shift', 'Dash · Vault'],
-      ['V / MMB', 'Melee'], ['F', 'Interact'], ['Q', 'Gadget'], ['Esc', 'Pause']];
+      ['V / MMB', 'Melee'], ['F', 'Interact'], ['Q', 'Use gadget'], ['Esc', 'Pause']];
     // PlayStation name first, Xbox equivalent shown dim on the right
-    const pad = [['L-Stick', 'Move', ''], ['R-Stick', 'Aim by hand (hold)', ''], ['R2', 'Fire', 'RT'], ['L2', 'Alt-fire', 'LT'], ['Cross / Circle', 'Dash · Vault', 'A / B'],
-      ['Square', 'Interact', 'X'], ['R1 / R3', 'Melee', 'RB / R3'], ['Triangle', 'Gadget', 'Y'], ['Options', 'Pause', 'Menu']];
+    const pad = [['L-Stick', 'Move', ''], ['R-Stick', 'Aim by hand (hold)', ''], ['R2', 'Fire', 'RT'], ['L2 / R1', 'Alt-fire', 'LT / RB'], ['Cross / Circle', 'Dash · Vault', 'A / B'],
+      ['Square', 'Interact · Melee', 'X'], ['R3 (click)', 'Use gadget', 'R3'], ['Options', 'Pause', 'Menu']];
     const RH = 19;
     const col = (list, cx, head, sub) => {
       txt(ctx, head, cx, y + 44, 11, C.p1, 'left', 700, 2);
@@ -1195,7 +1195,7 @@
       txt(ctx, fit(ctx, 'Auto-aim does the rest. Hold fire.', w - 32, 11, 700), x + 16, oy + 8, 11, C.p1, 'left', 700);
       oy += 15;
     }
-    txt(ctx, fit(ctx, 'Dash into low cover to vault it.  Square melees when nothing is nearby.', w - 32, 11, 600), x + 16, oy + 8, 11, C.dim, 'left', 600);
+    txt(ctx, fit(ctx, 'Dash into low cover to vault it.  Hold interact by a downed partner to revive.', w - 32, 11, 600), x + 16, oy + 8, 11, C.dim, 'left', 600);
     oy += 16;
     chamfer(ctx, x + 16, oy, w - 32, 24, 5);
     ctx.fillStyle = A(C.gold, 0.1); ctx.fill();
@@ -1205,7 +1205,7 @@
     const py = oy + 32;
     txt(ctx, 'P2 ON KEYBOARD', x + 16, py + 12, 11, C.p2, 'left', 700, 2);
     txt(ctx, 'auto-aim', x + w - 16, py + 12, 11, C.dim, 'right', 600, 1);
-    const p2 = [['Arrows', 'move'], ['/', 'fire'], ['. / R-Shift', 'dash · vault'], [',', 'alt'], ['K', 'melee'], ['Enter', 'interact'], ['L', 'gadget']];
+    const p2 = [['Arrows', 'move'], ['/', 'fire'], ['. / R-Shift', 'dash · vault'], [',', 'alt'], ['K', 'melee'], ['Enter', 'interact'], ['L', 'use gadget']];
     let px = x + 16, pyy = py + 18;
     for (const [k, a] of p2) {
       const need = tw(ctx, k, 11, 700) + 10 + 4 + tw(ctx, a, 12, 600) + 11;

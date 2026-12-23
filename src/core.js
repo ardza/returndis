@@ -217,28 +217,30 @@ function readPlayerInput(p) {
     if (players.length === 1) { inp.mx += (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0); inp.my += (keys.ArrowDown ? 1 : 0) - (keys.ArrowUp ? 1 : 0); }
     inp.fire ||= mouse.down; inp.firePress ||= mouse.clicked;
     inp.alt ||= mouse.right || keys.KeyE; inp.dash ||= pressed.Space || pressed.ShiftLeft;
-    inp.melee ||= pressed.KeyV || mouse.mclicked; inp.interact ||= pressed.KeyF; inp.use ||= pressed.KeyQ;
+    inp.melee ||= pressed.KeyV || mouse.mclicked; inp.interact ||= pressed.KeyF; inp.hold ||= keys.KeyF; inp.use ||= pressed.KeyQ;
     inp.mouseAim = Math.atan2(mouse.y + cam.y - p.y, mouse.x + cam.x - p.x);
+    if (mouse.moved || mouse.down || Object.keys(pressed).length) p.dev = 'kbm';                                  // which device the hints on screen should name
     if (mouse.moved || p.aimSrc !== 'pad') { inp.aimA = Math.atan2(mouse.y + cam.y - p.y, mouse.x + cam.x - p.x); if (mouse.moved) p.aimSrc = 'mouse'; }
   }
   if (d.kb2) {
     inp.mx += (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0); inp.my += (keys.ArrowDown ? 1 : 0) - (keys.ArrowUp ? 1 : 0);
     inp.fire ||= keys.Slash || keys.Numpad0; inp.firePress ||= pressed.Slash || pressed.Numpad0;
     inp.dash ||= pressed.Period || pressed.ShiftRight; inp.alt ||= keys.Comma; inp.melee ||= pressed.KeyK;
-    inp.interact ||= pressed.Enter || pressed.NumpadEnter; inp.use ||= pressed.KeyL;
+    inp.interact ||= pressed.Enter || pressed.NumpadEnter; inp.hold ||= keys.Enter || keys.NumpadEnter; inp.use ||= pressed.KeyL;
     p.aimSrc = 'auto';
   }
   if (d.pad != null && pads[d.pad]) {
     const P = pads[d.pad];
     if (Math.hypot(P.lx, P.ly) > 0.22) { inp.mx += P.lx; inp.my += P.ly; }
     const rm = Math.hypot(P.rx, P.ry);
+    if (rm > 0.3 || P.rt > 0.3 || Math.hypot(P.lx, P.ly) > 0.3 || [0, 1, 2, 3, 4, 5, 6, 7, 11].some(i => P.btn(i))) p.dev = 'pad';
     if (rm > 0.3) { inp.aimA = Math.atan2(P.ry, P.rx); p.aimSrc = 'pad'; }
     const rtDown = P.rt > 0.3 || P.btn(7);
     const twin = false; inp.hint = rm > 0.35 ? Math.atan2(P.ry, P.rx) : null;
     inp.fire ||= rtDown || twin; inp.firePress ||= P.edge(7) || (twin && !p._rsHeld);
     p._rsHeld = rm > 0.75;
-    inp.alt ||= P.btn(6); inp.dash ||= P.edge(0) || P.edge(1) || P.edge(4);
-    if (P.edge(2)) { if (p.near) inp.interact = true; else inp.melee = true; } inp.melee ||= P.edge(5) || P.edge(11); inp.use ||= P.edge(3);
+    inp.alt ||= P.btn(5) || P.btn(6); inp.dash ||= P.edge(0) || P.edge(1) || P.edge(4);
+    if (P.edge(2)) { if (p.near || p.canRev) inp.interact = true; else inp.melee = true; } inp.hold ||= P.btn(2); inp.use ||= P.edge(11);     // Square: interact when there is something to use, melee otherwise 
     if (p.aimSrc === 'pad' && rm <= 0.3 && !d.kbm) { const e = G.nearestEnemy(p.x, p.y, 120); if (e) inp.aimA = angTo(p, e); }
   }
   return inp;
@@ -579,8 +581,8 @@ function updPlayer(p, dt) {
   emit(p, 'tick', dt);
   if (p.downed) {
     p.vx *= 0.8; p.vy *= 0.8;
-    const helper = players.find(q => q !== p && !q.downed && dist(q, p) < 54);
-    if (helper) { p.revive += dt / 2.2; if (Math.random() < 0.3) G.particles(p.x, p.y, 1, helper.color, 80, 0.5, 2); }
+    const helper = players.find(q => q !== p && !q.downed && q.holdT > 0 && dist(q, p) < REVIVE_R);
+    if (helper) { p.revive += dt / 1.8; if (Math.random() < 0.3) G.particles(p.x, p.y, 1, helper.color, 80, 0.5, 2); }
     else p.revive = Math.max(0, p.revive - dt * 0.25);
     if (p.revive >= 1) { p.downed = false; p.revive = 0; p.hp = Math.ceil(p.maxHp * 0.4); p.inv = 2; G.banner('P' + (p.id + 1) + ' REVIVED', ''); story('event', 'ally_revived'); feat('revive'); sfx('revive'); G.particles(p.x, p.y, 30, p.color, 260, 0.7, 3); }
     return;
@@ -635,6 +637,8 @@ function updPlayer(p, dt) {
   // interaction
   p.near = null; let bd = 50;
   for (const it of room.items) { if (it.gone || claimed(it, p)) continue; const d = Math.hypot(it.x - p.x, it.y - p.y); if (d < bd) { bd = d; p.near = it; } }
+  p.holdT = inp.hold ? 0.1 : Math.max(0, (p.holdT || 0) - dt);            // holding interact beside a downed partner revives them
+  p.canRev = players.some(q => q !== p && q.downed && dist(q, p) < REVIVE_R); if (p.canRev) p.near = null;     // the partner comes before the loot
   if (inp.interact && p.near) takeItem(p, p.near);
 }
 function addHeat(p, amt) {
@@ -706,7 +710,7 @@ function hurtPlayer(p, dmg) {
   return true;
 }
 function checkWipe(p) {
-  if (players.some(q => !q.downed)) { G.banner('P' + (p.id + 1) + ' DOWN', 'Stand beside them to revive'); story('event', 'ally_down'); return; }
+  if (players.some(q => !q.downed)) { G.banner('P' + (p.id + 1) + ' DOWN', 'Stand beside them and hold interact'); story('event', 'ally_down'); return; }
   const back = players.filter(q => q.recon > 0);
   if (back.length) {                                       // whoever owns one gets up; the partner can then be revived
     for (const q of back) { q.recon--; q.downed = false; q.hp = Math.ceil(q.maxHp * 0.6); q.inv = 2.5; }
@@ -716,6 +720,7 @@ function checkWipe(p) {
 }
 
 // ---------------------------------------------------------------- flow, faults, items
+const REVIVE_R = 60;                                        // how close you must be to revive someone
 function gainFlow(p) {
   if (!p) return;
   p.flowProg += (1 / 3) * p.stats.flowGain;
@@ -757,7 +762,7 @@ const TERMS = G.TERMS = Object.assign({ relic: 'Mod', relics: 'Mods', graft: 'Gl
 function itemInfo(it, p) {
   if (it.kind === 'relic') { const d = G.RELICS[it.id] || {}; return { title: d.name || TERMS.relic, lines: [d.desc || ''] }; }
   if (it.kind === 'graft') { const d = G.GRAFTS[it.id] || {}; return { title: (d.name || TERMS.graft) + ' (' + TERMS.graft.toLowerCase() + ')', lines: ['+ ' + (d.up || ''), '− ' + (d.down || '')] }; }
-  if (it.kind === 'consumable') { const d = G.CONSUMABLES[it.id] || {}; return { title: d.name || 'Gadget', lines: [d.desc || '', p && p.consumable ? 'Replaces your ' + (G.CONSUMABLES[p.consumable] || {}).name : 'Use with Q / Y'] }; }
+  if (it.kind === 'consumable') { const d = G.CONSUMABLES[it.id] || {}; return { title: d.name || 'Gadget', lines: [d.desc || '', p && p.consumable ? 'Replaces your ' + (G.CONSUMABLES[p.consumable] || {}).name : 'One use. Press ' + gadgetKey(p)] }; }
   if (it.kind === 'heal') return { title: TERMS.heal, lines: ['Restore 40 integrity'] };
   if (it.kind === 'log') return { title: 'Recorded log', lines: ['Read it'] };
   if (it.kind === 'recon') return { title: TERMS.recon, lines: [players.length > 1 ? 'If you both fall, you get rebuilt once' : 'If you fall, you get rebuilt once'] };
@@ -1486,9 +1491,15 @@ function fallbackPlayer(p) {
   ctx.rotate(p.aim); ctx.fillStyle = p.color; ctx.fillRect(6, -3, 14, 6); ctx.beginPath(); ctx.arc(3, 0, 6, -1, 1); ctx.fill();
   ctx.shadowBlur = 0; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, 0, 2.5, 0, TAU); ctx.fill(); ctx.restore();
 }
+const onPad = p => { const d = devicesFor(p.id, players.length); return d.pad != null && (!d.kbm || p.dev === 'pad'); };
+const gadgetKey = p => !p ? 'Q or R3' : onPad(p) ? 'R3' : p.id === 1 && devicesFor(1, players.length).kb2 ? 'L' : 'Q';
+const interactKey = p => onPad(p) ? 'Square / X' : (p.id === 1 && devicesFor(1, players.length).kb2 ? 'Enter' : 'F');
 function drawRevive(p) {
   ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(p.x, p.y, 26, 0, TAU); ctx.stroke();
-  ctx.strokeStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, 26, -Math.PI / 2, -Math.PI / 2 + TAU * p.revive); ctx.stroke(); ctx.restore();
+  ctx.strokeStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, 26, -Math.PI / 2, -Math.PI / 2 + TAU * p.revive); ctx.stroke();
+  const h = players.find(q => q.canRev && !q.downed);
+  if (h) { ctx.font = '700 13px Rajdhani, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(4,8,14,0.9)'; ctx.fillStyle = '#fff'; const s = 'HOLD ' + interactKey(h) + ' TO REVIVE'; ctx.strokeText(s, p.x, p.y + 46); ctx.fillText(s, p.x, p.y + 46); }
+  ctx.restore();
 }
 function hudView() {
   const v = {
@@ -1504,7 +1515,7 @@ function hudView() {
     minimap: { rooms: [...run.map.rooms.values()].map(r => ({ gx: r.gx, gy: r.gy, type: r.type, visited: r.visited, seen: r.seen, current: r === room, cleared: r.cleared, doors: r.doors })) },
     prompt: null, toast: toast ? { text: toast.text, a: Math.min(1, toast.t) } : null, coop: players.length > 1,
   };
-  v.prompts = players.filter(q => q.near && !q.downed).map(p => { const it = p.near, info = itemInfo(it, p); return { kind: it.kind, id: it.id || null, title: info.title, lines: info.lines.filter(Boolean), price: it.price || 0, canAfford: !it.price || p.echoes >= it.price, malign: !!it.malign, who: players.length > 1 ? 'P' + (p.id + 1) : '', color: p.color, key: p.aimSrc === 'pad' ? 'Square / X' : (p.id === 1 && devicesFor(1, players.length).kb2 ? 'Enter' : 'F') }; });
+  v.prompts = players.filter(q => q.near && !q.downed).map(p => { const it = p.near, info = itemInfo(it, p); return { kind: it.kind, id: it.id || null, title: info.title, lines: info.lines.filter(Boolean), price: it.price || 0, canAfford: !it.price || p.echoes >= it.price, malign: !!it.malign, who: players.length > 1 ? 'P' + (p.id + 1) : '', color: p.color, key: interactKey(p) }; });
   v.prompt = v.prompts[0] || null;
   return v;
 }

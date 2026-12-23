@@ -19,9 +19,16 @@ const { chromium } = require('playwright');
     for (let i = 0; i < 12; i++) d.step(1 / 60); o.override = { hadTarget: hasT, manual: q.manual, errDeg: +(ang(q.aim, away) * 57.3).toFixed(1) };
     const n0 = G.pbul.length; for (let i = 0; i < 30; i++) d.step(1 / 60); o.stickAloneFires = G.pbul.length > n0;
     pad.buttons[7] = { pressed: true, value: 1 }; q.heat = 0; for (let i = 0; i < 20; i++) d.step(1 / 60); o.r2Fires = q.heat > 0; pad.buttons[7] = { pressed: false, value: 0 };
-    q.altCd = 0; q.meleeCd = 0; pad.buttons[5] = { pressed: true, value: 1 }; d.step(1 / 60); o.r1Melee = q.meleeCd > 0 && !(q.altCd > 0); pad.buttons[5] = { pressed: false, value: 0 };
+    q.altCd = 0; pad.buttons[5] = { pressed: true, value: 1 }; d.step(1 / 60); o.r1Alt = q.altCd > 0; pad.buttons[5] = { pressed: false, value: 0 };
     for (let i = 0; i < 5; i++) d.step(1 / 60); q.altCd = 0; pad.buttons[6] = { pressed: true, value: 1 }; d.step(1 / 60); o.l2Alt = q.altCd > 0; pad.buttons[6] = { pressed: false, value: 0 };
-    pad.axes[2] = pad.axes[3] = 0; for (let i = 0; i < 30; i++) d.step(1 / 60); o.afterRelease = { manual: q.manual, target: !!q.tgt };
+    const tap = (n, f) => { pad.buttons[n] = { pressed: true, value: 1 }; d.step(1 / 60); const v = f(); pad.buttons[n] = { pressed: false, value: 0 }; for (let i = 0; i < 50; i++) d.step(1 / 60); return v; };
+    const drop = () => { const it = { kind: 'relic', id: Object.keys(G.RELICS)[0], resolved: true, x: q.x, y: q.y }; d.room.items.push(it); return it; }; let it = drop(); q.meleeCd = 0;
+    d.step(1 / 60); q.meleeCd = 0; o.squareTakes = tap(2, () => !!it.gone && !(q.meleeCd > 0)); q.meleeCd = 0; o.squareMelees = tap(2, () => q.meleeCd > 0); q.meleeCd = 0; q.consumable = Object.keys(G.CONSUMABLES)[0]; o.r3UsesGadget = tap(11, () => !q.consumable && !(q.meleeCd > 0));
+    // reviving: standing close is not enough, holding Square is, and it never swings the blade
+    on = true; setup(true); const [a, z] = d.players; const near = () => { z.x = a.x + 30; z.y = a.y; a.hp = a.maxHp; a.inv = z.inv = 9; G.enemies.length = 0; }; a.downed = true; a.hp = 0; for (let i = 0; i < 180; i++) { near(); a.hp = 0; d.step(1 / 60); } o.reviveNeedsHold = a.downed && a.revive === 0;
+    z.meleeCd = 0; pad.buttons[2] = { pressed: true, value: 1 }; let fr = 0; while (a.downed && fr++ < 300) { near(); a.hp = 0; d.step(1 / 60); if (fr === 40) { const F = CanvasRenderingContext2D.prototype.fillText, seen = []; CanvasRenderingContext2D.prototype.fillText = function (s) { seen.push(String(s)); return F.apply(this, arguments); }; d.render(); CanvasRenderingContext2D.prototype.fillText = F; o.reviveHint = seen.find(s => / TO REVIVE$/.test(s)) || null; } } pad.buttons[2] = { pressed: false, value: 0 }; o.revivedAfterSec = +(fr / 60).toFixed(1); o.noSwing = !(z.meleeCd > 0);
+    setup(false);
+    pad.axes[2] = pad.axes[3] = 0; for (let i = 0; i < 30; i++) d.step(1 / 60); o.afterRelease = { manual: d.players[0].manual, target: !!d.players[0].tgt };
     // 3. mouse override in co-op: P1 mouse, P2 pad stays auto
     setup(true); d.mouse.x = 900; d.mouse.y = 600; d.mouse.mv = 50; d.mouse.moved = true; for (let i = 0; i < 6; i++) d.step(1 / 60); o.mouse = { p1: d.players[0].manual, p2: d.players[1].manual }; for (let i = 0; i < 70; i++) d.step(1 / 60); o.mouseLater = { p1: d.players[0].manual, tgts: d.players.map(x => !!x.tgt) };
     o.errs = d.errs.size; return o;

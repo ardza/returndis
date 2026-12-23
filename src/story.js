@@ -234,7 +234,7 @@
       R(null, ['ODILE', "You're leaking oil. Back off, cool down, then shoot."]),
     ],
     ally_down: [
-      L(null, ['TALLY', 'One of you is down. Stand close and I can restart them. This is why I made two.']),
+      L(null, ['TALLY', 'One of you is down. Stand close, hold on, and I can restart them. This is why I made two.']),
       R(null, ['ODILE', 'Get to them! Nobody gets left down there.']),
     ],
     ally_revived: [

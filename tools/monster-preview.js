@@ -206,7 +206,7 @@ function floorSheet(cfg) {
       const e = MP.make(t, POSES[k], 200);
       MP.idle(e);
       if (k === 3) MP.windup(e, 0.85);
-      if (e.tx != null) { e.tx = e.x + (e.tx - e.x) * 0.3; e.ty = e.y + (e.ty - e.y) * 0.3; }
+      if (e.tx != null) { e.tx = e.x + (e.tx - e.x) * 0.16; e.ty = e.y + (e.ty - e.y) * 0.16; }
       const cx = 330 + k * 290;
       // fit the tallest pose in the cell
       const dc = document.createElement('canvas').getContext('2d'); e.def.draw(dc, e);
