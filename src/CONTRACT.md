@@ -15,6 +15,7 @@ Plain browser JavaScript, no build step, no modules. `index.html` loads the file
 | `hero.js` | `G.art.drawPlayer`, `drawTrail`, `LOOKS`, `CHARACTERS` | Loads after `art.js` on purpose |
 | `feats.js` | `G.feats`: achievements and locks | |
 | `mods.js` | `G.art.modIcon`, `drawModPedestal`, `drawVendor`, `modRole`, `modRoleColor` | |
+| `title.js`, `title-art.js` | `G.titleScene.draw(ctx, { x, w, h, t, dt, still, two })`: the home screen's picture; returns false until it is ready | Loads before `ui.js`, which draws the name and the menu over it and shows plain dark if it is missing |
 | `ui.js` | `G.ui`: menus, status panels, cards | |
 | `main.js` | Starts the game | |
 

@@ -22,7 +22,8 @@ A bot finishes full loops, solo and co-op, without errors, and the .exe builds a
 | Lighting | `light.js` | Done; lowers itself on slow PCs (`light-auto.js`); not measured on a real graphics card |
 | Story | `story.js` | Done: intro, 24 notes, radio lines, 7 endings, archive. Every line was rewritten and read once more |
 | Achievements | `feats.js` | Done: 53. Notes stay small, in the corner, and wait for the room to be clear |
-| Menus, status panels | `ui.js` | Done, calm workshop look; not tried with a real controller |
+| Menus, status panels | `ui.js` | Done, calm workshop look; character screen redone 2026-12-23 (big robots, no boxes); not tried with a real controller |
+| Home screen | `title.js`, `title-art.js` | Done: visor close-up with a live fire in the reflection; the brother walks in when couch play is on |
 | Sound and music | `audio.js` | Done, made in code, no hiss; measured, not reviewed by ear |
 | Windows .exe | `desktop/`, `package.json`, `.github/workflows/build-exe.yml` | Builds and passes a start-up test on GitHub; unsigned |
 | Trailer | `trailer/`, `docs/TRAILER.md` | Done: 43 s, every shot rendered at the larger size; the owner approved story and sound, and has the final version to look at |

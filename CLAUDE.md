@@ -38,6 +38,7 @@ These are settled. Don't reopen them; build on them.
   Four characters are open at the start, and 15 to 20 in total are unlocked by playing (18 plus one special, Stoker). Unlocking a character gives its head and body.
   There are only 5 or 6 colors, all open. **The two players can never have the same color**; the same character build is fine.
   Robots can be changed **at any time**, also in the middle of a run (pause, then Robot locker).
+- **Character screen:** the robots are the picture: big, standing well (`p.stand` in `hero.js`), under a lamp in a dark workshop, with plain large type beside them. The owner called the earlier version with boxes and forms ugly.
 - **Couch play starts at the bench:** after choosing a game, each player steps up with a button on their own controller, sees that controller light up next to their robot,
   and both change their robots **at the same time**; both press Ready. The robot locker opens the same screen in couch play.
 - **Alt-fires** are not tied to a gun: every found gun rolls one of all the open ones.
@@ -51,7 +52,7 @@ These are settled. Don't reopen them; build on them.
   *different* ones to choose from (one each out of a free group; in the shop you buy what you can pay for). They come from cleared rooms, tool chests, tougher monsters, risky rooms, bosses and the shop.
   Only health and rebuilds are the same for both. A gun or gadget you put down stays on the floor for either player, so they can trade.
   A pickup pays both players in full, so nobody races for it. **Only character unlocks (and the achievement list) are shared.**
-- **Start-up:** the Ardza Studios intro (rocket launch, `src/intro.js`, the owner's own, with its "dark" sound) plays first; any button skips it. Then the main menu, which is a gently animated workshop scene.
+- **Start-up:** the Ardza Studios intro (rocket launch, `src/intro.js`, the owner's own, with its "dark" sound) plays first; any button skips it. Then the home screen: a close shot of a brother's helmet with a **fire moving in the reflection of his visor** (`src/title.js`). With couch play on, his brother walks into the reflection. The owner found the earlier scene with small robots doing things "janky" and "dumb": no puppet scenes there, it must be smooth and look cool.
 - **Options menu** instead of an aim setting: aiming is always automatic with manual override, so it needs no switch.
 - **Sound:** never chaotic, even when a room is. Few sounds at once, the important ones on top (danger to you first), many equal sounds merged into one, nothing harsh.
   **No horns of any kind, and no static or hiss** (no noise beds: no wind, no rain wash, no crackle). No metal clinking that sounds like wind chimes: metal is low, dull and short. (Real wind chimes, meant as wind chimes, are fine.) The same goes for the trailer.
@@ -123,5 +124,6 @@ In the browser console, `G._dbg` exposes the game's insides (`newRun`, `startFlo
   or broken module must never stop the game.
 - Saved games store item and gun **ids**. Never rename ids (some, such as `gutvine`, no longer match the display name). Change `name` instead.
 - `p.overclockT`, `p.oh`, `p.meleeCd`, `p.altCd` and `p.dashT` are read by items. Don't rename them.
-- Everything is drawn and synthesised in code; there are no image or sound files. Keep it original.
+- Everything is drawn and synthesised in code; there are no image or sound files. Keep it original. The one exception is `src/title-art.js`: the still parts of the home screen,
+  rendered from our own models by `trailer/title_shot.py` and packed by `trailer/title_pack.py`. Don't edit it by hand.
 - Every push to a `claude/**` branch builds the .exe on GitHub (Actions → Build Windows exe → NutsBoltz-windows).

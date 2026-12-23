@@ -11,7 +11,7 @@
   const G = window.G;
   G.art = G.art || {};
   const TAU = Math.PI * 2, PI = Math.PI;
-  const KY = 0.6;          // floor foreshortening
+  const KY_GAME = 0.6, KY_MENU = 0.3; let KY = KY_GAME;          // floor foreshortening. Menus (p.stand) look at the robot from chest height instead of from above
   const GROUND = 11;       // the soles stand this far below p.y
   const { sin, cos, abs, min, max, hypot, atan2, sqrt, exp, floor, sign } = Math;
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -230,7 +230,7 @@
   }
   const add = (x, y, u, v) => { RX[nr] = x; RY[nr] = y; RU[nr] = u; RV[nr++] = v; };
   const unit = (x, y, u, v) => { const l = sqrt(u * u + v * v) || 1; add(x, y, u / l, v / l); };
-  let lineK = 1;
+  let lineK = 1, standing = false;
   function fillGrown(ctx, w) { ctx.beginPath(); let k = 0; for (const e of RE) { ctx.moveTo(RX[k] + RU[k] * w, RY[k] + RV[k] * w); for (k++; k < e; k++) ctx.lineTo(RX[k] + RU[k] * w, RY[k] + RV[k] * w); ctx.closePath(); } ctx.fill(); }
   function flush(ctx, ox, oy, pal, ghost) {
     let nv = 0, nl = 0, nk = 0;
@@ -257,16 +257,16 @@
     }
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
     // whole-figure outline: a thin accent rim, then ink
-    const zoom = ctx.getTransform().a, big = zoom > 4 ? 0.55 : 1;       // finer lines when enlarged (locker preview)
+    const zoom = ctx.getTransform().a, big = standing ? 0.5 : zoom > 4 ? 0.55 : 1;       // finer lines when enlarged (locker preview)
     buried(); nr = 0; RE.length = 0; const tol = 0.45 / max(1, zoom); for (let i = 0; i < ni; i++) if (!items[i].fn && !items[i].in && nr < 5600) grow(items[i], tol); growCloth(ox, oy, tol, nv, nl);
-    lineK = big; for (const [w, col] of [[1.7 * big, pal.rim], [1.1 * big, INK]]) { ctx.fillStyle = col; fillGrown(ctx, w); }
+    lineK = big; for (const [w, col] of [[(standing ? 1.45 : 1.7) * big, pal.rim], [1.1 * big, INK]]) { ctx.fillStyle = col; fillGrown(ctx, w); }
     if (ghost) { ghost.path = new Path2D(); for (let i = 0; i < ni; i++) if (!items[i].fn) loop(ghost.path, items[i]); }
     for (let i = 0; i < ni; i++) if (items[i].halo) { let d = 1e9; for (let j = items[i].halo[0]; j < items[i].halo[1]; j++) d = min(d, items[j].d); items[i].d = d - 0.01; }
     order.length = 0; for (let i = 0; i < ni; i++) order.push(items[i]); order.sort((a, b) => a.d - b.d);
     for (const it of order) {
       if (it.fn) { it.fn(ctx, ox, oy, pal); continue; }
       const me = it.me, F = me.F, k0 = it.k0, C = it.gp || pal.c;
-      ctx.beginPath(); loop(ctx, it); ctx.strokeStyle = INK; ctx.lineWidth = 0.8; ctx.stroke();
+      ctx.beginPath(); loop(ctx, it); ctx.strokeStyle = INK; ctx.lineWidth = standing ? 0.62 : 0.8; ctx.stroke();
       let gleam = 0; if (pal.shiny && !it.gp && !pal.dead && zoom > 0.9) for (let k = 0, E = me.H; k < E.length; k += 4) {      // bright line where two visible plates meet on the lit side
         const p = KEY[k0 + E[k + 2]], q = KEY[k0 + E[k + 3]]; if (p < 0 || q < 0 || p === q) continue; const mt = p / TONES | 0; if (mt !== SHELL && mt !== GOLD || max(p, q) % TONES < 5 || abs(p - q) < 1) continue; HL[gleam++] = it.v0 + E[k]; HL[gleam++] = it.v0 + E[k + 1];
       }
@@ -653,17 +653,20 @@
     const cyc = lerp(98, 80, md) * lerp(0.5, 1, r1) * (st.back ? 0.86 : 1), S = min(27, lerp(0.55, 0.29, r1) * cyc / proj), duty = clamp(S * proj / cyc, 0.12, 0.6);
     const dist = hypot(num(p.x) - st.x, num(p.y) - st.y); if (!busy && dist < 60) st.phase = (st.phase + dist / cyc) % 1;
     const M0 = cos(st.move), M1 = sin(st.move), ps = sin(st.pyaw), pc = cos(st.pyaw), w = lerp(2.9, 1.9, r1);
+    if (p.stand) { st.still = abs(wrap(yA - num(st.lastA))) < 0.002 ? num(st.still) + dt : 0; st.lastA = yA; }
+    const far = !p.stand ? 3.2 : st.still > 0.25 ? 0.9 : 2.6, offYaw = !p.stand ? 0.55 : st.still > 0.25 ? 0.14 : 0.42;      // on a menu stand the feet end up exactly in the pose
     for (let i = 0; i < 2; i++) {
       const o = i ? RF : LF, f = st.feet[i], sd = i ? 1 : -1, [gx, gz, gp] = gait(st.phase + (i ? 0 : 0.5), duty, S, r1);
       const rx = -ps * sd * w + M0 * gx, ry = pc * sd * w + M1 * gx, ryaw = st.pyaw + sd * 0.06;
       // standing feet stay planted and take little steps when they end up too far from the stance
       f.x -= num(p.x) - st.x; f.y -= (num(p.y) - st.y) / KY;
-      const tx = F0 * (i ? -3.2 : 3) + R0 * sd * 3.7, ty = F1 * (i ? -3.2 : 3) + R1 * sd * 3.7, tyaw = yA + (i ? 0.7 : 0);
+      const ff = p.stand ? (i ? 1.9 : -0.9) : i ? -3.2 : 3, fs = sd * (p.stand ? (i ? 5.3 : 4.3) : 3.7);
+      const tx = F0 * ff + R0 * fs, ty = F1 * ff + R1 * fs, tyaw = yA + (p.stand ? (i ? 0.5 : -0.22) : i ? 0.7 : 0);
       if (!st.init || busy) { f.x = tx; f.y = ty; f.yaw = tyaw; f.s = 1; f.z = 0; }
       else if (st.mv > 0.55) { f.x = rx; f.y = ry; f.yaw = ryaw; f.s = 1; f.z = gz; }
       else {
-        if (f.s >= 1 && st.feet[1 - i].s >= 0.75 && (hypot(tx - f.x, ty - f.y) > 3.2 || abs(wrap(tyaw - f.yaw)) > 0.55)) { f.s = 0; f.fx = f.x; f.fy = f.y; f.fyaw = f.yaw; }
-        if (f.s < 1) { f.s = min(1, f.s + dt / 0.17); const e = smooth(f.s); f.x = lerp(f.fx, tx, e); f.y = lerp(f.fy, ty, e); f.yaw = f.fyaw + wrap(tyaw - f.fyaw) * e; f.z = sin(PI * f.s) * 2.6; } else f.z *= exp(-dt * 20);
+        if (f.s >= 1 && st.feet[1 - i].s >= (p.stand ? 0.9 : 0.75) && (hypot(tx - f.x, ty - f.y) > far || abs(wrap(tyaw - f.yaw)) > offYaw)) { f.s = 0; f.d = !p.stand ? 0.17 : lerp(0.36, 0.2, smooth((abs(wrap(tyaw - f.yaw)) - 0.5) / 0.9)); f.fx = f.x; f.fy = f.y; f.fyaw = f.yaw; }
+        if (f.s < 1) { f.s = min(1, f.s + dt / (f.d || 0.17)); const e = smooth(f.s); f.x = lerp(f.fx, tx, e); f.y = lerp(f.fy, ty, e); f.yaw = f.fyaw + wrap(tyaw - f.fyaw) * e; f.z = p.stand ? sin(PI * f.s) ** 2 * 1.7 : sin(PI * f.s) * 2.6; } else f.z *= exp(-dt * 20);
       }
       P[o] = lerp(f.x, rx, st.mv); P[o + 1] = lerp(f.y, ry, st.mv); P[o + 2] = lerp(f.z, gz, st.mv); P[o + 3] = gp * st.mv * (st.back ? -0.55 : 1); P[o + 4] = f.yaw + wrap(ryaw - f.yaw) * st.mv;
     }
@@ -690,6 +693,34 @@
     P[GYAW] = yA + (1 - U) * (0.12 + clamp(wrap(st.cyaw - yA - cy0), -0.7, 0.7)); P[GPIT] = lerp(lerp(-1.02 + br * 0.02, -0.6 - sw * 0.24 + bob * 0.05, run), kick * 0.13, U);
     P[CTX] -= F0 * kick * 0.12; P[CTY] -= F1 * kick * 0.12; P[HTX] -= F0 * kick * 0.05; P[HTY] -= F1 * kick * 0.05; P[CYAW] += kick * 0.16; P[KNEE] = 0.16;
   }
+
+  // ---- p.stand: the pose for menu screens. Weight on the left leg, right foot a little ahead and turned out, chest up, chin level, the gun arm carried.
+  // Nothing here repeats on a beat: breath, weight and glances run on their own clocks with random waits, every move starts and ends at rest.
+  const ease5 = (u) => u * u * u * (u * (u * 6 - 15) + 10), between = (a, b) => a + Math.random() * (b - a);
+  const glide = (o, dt) => { o.u = min(1, o.u + dt / o.d); return lerp(o.a, o.b, ease5(o.u)); };
+  const move = (o, to, d) => { o.a = lerp(o.a, o.b, ease5(o.u)); o.b = to; o.u = 0; o.d = d; };
+  function standPose(P, p, st, dt, yA) {
+    const s = st.stood || (st.stood = { b: Math.random() * TAU, w: { a: 1, b: 1, u: 1, d: 1 }, wt: between(4, 8), l: { a: 0, b: 0, u: 1, d: 1 }, lt: between(3.5, 9), t: Math.random() * 90 });
+    s.t += dt; s.b += dt * (1.45 + 0.12 * sin(s.t * 0.23)); s.wt -= dt; s.lt -= dt;
+    if (s.wt < 0) { move(s.w, abs(s.w.b - 1) < 0.2 ? between(0.05, 0.4) : between(0.85, 1.15), between(1.2, 1.7)); s.wt = between(5, 9); }
+    if (s.lt < 0) { const away = abs(s.l.b) > 0.1; move(s.l, away ? 0 : (Math.random() < 0.5 ? -1 : 1) * between(0.3, 0.55), away ? between(0.7, 1) : between(0.55, 0.85)); s.lt = away ? between(6, 13) : between(1.6, 3); }
+    const W = glide(s.w, dt), look = glide(s.l, dt), br = sin(s.b), slow = sin(s.t * 0.37) * 0.6 + sin(s.t * 0.59 + 2) * 0.4;
+    const n = clamp(num(p.nod), 0, 1), nod = n > 0 && n < 1 ? smooth(n / 0.16) * -0.05 * (1 - smooth((n - 0.16) / 0.14)) + 0.3 * smooth((n - 0.14) / 0.24) * (1 - smooth((n - 0.46) / 0.5)) : 0;
+    const F0 = cos(yA), F1 = sin(yA), R0 = -F1, R1 = F0, k = P, id = gunId(p.weapon && p.weapon.id), pair = !p.noGun && gunDef(id).pair;
+    k[X_] = -R0 * 1.9 * W - F0 * 0.2; k[Y_] = -R1 * 1.9 * W - F1 * 0.2; k[Z_] = 22.9 + 0.12 * W + br * 0.05;
+    k[PYAW] = st.pyaw - 0.3 + 0.12; k[PTX] = R0 * 0.14 * W; k[PTY] = R1 * 0.14 * W;                  // the free hip drops, the shoulders tip the other way
+    k[CYAW] = st.cyaw - (p.noGun ? 0.1 : 0.2) - 0.08 + slow * 0.015 + look * 0.1; k[CTX] = -F0 * (0.075 + br * 0.012) - R0 * 0.075 * W + F0 * nod * 0.14; k[CTY] = -F1 * (0.075 + br * 0.012) - R1 * 0.075 * W + F1 * nod * 0.14;
+    const eye = wrap(PI / 2 - yA), to = clamp(eye, -0.55, 0.55) * (1 - smooth((abs(eye) - 1.3) / 0.9));                                 // eyes to the viewer while that is a comfortable turn
+    k[HYAW] = st.hyaw - 0.04 + to + look - slow * 0.02; k[HTX] = F0 * (0.035 + nod) - k[CTX] * 0.35 + R0 * 0.02 * W; k[HTY] = F1 * (0.035 + nod) - k[CTY] * 0.35 + R1 * 0.02 * W;
+    // the gun arm: elbow out and back, forearm carried across the front, muzzle down and away. The other hand hangs as a loose fist.
+    const sh = k[CYAW], C0 = cos(sh), C1 = sin(sh), arm = STANDARM;
+    k[GX] = C0 * arm.f - C1 * arm.s; k[GY] = C1 * arm.f + C0 * arm.s; k[GZ] = -7.2; k[GYAW] = sh + arm.yaw + slow * 0.02; k[GPIT] = arm.pit + br * 0.012 + W * 0.015;
+    const hx = k[X_] - R0 * 0.4 * W, hy = k[Y_] - R1 * 0.4 * W;
+    k[LH] = hx + C0 * 3.4 + C1 * 9.3; k[LH + 1] = hy + C1 * 3.4 - C0 * 9.3; k[LH + 2] = 19.9 + br * 0.14; k[LH + 3] = 1;
+    k[RH] = hx + C0 * 2.6 - C1 * 9.3; k[RH + 1] = hy + C1 * 2.6 + C0 * 9.3; k[RH + 2] = 19.2 + br * 0.14; k[RH + 3] = 1;
+    k[KNEE] = 0.26;
+  }
+  const STANDARM = { f: -2.7, s: 4.1, yaw: 0.32, pit: -0.5 };
 
   // Actions are layered over the locomotion pose; every one eases in and out by its own weight.
   const toward = (P, i, v, w) => { P[i] += (v - P[i]) * w; };
@@ -916,7 +947,7 @@
         const a = D.a0 + (D.a1 - D.a0) * (full ? i + 0.5 : i) / N, c = cos(a), s = sin(a), z0 = typeof z === 'function' ? z(c, s, i) : z, top = D.rows[0][2], cu = root.tuck * k * 1.5, len = (z0 - top) * (1 - root.tuck * k * 0.3),
           q = at(fr, (c * rf + of) * (1 - root.tuck * k * 0.35) - len * sin(cu), s * rs * (1 - root.tuck * k * 0.25), top + len * cos(cu));    // in a roll the hem curls in around the legs
         if (r) {
-          const fl = sin(t * 5 + i * 1.7 - r) * 0.35 * k * (1 + sp); q[0] += sx + c * fl; q[1] += sy + s * fl; q[2] += lift;
+          const fl = standing ? (sin(t * 0.9 + i * 1.7 - r) + sin(t * 0.53 + i * 0.8)) * 0.1 * k : sin(t * 5 + i * 1.7 - r) * 0.35 * k * (1 + sp); q[0] += sx + c * fl; q[1] += sy + s * fl; q[2] += lift;
           if (D.on === 'pel') {
             const dx = q[0] - fr.o[0], dy = q[1] - fr.o[1], l = hypot(dx, dy) || 1, ux = dx / l, uy = dy / l; let out = l;
       for (const g of st.legs) { if (abs(g[2] - q[2]) > 6) continue; const gx = g[0] - fr.o[0], gy = g[1] - fr.o[1], d = gx * ux + gy * uy; if (d + 2 > out && abs(gx * uy - gy * ux) < 4) out = d + 2; }
@@ -934,7 +965,7 @@
       putFn((ctx, ox, oy, pal) => {
         const Q = (q) => ctx.lineTo(ox + q[0], oy + q[1] * KY - q[2]);
         ctx.beginPath(); if (last) { Q(E); Q(C2); } if (e0) { ctx.moveTo(ox + A[0], oy + A[1] * KY - A[2]); Q(E); } if (e1) { ctx.moveTo(ox + B[0], oy + B[1] * KY - B[2]); Q(C2); }
-        if (last || e0 || e1) { ctx.strokeStyle = INK; ctx.lineWidth = 1.3; ctx.stroke(); }
+        if (last || e0 || e1) { ctx.lineCap = standing ? 'butt' : 'round'; ctx.strokeStyle = INK; ctx.lineWidth = 1.3; ctx.stroke(); ctx.lineCap = 'round'; }       // round ends would show as hooks on the next panel when enlarged
         ctx.beginPath(); Q(A); Q(B); Q(C2); Q(E); ctx.closePath(); ctx.fillStyle = ctx.strokeStyle = pal.c[key]; ctx.fill(); ctx.lineWidth = 0.4; ctx.stroke();
         if (last && vis) { ctx.beginPath(); Q(mixV(A, E, 0.86)); Q(mixV(B, C2, 0.86)); ctx.strokeStyle = pal.glow; ctx.lineWidth = 0.9; ctx.stroke(); }
       }, depth(mixV(A, C2, 0.5)) + (vis ? bias : -bias));
@@ -1062,18 +1093,23 @@
   }
 
   function drawPlayer(ctx, p, t) {
+    if (!p.stand) return drawFigure(ctx, p, t);
+    KY = KY_MENU; standing = true; try { drawFigure(ctx, p, t); } finally { KY = KY_GAME; standing = false; }
+  }
+  function drawFigure(ctx, p, t) {
     t = num(t); const px = num(p.x), py = num(p.y);
     let st = states.get(p); if (!st) states.set(p, st = newState(p, t));
     const dt = clamp(t - st.t, 0, 0.05); st.t = t;
     if (hypot(px - st.x, py - st.y) > 120) { st.x = px; st.y = py; st.init = false; }
     const L = resolve(p), acc = L.color.ui;
-    const pal = palette(L.color.hex, acc, p.downed ? (st.down < 0.5 && floor(t * 22) % 2 ? 0 : 2) : st.down > 0 && floor(t * 26) % 3 === 0 ? 2 : num(p.hurtT) > 0.77 || (num(p.hurtT) > 0 && floor(num(p.hurtT) * 11) % 2) ? 1 : 0, !!part('s', SUITS, L.suit).shiny), yA = worldYaw(num(p.aim));
+    const pal = palette(L.color.hex, acc, p.downed ? (st.down < 0.5 && floor(t * 22) % 2 ? 0 : 2) : st.down > 0 && floor(t * 26) % 3 === 0 ? 2 : num(p.hurtT) > 0.77 || (num(p.hurtT) > 0 && floor(num(p.hurtT) * 11) % 2) ? 1 : 0, !!part('s', SUITS, L.suit).shiny), yA = p.stand ? num(p.aim) : worldYaw(num(p.aim));
     // face: blink now and then, narrow while shooting, widen when hurt, go dim when down
     st.blinkT -= dt; if (st.blinkT < -0.16) st.blinkT = 1.6 + ((t * 7.3) % 1) * 3.2;
     const shooting = num(p.sinceFire, 9) < 0.45, want = p.downed ? 0.1 : num(p.hurtT) > 0.3 ? 1.4 : 1, bl = st.blinkT < 0 ? abs(st.blinkT + 0.08) / 0.08 : 1;
     st.eye += (want - st.eye) * damp(18, dt); st.squint = lerp(num(st.squint), shooting && !p.downed ? 0.62 : 0, damp(14, dt)); st.open = st.eye * clamp(bl, 0, 1);
     basePose(base, p, st, dt, yA);
     actions(base, p, st, dt, yA, part('s', SUITS, L.suit).fly);
+    if (p.stand) standPose(base, p, st, dt, yA);
     st.x = px; st.y = py;
     build(base, st, L, p, dt, t, pal.mode);
     ctx.save();
@@ -1091,7 +1127,7 @@
       const g = ctx.createRadialGradient(px - 7, py - 20, 6, px, py - 11, 30); g.addColorStop(0, 'rgba(190,240,255,0.02)'); g.addColorStop(0.75, 'rgba(150,225,255,0.09)'); g.addColorStop(1, 'rgba(159,232,255,0.34)');
       ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(px, py - 11, 27, 30, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = 'rgba(190,242,255,0.8)'; ctx.lineWidth = 1.2; ctx.stroke(); ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.ellipse(px, py - 11, 22, 25, 0, -2.6, -1.9); ctx.stroke();
     }
-    if (p.weapon && !p.noGun) { ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(px, py, 2.7, 0, TAU); ctx.fill(); ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(px, py, 1.6, 0, TAU); ctx.fill(); }
+    if (p.weapon && !p.noGun && !p.stand) { ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(px, py, 2.7, 0, TAU); ctx.fill(); ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(px, py, 1.6, 0, TAU); ctx.fill(); }
     if (p.label) { ctx.font = '700 11px Rajdhani, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(6,8,15,0.85)'; ctx.strokeText(p.label, px, py - st.top); ctx.fillStyle = acc; ctx.fillText(p.label, px, py - st.top); }
     ctx.restore();
   }

@@ -1588,495 +1588,35 @@
     ctx.restore();
   }
 
-  // ---------------------------------------------------------------- title: the home screen, a living workshop
-  // The two brothers hang about on the bench, breathing and looking around, and every 8 to 15 s they do one small bit together
-  // (picked at random, never the same twice running). The workshop ticks over around them. What never moves is drawn once
-  // (TWALL, TBENCH); a frame adds the robots and a few small shapes. With reduced motion everything stands still.
+  // ---------------------------------------------------------------- title: the home screen
   const RMQ = (() => { try { return window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null; } catch (e) { return null; } })();
-  const TS = { t0: null, last: null, clk: 0, two: null, seed: (Math.random() * 4e9) >>> 0, actors: null, scene: null, next: 3.4, bag: [], lastScene: '', fx: [], prop: null, still: null, ex: 0, ey: 0, blink: 4 };
+  const TS = { t0: null, last: null, pic: null, still: null };
   function stillNow() { return TS.still != null ? !!TS.still : !!(RMQ && RMQ.matches); }
-  const rnd = () => ((TS.seed = (Math.imul(TS.seed, 1664525) + 1013904223) >>> 0) / 4294967296);
-  const wrapA = (a) => { a = (a + Math.PI) % TAU; return (a < 0 ? a + TAU : a) - Math.PI; };
-  const smooth = (u) => { u = clamp(u); return u * u * (3 - 2 * u); };
-  // homes: [x, feet y, scale]. Solo: the player's robot big at the front, his brother a step back.
-  const PLANE = { two: [[588, 564, 3.2], [744, 564, 3.2]], one: [[600, 565, 3.35], [806, 556, 2.55]] };
-  const SCENES = ['toss', 'bump', 'blade', 'spin', 'nap', 'bolt'];
-  const ARM = { x: 1080, y: 330, vx: 0, vy: 0, tx: 1080, ty: 330 };
-  const TOOLS = [{ k: 'wrench', x: 626, a: 0, v: 0 }, { k: 'hammer', x: 664, a: 0, v: 0 }, { k: 'driver', x: 700, a: 0, v: 0 }];
-  const RACK_Y = 238;
-
-  function actor(i) {
-    return { i, p: { x: 0, y: 0, vx: 0, vy: 0, aim: Math.PI / 2, sinceFire: 9, meleeCd: 0, dashT: 0, inv: 0, hurtT: 0, shield: 0, z: 0, landT: 0, downed: false, id: i, r: 10, look: {} },
-      x: 0, f: 0, s: 3, ox: 0, hx: 0, hf: 0, hs: 3, gx: 0, gf: 0, gs: 3, v: 0, want: Math.PI / 2, lookT: 0.5 + i, hop: 0, lockAim: false, holdLand: false };
-  }
-  function place(two) {
-    const P = two ? PLANE.two : PLANE.one;
-    TS.actors.forEach((a, i) => {
-      const [x, f, s] = P[i]; a.hx = a.x = a.gx = a.ox = x; a.hf = a.f = a.gf = f; a.hs = a.s = a.gs = s;
-      a.v = 0; a.hop = 0; a.lockAim = a.holdLand = false; a.p.landT = 0; a.p.meleeCd = 0; a.p.x = 0; a.p.vx = 0; a.p.sinceFire = 9;
-      a.p.aim = a.want = i ? Math.PI - 0.4 : 0.4;
-    });
-    TS.scene = null; TS.prop = null; TS.two = two; ARM.tx = 1080; ARM.ty = 330;
-  }
-  const go = (a, x, f = a.f, s = a.s) => { a.gx = x; a.gf = f; a.gs = s; };
-  const goHome = (a) => go(a, a.hx, a.hf, a.hs);
-  const there = (a) => Math.abs(a.gx - a.x) < 2 && Math.abs(a.v) < 14;
-  const faceTo = (a, b, tilt = 0.38) => { a.want = b.x >= a.x ? tilt : Math.PI - tilt; };
-  // where his gun hand and head are on screen (close enough for props)
-  const handX = (a) => a.x + Math.cos(a.p.aim) * 8.5 * a.s;
-  const handY = (a) => a.f - a.hop - a.s * 22.5 + Math.sin(a.p.aim) * 3 * a.s;
-  const headY = (a) => a.f - a.hop - a.s * 47;
-
-  function stepActor(a, dt) {
-    const dx = a.gx - a.x, top = 42 * a.s, want = clamp(dx * 3, -top, top);
-    a.v += clamp(want - a.v, -top * 5 * dt, top * 5 * dt);
-    if (Math.abs(dx) < 0.6 && Math.abs(a.v) < 6) { a.v = 0; a.x = a.gx; }
-    const st = a.v * dt, k = Math.abs(dx) > 0.6 ? clamp(Math.abs(st) / Math.abs(dx)) : 1;
-    a.x += st; a.f += (a.gf - a.f) * k; a.s += (a.gs - a.s) * k;
-    const p = a.p; p.x = (a.x - a.ox) / a.s; p.y = 0; p.vx = a.v / a.s; p.vy = 0;
-    if (!a.holdLand) p.landT = Math.max(0, p.landT - dt);
-    p.sinceFire = Math.min(9, p.sinceFire + dt);
-    if (!a.lockAim) {
-      if (Math.abs(a.v) > 0.3 * top) a.want = a.v > 0 ? 0.3 : Math.PI - 0.3;
-      p.aim += wrapA(a.want - p.aim) * (1 - Math.exp(-dt * 6));
-    }
-  }
-  // idle: glance about now and then (the brother, out at us, over a shoulder, the toy when it passes, the grinder when it runs)
-  function idleLook(a, b, dt, toyX, grind) {
-    if (toyX != null && Math.abs(toyX - a.x) < 95) { a.want = Math.atan2(34, toyX - a.x); return; }
-    if (grind && a.x > 700) { a.want = 0.25; return; }
-    a.lookT -= dt; if (a.lookT > 0) return;
-    a.lookT = 1.6 + rnd() * 3.4;
-    const r = rnd();
-    a.want = r < 0.36 ? (b.x > a.x ? 0.42 : Math.PI - 0.42)
-      : r < 0.72 ? Math.PI / 2 + (rnd() - 0.5) * 1.1
-      : r < 0.9 ? (rnd() < 0.5 ? 0.05 : Math.PI - 0.05)
-      : -Math.PI / 2 + (rnd() - 0.5) * 0.8;
-  }
-  function kickTools(m) { for (let i = 0; i < TOOLS.length; i++) TOOLS[i].v += m * (0.7 + 0.6 * hash(TS.clk * 13 + i)) * (i % 2 ? -1 : 1); }
-  function burst(x, y, kind, n = 10) { if (TS.fx.length > 10) TS.fx.shift(); TS.fx.push({ x, y, t0: TS.clk, kind, n, seed: (rnd() * 1000) | 0 }); }
-
-  function pickScene() {
-    if (!TS.bag.length) {
-      const b = SCENES.slice();
-      for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); const q = b[i]; b[i] = b[j]; b[j] = q; }
-      if (b[b.length - 1] === TS.lastScene) { const q = b[0]; b[0] = b[b.length - 1]; b[b.length - 1] = q; }
-      TS.bag = b;
-    }
-    return (TS.lastScene = TS.bag.pop());
-  }
-  function startScene(id) {
-    const [a0, a1] = TS.actors, right = a0.x > a1.x ? a0 : a1, left = right === a0 ? a1 : a0;
-    let A = rnd() < 0.5 ? a0 : a1;
-    if (id === 'bolt') A = right;                            // the one nearer Mom's arm takes the wrench
-    if (id === 'blade') A = right;                           // the blade sweeps wide; keep it clear of the menu
-    TS.scene = { id, t: 0, ph: 0, pt: 0, A, B: A === a0 ? a1 : a0, n: 0, left, right };
-  }
-  function endScene() {
-    const sc = TS.scene; if (!sc) return;
-    for (const a of TS.actors) { goHome(a); a.lockAim = a.holdLand = false; a.hop = 0; a.p.meleeCd = 0; a.lookT = 0.6 + rnd(); }
-    if (TS.prop && TS.prop.owner !== 'arm') TS.prop = null;
-    TS.scene = null; TS.next = TS.clk + 5.5 + rnd() * 5.5;
-  }
-  // one small bit of business; returns false when it is over
-  function sceneStep(sc, dt) {
-    const A = sc.A, B = sc.B, pa = A.p, pb = B.p; sc.t += dt; sc.pt += dt;
-    const ph = (n) => { sc.ph = n; sc.pt = 0; };
-    const pr = TS.prop;
-    switch (sc.id) {
-      case 'toss': {                                         // A lobs a nut, B catches it, flips it once more and pockets it
-        faceTo(A, B); if (sc.ph < 2) faceTo(B, A);
-        if (sc.ph === 0 && sc.pt > 0.55) { pa.landT = 0.15; TS.prop = { kind: 'nut', x: handX(A), y: handY(A), x0: handX(A), y0: handY(A), rot: 0, owner: null }; ph(1); }
-        else if (sc.ph === 1) {
-          const k = clamp(sc.pt / 0.85), hx = handX(B), hy = handY(B);
-          pr.x = pr.x0 + (hx - pr.x0) * k; pr.y = pr.y0 + (hy - pr.y0) * k - Math.sin(Math.PI * k) * (88 + Math.abs(hx - pr.x0) * 0.2); pr.rot += dt * 12;
-          if (k >= 1) { pb.landT = 0.15; burst(hx, hy, 'clink', 7); pr.owner = B; ph(2); }
-        } else if (sc.ph === 2) { faceTo(B, A, 0.9); if (sc.pt > 0.45) { pr.owner = null; pr.x0 = pr.x; pr.y0 = pr.y; ph(3); } }
-        else if (sc.ph === 3) {
-          const k = clamp(sc.pt / 0.62); B.want = Math.PI / 2 + (B.x > A.x ? -0.35 : 0.35);
-          const hx = handX(B), hy = handY(B); pr.x = pr.x0 + (hx - pr.x0) * k; pr.y = pr.y0 + (hy - pr.y0) * k - Math.sin(Math.PI * k) * 62; pr.rot += dt * 15;
-          if (k >= 1) { pb.landT = 0.13; pr.owner = B; ph(4); }
-        } else if (sc.ph === 4 && sc.pt > 0.4) { burst(handX(B), handY(B), 'twinkle', 5); TS.prop = null; return sc.pt < 0.9; }
-        return true;
-      }
-      case 'bump': {                                         // both step in, knock knuckles (guns tap), a spark, back to their spots
-        const L = sc.left, R = sc.right, P = TS.two ? PLANE.two[0] : PLANE.one[0];
-        if (sc.ph === 0) { sc.mid = (L.hx + R.hx) / 2; sc.gap = 31 * P[2]; go(L, sc.mid - sc.gap / 2, P[1], P[2]); go(R, sc.mid + sc.gap / 2, P[1], P[2]); ph(1); }
-        else if (sc.ph === 1) { if ((there(L) && there(R)) || sc.pt > 3.5) ph(2); }
-        else if (sc.ph === 2) {
-          L.want = 0.08; R.want = Math.PI - 0.08;
-          if (sc.pt > 0.4 && !sc.lunge) { sc.lunge = true; go(L, sc.mid - sc.gap / 2 + 7); go(R, sc.mid + sc.gap / 2 - 7); pa.landT = pb.landT = 0.15; }
-          if (sc.pt > 0.62 && !sc.hit) { sc.hit = true; burst(sc.mid, (handY(L) + handY(R)) / 2, 'clank', 16); kickTools(0.9); go(L, sc.mid - sc.gap / 2); go(R, sc.mid + sc.gap / 2); }
-          if (sc.pt > 1.4) { L.want = Math.PI / 2 - 0.5; R.want = Math.PI / 2 + 0.5; }
-          if (sc.pt > 2.0) { goHome(L); goHome(R); ph(3); }
-        } else if (sc.ph === 3) return !(there(L) && there(R)) && sc.pt < 4;
-        return true;
-      }
-      case 'blade': {                                        // a slow, showy sweep of the energy blade; his brother nods along
-        faceTo(B, A, 0.6);
-        if (sc.ph === 0) { A.want = -0.35; if (sc.pt > 0.55) { A.lockAim = true; ph(1); } }   // swings out to the right, away from the menu and the words
-        else if (sc.ph === 1) {
-          const q = sc.pt * 0.4; pa.meleeCd = q < 0.52 ? 0.65 - q : 0;
-          if (q > 0.16 && !sc.tw) { sc.tw = true; burst(A.x + 40 * A.s, headY(A) + 4 * A.s, 'twinkle', 6); }
-          if (q >= 0.52) { pa.meleeCd = 0; A.lockAim = false; ph(2); }
-        } else if (sc.ph === 2) { if (sc.pt > 0.2 && !sc.nod) { sc.nod = true; pb.landT = 0.14; } if (sc.pt > 0.55 && !sc.nod2) { sc.nod2 = true; pb.landT = 0.14; } return sc.pt < 1.1; }
-        return true;
-      }
-      case 'spin': {                                         // a pirouette on one heel, then a dry click of the trigger
-        faceTo(B, A, 0.5);
-        if (sc.ph === 0) { A.want = Math.PI / 2; if (sc.pt > 0.4) { A.lockAim = true; sc.a0 = pa.aim; sc.dir = A.x < B.x ? -1 : 1; ph(1); } }
-        else if (sc.ph === 1) {
-          const k = clamp(sc.pt / 0.8); pa.aim = sc.a0 + TAU * smooth(k) * sc.dir; A.hop = Math.sin(Math.PI * k) * 7;
-          if (k >= 1) { A.hop = 0; pa.landT = 0.15; sc.aimTo = A.x < B.x ? Math.PI - 0.15 : 0.15; ph(2); }
-        } else if (sc.ph === 2) {
-          pa.aim += wrapA(sc.aimTo - pa.aim) * (1 - Math.exp(-dt * 10));
-          if (sc.pt > 0.42 && !sc.shot) { sc.shot = true; pa.sinceFire = 0; burst(handX(A) + Math.cos(pa.aim) * 9 * A.s, handY(A) - 2, 'puff', 4); }
-          if (sc.pt > 1.0 && !sc.nod) { sc.nod = true; pb.landT = 0.14; }
-          if (sc.pt > 1.3) { A.lockAim = false; return false; }
-        }
-        return true;
-      }
-      case 'nap': {                                          // nods off where he stands; wakes with a jolt and looks round as if nothing happened
-        if (sc.ph === 0) {
-          A.want = Math.PI / 2 + (B.x > A.x ? 0.12 : -0.12); A.holdLand = true;
-          pa.landT = 0.066 * smooth((sc.pt - 0.3) / 1.8) + 0.008 * Math.sin(sc.pt * 2.6) * smooth((sc.pt - 1.2) / 0.6);   // sinks, then breathes slow and deep
-          if (sc.pt > 1.4) faceTo(B, A, 0.7);
-          if (sc.pt > 3.5) { A.holdLand = false; pa.landT = 0; pb.landT = 0.12; kickTools(0.3); burst(A.x, headY(A) - 16, 'bang', 1); ph(1); }
-        } else {
-          A.hop = 9 * Math.sin(Math.PI * clamp(sc.pt / 0.3));
-          A.lockAim = true; const w = sc.pt < 0.35 ? Math.PI / 2 : sc.pt < 0.7 ? Math.PI - 0.25 : sc.pt < 1.05 ? 0.25 : (B.x > A.x ? 0.45 : Math.PI - 0.45);
-          pa.aim += wrapA(w - pa.aim) * (1 - Math.exp(-dt * 16));
-          if (sc.pt > 1.6) { A.lockAim = false; return false; }
-        }
-        return true;
-      }
-      case 'bolt': {                                         // Mom's arm hands over a wrench; he tightens a bolt on his brother's back and hands it back
-        const ty = (a) => handY(a) - 4;
-        if (sc.ph === 0) {
-          sc.hx = Math.min(900, A.hx + 112); go(A, sc.hx - 15 * A.s, A.f, A.s); A.want = 0.12;
-          ARM.tx = sc.hx; ARM.ty = ty(A); if (!TS.prop) TS.prop = { kind: 'wrench', x: ARM.x, y: ARM.y, rot: 0, owner: 'arm' };
-          if (sc.pt > 1.3 && there(A) && Math.hypot(ARM.x - ARM.tx, ARM.y - ARM.ty) < 8) ph(1);
-        } else if (sc.ph === 1) {
-          A.want = 0.12; ARM.ty = ty(A);
-          if (sc.pt > 0.25 && pr && pr.owner === 'arm') { pr.owner = A; pa.landT = 0.1; }
-          if (sc.pt > 0.6) { ARM.tx = 1080; ARM.ty = 330; sc.sd = A.x > B.x ? 1 : -1; go(A, B.x + sc.sd * 28 * B.s, B.f, B.s); ph(2); }
-        } else if (sc.ph === 2) {
-          B.want = sc.sd > 0 ? Math.PI - 0.75 : 0.75;            // turns his back a little
-          if (there(A)) { A.lockAim = true; ph(3); }
-        } else if (sc.ph === 3) {
-          B.want = sc.sd > 0 ? Math.PI - 0.75 : 0.75;
-          pa.aim += wrapA((sc.sd > 0 ? Math.PI - 0.2 : 0.2) - pa.aim) * (1 - Math.exp(-dt * 10));
-          const n = Math.floor(sc.pt / 0.42);
-          if (n > sc.n && n <= 4) { sc.n = n; pb.landT = 0.09; burst(B.x + sc.sd * 6 * B.s, headY(B) + 14 * B.s, 'tick', 5); kickTools(0.12); }
-          if (sc.pt > 2.0) { A.lockAim = false; faceTo(B, A, 0.5); pb.landT = 0.14; go(A, sc.hx - 15 * A.s, A.hf, A.hs); ARM.tx = sc.hx; ARM.ty = A.hf - A.hs * 26; ph(4); }
-        } else if (sc.ph === 4) {
-          A.want = 0.12; ARM.ty = ty(A);
-          if (there(A) && Math.hypot(ARM.x - ARM.tx, ARM.y - ARM.ty) < 10) { if (pr) pr.owner = 'arm'; ph(5); }
-        } else if (sc.ph === 5) {
-          if (sc.pt > 0.3) { ARM.tx = 1080; ARM.ty = 330; goHome(A); }
-          if (sc.pt > 0.6) faceTo(A, B, 0.5);
-          return sc.pt < 1.6;
-        }
-        return true;
-      }
-    }
-    return false;
-  }
-
-  // ---- static layers (drawn once)
-  let TWALL = null, TBENCH = null;
-  // made at the screen's own pixel size (k), so a frame copies it 1:1; the lamp's resting pool of light and the vignette are baked in
-  function titleWall(k) {
-    if (TWALL && TWALL.k === k) return TWALL.c;
-    const W = 960, H = 640, K2 = k, c = mkCanvas(Math.round(WA * K2), Math.round(H * K2)), g = c.getContext('2d');      // XM wider on each side
-    g.drawImage(wallArt(), 0, 0, WA * K2, H * K2); g.scale(K2, K2); g.translate(XM, 0);
-    // a clean bit of pegboard with a short steel rack for the three loose tools
-    const py = 226, x0 = 604, x1 = 724;
-    const pg = g.createLinearGradient(0, py, 0, py + 318); pg.addColorStop(0, '#7d5735'); pg.addColorStop(1, '#5f4027');
-    g.fillStyle = pg; g.fillRect(x0, py + 1, x1 - x0, 112);
-    g.fillStyle = '#3a2717';
-    for (let yy = py + 12; yy < py + 110; yy += 18) for (let xx = 10; xx < W; xx += 18) if (xx > x0 && xx < x1) { g.beginPath(); g.arc(xx, yy, 2.1, 0, TAU); g.fill(); }
-    g.fillStyle = '#3d3732'; g.fillRect(x0 + 4, RACK_Y - 4, x1 - x0 - 8, 7); g.fillStyle = 'rgba(255,240,220,0.25)'; g.fillRect(x0 + 4, RACK_Y - 4, x1 - x0 - 8, 1.5);
-    rivet(g, x0 + 9, RACK_Y - 0.5, 2.4); rivet(g, x1 - 9, RACK_Y - 0.5, 2.4);
-    // Mom's eye: a round porthole high on the wall
-    const ex = 872, ey = 186;
-    g.beginPath(); g.arc(ex, ey, 21, 0, TAU); g.fillStyle = '#2a2420'; g.fill(); g.strokeStyle = STEEL.dark; g.lineWidth = 2; g.stroke();
-    const rg = g.createLinearGradient(ex - 20, ey - 20, ex + 20, ey + 20); rg.addColorStop(0, '#a59c92'); rg.addColorStop(1, '#4a443e');
-    g.beginPath(); g.arc(ex, ey, 19, 0, TAU); g.arc(ex, ey, 13, 0, TAU, true); g.fillStyle = rg; g.fill('evenodd');
-    for (let k = 0; k < 8; k++) { const a = k * TAU / 8 + 0.2; rivet(g, ex + Math.cos(a) * 16, ey + Math.sin(a) * 16, 1.4); }
-    g.beginPath(); g.arc(ex, ey, 13, 0, TAU); g.fillStyle = '#0d0a08'; g.fill();
-    // a steam pipe down the right-hand wall with a valve wheel and a leaky joint
-    const px = 944;
-    const pp = g.createLinearGradient(px - 7, 0, px + 7, 0); pp.addColorStop(0, '#5a3a22'); pp.addColorStop(0.45, '#c98a52'); pp.addColorStop(1, '#6a4428');
-    g.fillStyle = pp; g.fillRect(px - 6, 0, 12, 212); g.strokeStyle = STEEL.dark; g.lineWidth = 1.5; g.strokeRect(px - 6, -2, 12, 214);
-    for (const yy of [60, 128, 196]) { g.fillStyle = '#4a3020'; g.fillRect(px - 8, yy, 16, 7); g.strokeRect(px - 8, yy, 16, 7); }
-    g.beginPath(); g.arc(px - 18, 150, 10, 0, TAU); g.arc(px - 18, 150, 6.5, 0, TAU, true); g.fillStyle = '#c0392b'; g.fill('evenodd'); g.stroke();
-    g.fillStyle = '#8a2a20'; g.fillRect(px - 19, 140, 2, 20); g.fillRect(px - 28, 149, 20, 2); g.fillRect(px - 12, 149, 6, 2);
-    g.save(); g.globalCompositeOperation = 'lighter'; g.translate(W / 2, 330); g.fillStyle = lampGrads(g, 1.15).pg; g.fillRect(-W / 2 - XM, -330, WA, H); g.restore();
-    const vg = g.createRadialGradient(W / 2, H * 0.45, H * 0.3, W / 2, H / 2, H * 0.95); vg.addColorStop(0, 'rgba(20,10,4,0)'); vg.addColorStop(1, 'rgba(20,10,4,0.55)'); g.fillStyle = vg; g.fillRect(-XM, 0, WA, H);
-    TWALL = { c, k }; return c;
-  }
-  function titleBench(k) {
-    if (TBENCH && TBENCH.k === k) return TBENCH;
-    const top = 500, W = 960, H = 640 - top, K2 = k, c = mkCanvas(Math.round(WA * K2), Math.round(H * K2)), g = c.getContext('2d');
-    g.scale(K2, K2); g.translate(XM, -top);
-    const B = benchArt(); g.drawImage(B.c, -XM, B.top - 10, WA, 640 - B.top + 10);
-    // bench grinder at the far right (its wheel is drawn live)
-    const gx = 906, gy = 560;
-    g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.ellipse(gx + 6, gy + 3, 40, 5, 0, 0, TAU); g.fill();
-    g.beginPath(); rrect(g, gx - 22, gy - 6, 54, 8, 2); g.fillStyle = '#3b3734'; g.fill(); g.strokeStyle = STEEL.dark; g.lineWidth = 1.5; g.stroke();
-    g.beginPath(); rrect(g, gx - 4, gy - 36, 34, 31, 9); const mg = g.createLinearGradient(0, gy - 36, 0, gy - 5); mg.addColorStop(0, '#7f9a8a'); mg.addColorStop(1, '#3f5248');
-    g.fillStyle = mg; g.fill(); g.stroke();
-    g.fillStyle = 'rgba(0,0,0,0.25)'; for (let k = 0; k < 4; k++) g.fillRect(gx + 4 + k * 6, gy - 30, 2, 18);
-    g.beginPath(); g.arc(gx - 16, gy - 24, 17, Math.PI * 0.95, Math.PI * 2.05); g.lineTo(gx - 1, gy - 6); g.lineTo(gx - 31, gy - 6); g.closePath(); g.fillStyle = '#6a7a72'; g.fill(); g.stroke();
-    g.fillStyle = '#f2b21c'; g.fillRect(gx + 2, gy - 12, 9, 4);
-    TBENCH = { c, top, k }; return TBENCH;
-  }
-  let PUFF = null, EYEG = null;
-  function puffSprite() {
-    if (PUFF) return PUFF;
-    const c = mkCanvas(64, 64), g = c.getContext('2d'), rg = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-    rg.addColorStop(0, 'rgba(236,230,222,0.55)'); rg.addColorStop(0.6, 'rgba(225,218,210,0.2)'); rg.addColorStop(1, 'rgba(220,214,206,0)');
-    g.fillStyle = rg; g.fillRect(0, 0, 64, 64); return (PUFF = c);
-  }
-  const TOOLPIC = {};
-  function toolPic(k) {
-    if (TOOLPIC[k]) return TOOLPIC[k];
-    const K2 = 2, c = mkCanvas(48 * K2, 84 * K2), g = c.getContext('2d'); g.scale(K2, K2);
-    tool(g, k, 24, 10, 1, 0); return (TOOLPIC[k] = c);
-  }
-
-  // ---- live pieces
-  function toolsDraw(ctx, dt) {
-    for (const o of TOOLS) {
-      o.v += (-34 * o.a - 2.4 * o.v) * dt; o.a = clamp(o.a + o.v * dt, -0.6, 0.6);
-      ctx.save(); ctx.translate(o.x, RACK_Y); ctx.rotate(o.a); ctx.drawImage(toolPic(o.k), -24, -10, 48, 84); ctx.restore();
-    }
-  }
-  function eyeDraw(ctx, still) {
-    const ex = 872, ey = 186;
-    if (!EYEG) { EYEG = ctx.createRadialGradient(0, 0, 0, 0, 0, 13); EYEG.addColorStop(0, 'rgba(255,190,90,0.55)'); EYEG.addColorStop(1, 'rgba(255,150,50,0)'); }
-    // she watches whatever the boys are up to
-    const sc = TS.scene, a = TS.actors, fx = sc ? sc.A.x : (a[0].x + a[1].x) / 2, fy = sc ? headY(sc.A) : 420;
-    const dx = fx - ex, dy = fy - ey, d = Math.hypot(dx, dy) || 1, tx = still ? -3 : dx / d * 5, ty = still ? 3 : dy / d * 5;
-    TS.ex += (tx - TS.ex) * 0.08; TS.ey += (ty - TS.ey) * 0.08;
-    const bl = still ? 1 : clamp(Math.abs(((TS.clk + 3) % 6.5) - 0.09) / 0.09, 0.08, 1);
-    ctx.save(); ctx.translate(ex + TS.ex, ey + TS.ey);
-    ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = EYEG; ctx.fillRect(-13, -13, 26, 26);
-    ctx.globalCompositeOperation = 'source-over'; ctx.scale(1, bl);
-    ctx.beginPath(); ctx.arc(0, 0, 4.2, 0, TAU); ctx.fillStyle = '#ffb547'; ctx.fill();
-    ctx.beginPath(); ctx.arc(-1.2, -1.3, 1.3, 0, TAU); ctx.fillStyle = '#fff3d6'; ctx.fill();
-    ctx.restore();
-  }
-  function armStep(dt) {
-    const h = Math.min(dt, 0.033);
-    ARM.vx += ((ARM.tx - ARM.x) * 38 - ARM.vx * 11.5) * h; ARM.vy += ((ARM.ty - ARM.y) * 38 - ARM.vy * 11.5) * h;
-    ARM.x += ARM.vx * h; ARM.y += ARM.vy * h;
-  }
-  function armDraw(ctx, t) {
-    if (ARM.x > 1040 && ARM.tx > 1040) return;
-    const bx = 996, by = 330, L1 = 205, L2 = 200, dx = ARM.x - bx, dy = ARM.y - by, d = clamp(Math.hypot(dx, dy), 30, L1 + L2 - 1);
-    const base = Math.atan2(dy, dx), k = Math.acos(clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1));
-    const e1 = base + k, e2 = base - k, a1 = Math.sin(e1) < Math.sin(e2) ? e1 : e2;    // the elbow stays high
-    const ex = bx + Math.cos(a1) * L1, ey = by + Math.sin(a1) * L1, hx = bx + dx / Math.hypot(dx, dy) * d, hy = by + dy / Math.hypot(dx, dy) * d;
-    ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    // two chunky enamelled segments (a workshop arm, painted the same warm orange as the lamp)
-    const seg = (x0, y0, x1, y1, w) => {
-      ctx.lineWidth = w + 5; ctx.strokeStyle = STEEL.dark; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
-      ctx.lineWidth = w; ctx.strokeStyle = '#c8741e'; ctx.stroke();
-      const nx = -(y1 - y0), ny = x1 - x0, l = Math.hypot(nx, ny) || 1, ox = nx / l * w * 0.22, oy = ny / l * w * 0.22, sg = oy < 0 ? 1 : -1;
-      ctx.lineWidth = w * 0.3; ctx.strokeStyle = '#f2ad52'; ctx.beginPath(); ctx.moveTo(x0 + ox * sg, y0 + oy * sg); ctx.lineTo(x1 + ox * sg, y1 + oy * sg); ctx.stroke();
-      ctx.lineWidth = w * 0.22; ctx.strokeStyle = '#7c4512'; ctx.beginPath(); ctx.moveTo(x0 - ox * sg * 1.6, y0 - oy * sg * 1.6); ctx.lineTo(x1 - ox * sg * 1.6, y1 - oy * sg * 1.6); ctx.stroke();
-    };
-    seg(bx, by, ex, ey, 20); seg(ex, ey, hx, hy, 15);
-    // hydraulic hose
-    ctx.strokeStyle = '#211a15'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(bx - 4, by + 14); ctx.quadraticCurveTo(ex + 14, ey + 22, hx + 9, hy - 6); ctx.stroke();
-    for (const [x, y, r] of [[ex, ey, 13], [hx, hy, 10]]) {
-      ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fillStyle = STEEL.dark; ctx.fill();
-      ctx.beginPath(); ctx.arc(x, y, r - 3, 0, TAU); ctx.fillStyle = '#8f877e'; ctx.fill();
-      ctx.beginPath(); ctx.arc(x - 1, y - 1, r - 6, 0, TAU); ctx.fillStyle = '#c9c1b5'; ctx.fill();
-      hexPath(ctx, x, y, 3); ctx.fillStyle = STEEL.dark; ctx.fill();
-    }
-    // a three-finger claw, opening a touch when it lets go
-    const open = TS.prop && TS.prop.owner === 'arm' ? 0.28 : 0.6, ca = Math.atan2(hy - ey, hx - ex);
-    for (const [w, c] of [[6, STEEL.dark], [2.5, '#b9b1a6']]) {
-      ctx.strokeStyle = c; ctx.lineWidth = w;
-      for (const s of [-1, 0, 1]) { const a = ca + s * open; ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(hx + Math.cos(a) * 15, hy + Math.sin(a) * 15); ctx.lineTo(hx + Math.cos(a - s * 0.55) * 24, hy + Math.sin(a - s * 0.55) * 24); ctx.stroke(); }
-    }
-    ARM.cx = hx + Math.cos(ca) * 16; ARM.cy = hy + Math.sin(ca) * 16;
-    ctx.restore();
-  }
-  function propDraw(ctx, t) {
-    const pr = TS.prop; if (!pr) return;
-    if (pr.owner === 'arm') { if (ARM.cx == null || ARM.x > 1030) { if (ARM.tx > 1040) TS.prop = null; return; } pr.x = ARM.cx; pr.y = ARM.cy; pr.rot = 0.5; pr.sc = 0.8; }
-    else if (pr.owner && pr.owner.p) {
-      const a = pr.owner, sc = TS.scene;
-      pr.x = handX(a); pr.y = handY(a); pr.sc = 0.8;
-      if (pr.kind === 'wrench') {
-        if (sc && sc.id === 'bolt' && sc.ph === 3) {             // from his hand to the bolt on his brother's back, ratcheting
-          const B = sc.B, bx = B.x + sc.sd * 9 * B.s, by = B.f - B.s * 33, d = Math.hypot(bx - pr.x, by - pr.y);
-          pr.rot = Math.atan2(by - pr.y, bx - pr.x) - Math.PI / 2 + Math.sin(sc.pt * TAU / 0.42) * 0.22; pr.sc = clamp(d / 58, 0.7, 1.1);
-        } else pr.rot = Math.cos(a.p.aim) > 0 ? -0.5 : 0.5;
-      }
-    }
-    ctx.save(); ctx.translate(pr.x, pr.y);
-    if (pr.kind === 'nut') { ctx.rotate(pr.rot); hexPath(ctx, 0, 0, 9); ctx.fillStyle = '#e2bd62'; ctx.fill(); ctx.strokeStyle = STEEL.dark; ctx.lineWidth = 1.8; ctx.stroke(); ctx.beginPath(); ctx.arc(0, 0, 3.6, 0, TAU); ctx.fillStyle = '#2a2018'; ctx.fill(); ctx.fillStyle = 'rgba(255,250,235,0.7)'; ctx.fillRect(-5, -6, 4, 2); }
-    else { const k = pr.sc || 0.8; ctx.rotate(pr.rot); ctx.drawImage(toolPic('wrench'), -24 * k, -10 * k, 48 * k, 84 * k); }
-    ctx.restore();
-  }
-  // a tin wind-up robot that waddles along the front of the bench every so often
-  function toyX(clk) { const c = clk - 9; if (c < 0) return null; const u = c % 52; return u < 31 ? -26 + u * 33 : null; }
-  function toyDraw(ctx, x, t) {
-    const y = 580, st = Math.sin(t * 10), bob = Math.abs(st) * 1.6;
-    ctx.save(); ctx.translate(x, y); ctx.scale(1.3, 1.3);
-    ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(0, 1, 10, 2.4, 0, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#3a3330'; ctx.fillRect(-6 + st * 2, -4, 5, 4); ctx.fillRect(1 - st * 2, -4, 5, 4);
-    ctx.translate(0, -bob); ctx.rotate(st * 0.07);
-    ctx.lineWidth = 1.3; ctx.strokeStyle = STEEL.dark;
-    ctx.beginPath(); rrect(ctx, -8, -17, 16, 13, 3); ctx.fillStyle = '#c9453a'; ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#f2b21c'; ctx.fillRect(-8, -12, 16, 3);
-    ctx.beginPath(); rrect(ctx, -6, -26, 12, 9, 2); ctx.fillStyle = '#cfc8bd'; ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#1d1611'; ctx.fillRect(-1, -23, 2, 2); ctx.fillRect(3, -23, 2, 2);
-    ctx.strokeStyle = '#8a847c'; ctx.beginPath(); ctx.moveTo(0, -26); ctx.lineTo(0, -30); ctx.stroke(); ctx.fillStyle = '#ff6a55'; ctx.beginPath(); ctx.arc(0, -31, 1.6, 0, TAU); ctx.fill();
-    // the key on his back turns
-    const kw = Math.cos(t * 5) * 5;
-    ctx.strokeStyle = '#b5aca1'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(-8, -11); ctx.lineTo(-12, -11); ctx.stroke();
-    ctx.fillStyle = '#d9b25a'; ctx.beginPath(); ctx.ellipse(-13, -11, 1.4, Math.abs(kw) + 0.6, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = STEEL.dark; ctx.lineWidth = 0.8; ctx.stroke();
-    ctx.restore();
-  }
-  function grinderDraw(ctx, clk) {
-    const c = (clk + 4) % 13, on = c < 1.4, spin = on ? 1 : clamp(1 - (c - 1.4) / 1.6), gx = 890, gy = 536;
-    if (spin > 0) {
-      ctx.save(); ctx.translate(gx, gy); ctx.rotate(clk * 30 * spin); ctx.strokeStyle = `rgba(30,24,20,${0.5 * spin})`; ctx.lineWidth = 1.5;
-      for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(0, 0, 9, k * 2.1, k * 2.1 + 0.9); ctx.stroke(); }
-      ctx.restore();
-    }
-    if (on) sparks(ctx, gx - 8, gy + 8, c, 13, -1, 14);
-    return on;
-  }
-  function steamDraw(ctx, clk) {
-    const pic = puffSprite();
-    for (let i = 0; i < 4; i++) {
-      const u = ((clk + i * 1.6) % 6.4) / 3.2; if (u > 1) continue;
-      const x = 938 - u * 26 - Math.sin(u * 5 + i) * 4, y = 122 - u * 70, r = 8 + u * 26, a = Math.sin(Math.PI * u) * 0.7;
-      ctx.globalAlpha = a; ctx.drawImage(pic, x - r, y - r, r * 2, r * 2);
-    }
-    ctx.globalAlpha = 1;
-  }
-  function fxDraw(ctx) {
-    for (let i = TS.fx.length - 1; i >= 0; i--) {
-      const f = TS.fx[i], age = TS.clk - f.t0;
-      if (age > 1.2) { TS.fx.splice(i, 1); continue; }
-      ctx.save();
-      if (f.kind === 'bang') {                                 // the startled "!"
-        const s = 1 + Math.max(0, 0.25 - age) * 2; ctx.translate(f.x, f.y - age * 10); ctx.scale(s, s);
-        ctx.globalAlpha = clamp((1.2 - age) * 3);
-        txt(ctx, '!', 0, 0, 32, '#ffd36b', 'center', 800);
-      } else if (f.kind === 'puff') {
-        const pic = puffSprite(); ctx.globalAlpha = clamp(1 - age / 0.9) * 0.8; const r = 6 + age * 22; ctx.drawImage(pic, f.x - r, f.y - r - age * 18, r * 2, r * 2);
-      } else if (f.kind === 'twinkle') {
-        const k = clamp(age / 0.6); if (k < 1) {
-          const r = 11 * Math.sin(Math.PI * k), d = r * 0.4; ctx.translate(f.x, f.y); ctx.rotate(k * 0.8); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = 'rgba(255,226,160,0.95)';
-          ctx.beginPath(); ctx.moveTo(0, -r * 1.3); ctx.lineTo(d * 0.35, -d * 0.35); ctx.lineTo(r, 0); ctx.lineTo(d * 0.35, d * 0.35); ctx.lineTo(0, r * 1.3); ctx.lineTo(-d * 0.35, d * 0.35); ctx.lineTo(-r, 0); ctx.lineTo(-d * 0.35, -d * 0.35); ctx.closePath(); ctx.fill();
-        }
-      } else {                                                 // little spark bursts: clink (catch), clank (bump), tick (ratchet)
-        const big = f.kind === 'clank', life = big ? 0.55 : 0.35;
-        ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; ctx.lineWidth = big ? 1.8 : 1.3;
-        for (let j = 0; j < f.n; j++) {
-          const h1 = hash(f.seed + j * 7.1), h2 = hash(f.seed * 3 + j), l = life * (0.5 + h1 * 0.5); if (age > l) continue;
-          const a = -Math.PI / 2 + (h2 - 0.5) * (big ? 4.2 : 2.6), sp = (big ? 120 : 70) + h1 * 110, q = 1 - age / l;
-          const x = f.x + Math.cos(a) * sp * age, y = f.y + Math.sin(a) * sp * age + 260 * age * age;
-          ctx.strokeStyle = `rgba(255,${(180 + 60 * q) | 0},${(90 + 100 * q) | 0},${q})`;
-          ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - Math.cos(a) * 5, y - Math.sin(a) * 5 - 3 * age); ctx.stroke();
-        }
-        if (big && age < 0.16) {                               // the knock itself: a short four-point star
-          const q = 1 - age / 0.16, r = 9 + age * 90; ctx.strokeStyle = `rgba(255,240,200,${q})`; ctx.lineWidth = 2.2;
-          ctx.beginPath(); ctx.moveTo(f.x - r, f.y); ctx.lineTo(f.x + r, f.y); ctx.moveTo(f.x, f.y - r * 0.8); ctx.lineTo(f.x, f.y + r * 0.8); ctx.stroke();
-          ctx.fillStyle = `rgba(255,236,190,${q * 0.8})`; ctx.beginPath(); ctx.arc(f.x, f.y, 4, 0, TAU); ctx.fill();
-        }
-      }
-      ctx.restore();
-    }
-  }
-  function zzzDraw(ctx, sc) {
-    if (!sc || sc.id !== 'nap' || sc.ph !== 0 || sc.pt < 1.1) return;
-    const A = sc.A;
-    for (let i = 0; i < 3; i++) {
-      const u = (sc.pt - 1.1 - i * 0.7) / 1.7; if (u <= 0 || u >= 1) continue;
-      ctx.save(); ctx.globalAlpha = Math.sin(Math.PI * u);
-      txt(ctx, i === 1 ? 'Z' : 'z', A.x + 22 + u * 30 + Math.sin(u * 6) * 5, headY(A) - 2 - u * 52, 15 + u * 9, '#fff7ea', 'center', 800);
-      ctx.restore();
-    }
-  }
-  function botDraw(ctx, a, t) {
-    const p = a.p;
-    ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(a.x, a.f + 1, a.s * 12 * (1 - a.hop / 60), a.s * 2.6, 0, 0, TAU); ctx.fill();
-    ctx.save(); ctx.translate(a.ox, a.f - a.s * 13 - a.hop); ctx.scale(a.s, a.s);
-    let drawn = false;
-    if (G.art && typeof G.art.drawPlayer === 'function') { try { G.art.drawPlayer(ctx, p, t); drawn = true; } catch (e) { drawn = false; } }
-    if (!drawn) {                                            // hero.js missing: a plain stand-in, so the title still works
-      const opts = (G.art && G.art.LOOKS && G.art.LOOKS.color) || [], c = opts[num(p.look.color, a.i)];
-      ctx.fillStyle = (c && (c.ui || c.hex)) || (a.i ? NEON.p2 : NEON.p1); ctx.strokeStyle = STEEL.dark; ctx.lineWidth = 1.2;
-      ctx.beginPath(); rrect(ctx, p.x - 7, -18, 14, 26, 6); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(p.x, -25, 7, 0, TAU); ctx.fill(); ctx.stroke();
-    }
-    ctx.restore();
-  }
-
+  // The home screen: one close shot (title.js), the name and four words of menu on the dark side of it. No plate, nothing else.
   function title(ctx, t, menu) {
-    t = num(t); const W = VW(), H = VH(), still = stillNow();
-    if (TS.t0 == null) { TS.t0 = t; TS.last = t; TS.clk = 0; TS.next = 3.4; }
-    let dt = t - TS.last; TS.last = t; if (!(dt > 0 && dt < 0.25) || still) dt = 0;   // came back to the title, or paused: no jump
-    TS.clk += dt;
-    const clk = still ? 0 : TS.clk, e = still ? 99 : t - TS.t0, tt = still ? 0 : t;
-    const items = (menu && menu.items) || [];
-    const pl = items.find((i) => i.id === 'players');
-    const two = pl ? !!pl.on : !!(G.save && G.save.players > 1);
-    if (!TS.actors) TS.actors = [actor(0), actor(1)];
-    if (TS.two !== two || (still && (TS.scene || TS.prop || TS.actors[0].hop || TS.actors[0].x !== TS.actors[0].hx || TS.actors[1].x !== TS.actors[1].hx))) place(two);   // reduced motion: everyone back on their spot
-    const [a0, a1] = TS.actors, looks = (G.save && G.save.looks) || [];
-    for (const a of TS.actors) { const L = looks[a.i] || {}, k = a.p.look; k.head = L.head; k.body = L.body; k.color = L.color; }
+    t = num(t); const W = VW(), H = VH(), still = stillNow(), x0 = -EX(), w = W + 2 * EX();
+    if (TS.t0 == null) { TS.t0 = t; TS.last = t; }
+    let dt = t - TS.last; TS.last = t; if (!(dt > 0 && dt < 0.25)) dt = 0;
+    const e = still ? 99 : t - TS.t0, fade = (d, len) => clamp((e - d) / len), items = (menu && menu.items) || [];
     ctx.save();
-    // ---- the room
-    const k = clamp(Math.round((ctx.getTransform ? Math.abs(ctx.getTransform().a) : ctx.canvas && ctx.canvas.width ? ctx.canvas.width / W : 2) * 4) / 4 || 2, 1, 2);   // device pixels per unit (the canvas is wider than 960 on wide screens)
-    ctx.drawImage(titleWall(k), -XM, 0, WA, H);
-    gear(ctx, W - 26, 40, 74, 16, tt * 0.12);
-    gear(ctx, W - 132, 104, 42, 10, -tt * 0.12 * 1.6 + 0.2);
-    gear(ctx, 24, H - 20, 86, 18, -tt * 0.08);
-    toolsDraw(ctx, dt);
-    eyeDraw(ctx, still);
-    lamp(ctx, W / 2, tt, 16, 1.15, true);
-    if (!still) steamDraw(ctx, clk);
-    const TB = titleBench(k); ctx.drawImage(TB.c, -XM, TB.top, WA, H - TB.top);
-    const grind = !still && grinderDraw(ctx, clk);
-    // ---- the brothers
-    if (!still) {
-      const tx = toyX(clk);
-      if (TS.scene) { if (!sceneStep(TS.scene, dt)) endScene(); }
-      else if (TS.clk >= TS.next) startScene(pickScene());
-      const sc = TS.scene;
-      for (const a of TS.actors) { if (!sc || (sc.id !== 'bolt' && sc.id !== 'bump' && a !== sc.A && a !== sc.B)) idleLook(a, a === a0 ? a1 : a0, dt, tx, grind); stepActor(a, dt); }
-      armStep(dt);
-    }
-    const order = a0.f <= a1.f ? [a0, a1] : [a1, a0];
-    botDraw(ctx, order[0], tt); botDraw(ctx, order[1], tt);
-    if (!still) { propDraw(ctx, tt); zzzDraw(ctx, TS.scene); const tx = toyX(clk); if (tx != null) toyDraw(ctx, tx, tt); fxDraw(ctx); armDraw(ctx, tt); }
-    else toyDraw(ctx, 430, 0);
-    // ---- logo, tag line and menu (nothing moves behind the words)
-    // The name is simply there, the words fade in once; nothing drops, bounces or shines on a timer.
-    const fade = (delay, dur = 0.6) => still ? 1 : clamp((e - delay) / dur);
-    ctx.save(); ctx.globalAlpha *= fade(0, 0.8);
-    logo(ctx, W / 2, 112, tt, 84);
+    ctx.fillStyle = '#050403'; ctx.fillRect(x0, 0, w, H);
+    let drawn = false; if (G.titleScene) try { drawn = G.titleScene.draw(ctx, { x: x0, w, h: H, t, dt, still: !!TS.still, two: !!(G.S && G.S.coop) }); } catch (err) { drawn = false; }
+    if (!drawn) TS.pic = null; else if (TS.pic == null) TS.pic = e < 1 ? t : t - 9;
+    const dark = drawn && !still ? 1 - ease(clamp((t - TS.pic) / 1.4)) : 0; if (dark > 0) { ctx.fillStyle = `rgba(5,4,3,${dark})`; ctx.fillRect(x0, 0, w, H); }
+    // on narrow windows the helmet comes closer to the words: keep that side dark
+    const mx = Math.max(x0 + w * 0.066, x0 + 40); { const g = ctx.createLinearGradient(x0, 0, x0 + Math.max(w * 0.46, 420), 0); g.addColorStop(0, 'rgba(5,4,3,.62)'); g.addColorStop(0.7, 'rgba(5,4,3,.42)'); g.addColorStop(1, 'rgba(5,4,3,0)'); ctx.fillStyle = g; ctx.fillRect(x0, 0, w, H); }
+    const cap = 45, art = logoArt(cap);
+    ctx.save(); ctx.globalAlpha *= fade(0, 0.8); logo(ctx, mx - 24 + art.W / 2, 176, 0, cap); ctx.restore();
+    const my = 292, mh = 46, mw = 300;
+    ctx.save(); ctx.globalAlpha *= fade(0.3, 0.6);
+    items.forEach((it, i) => {
+      const y = my + i * mh, sel = menu.sel === i, k = glide('home' + i, sel ? 1 : 0, t), en = it.enabled !== false; it.rect = { x: mx - 14, y, w: mw, h: mh };
+      if (k > 0.01) { ctx.fillStyle = A('#ffb35c', k); ctx.fillRect(mx, y + mh / 2 - 9, 3, 18); }
+      txt(ctx, String(it.label || '').toUpperCase(), mx + 16 * k, y + mh / 2 + 8, 23, !en ? C.faint : sel ? C.white : 'rgba(226,208,184,.62)', 'left', 700, 3);
+      if (it.sub) txt(ctx, it.sub, mx + 16 * k, y + mh / 2 + 22, 12, 'rgba(226,208,184,.5)', 'left', 600);
+    });
     ctx.restore();
-    ctx.save(); ctx.globalAlpha *= fade(0.5);
-    txt(ctx, 'Some assembly required. Every morning.', W / 2, 206, 15, 'rgba(241,229,211,0.82)', 'center', 600, 1.5);
-    ctx.restore();
-    const mx = 40, my = 250, mw = 290;
-    const mh = Math.min(items.some((i) => i.sub) ? 50 : 44, Math.floor(300 / Math.max(1, items.length)) - 8);
-    ctx.save(); ctx.globalAlpha *= fade(0.3);
-    plate(ctx, mx - 16, my - 18, mw + 32, items.length * (mh + 8) + 28, null, { r: 8, stripe: false });   // the one plate on this screen
-    items.forEach((it, i) => menuRow(ctx, it, mx, my + i * (mh + 8), mw, mh, menu.sel === i, t));
-    ctx.restore();
-    txt(ctx, 'COUCH PLAY FOR 1–2 PLAYERS  ·  ALL CONTROLS IN OPTIONS  ·  v1.0', W / 2, H - 10, 11, C.dim, 'center', 600, 1.5);
+    txt(ctx, 'v1.0', x0 + w - 20, H - 16, 11, 'rgba(226,208,184,.3)', 'right', 600, 1);
     ctx.restore();
   }
   function controlsCard(ctx, x, y, w, h) {
@@ -2541,159 +2081,6 @@
     ctx.moveTo(cx - 3 * dir, cy - 6); ctx.lineTo(cx + 4 * dir, cy); ctx.lineTo(cx - 3 * dir, cy + 6);
     ctx.closePath(); ctx.fill();
   }
-  function locker(ctx, t, menu, info) {
-    t = num(t);
-    info = info || {};
-    const W = VW(), H = VH();
-    const ed = info.player ? 1 : 0;
-    const colors = info.colors || [C.p1, C.p2];
-    const looks = info.looks || [];
-    const acc = colors[ed] || (ed ? C.p2 : C.p1);
-    ctx.save();
-    skyBase(ctx, '#02050a', '#06121c');
-    hexGrid(ctx, t, 0.03);
-    orbs(ctx, t * 0.5, 0.5);
-    txt(ctx, 'ROBOT LOCKER', 40, 58, 34, C.white, 'left', 700, 6);
-    txt(ctx, 'SWAP PARTS ANY TIME  ·  LOOKS ONLY, NO STAT CHANGES', 42, 80, 12, C.dim, 'left', 600, 2.5);
-    txt(ctx, '←→ CHANGE    ↑↓ SELECT', W - 40, 58, 11, C.dim, 'right', 700, 2);
-
-    const items = (menu && menu.items) || [];
-    const sel = menu ? menu.sel : -1;
-    const isOpt = (it) => it.kind === 'option' || !it.kind;
-    const optItems = items.filter(isOpt);
-    const nOthers = items.length - optItems.length;
-    const lx = 40, ly = 100, lw = 400;
-    const stripOf = (it) => (it.key === 'color' || it.swatch) && swatchList(it).length > 1;
-    // fit rows into the space left after the next-unlock line and the other buttons
-    const bottom = H - 16 - nOthers * 44 - (info.lockedNext ? 40 : 0);
-    const nStrip = optItems.filter(stripOf).length, nPlain = optItems.length - nStrip;
-    let rh = Math.floor((bottom - ly - 52 - nStrip * 28 - optItems.length * 6) / Math.max(1, optItems.length));
-    rh = clamp(rh, 40, 62);
-    const lh = 44 + optItems.reduce((a, it) => a + rh + (stripOf(it) ? 28 : 0) + 6, 0) + 4;
-    panel(ctx, lx, ly, lw, lh, acc);
-    chamfer(ctx, lx + 16, ly + 12, 30, 18, 4);
-    ctx.fillStyle = acc; ctx.fill();
-    txt(ctx, 'P' + (ed + 1), lx + 31, ly + 26, 13, C.ink, 'center', 700, 1);
-    txt(ctx, 'CUSTOMIZE', lx + 56, ly + 26, 12, acc, 'left', 700, 3);
-    let oy = ly + 42;
-    let ob = ly + lh + 8;
-    if (info.lockedNext) {
-      const ln = info.lockedNext;
-      chamfer(ctx, lx, ob, lw, 32, 7);
-      ctx.fillStyle = rgbaD(0.75); ctx.fill();
-      ctx.strokeStyle = A(C.gold, 0.3); ctx.lineWidth = 1; ctx.stroke();
-      padlock(ctx, lx + 16, ob + 16, 1, C.gold);
-      txt(ctx, 'NEXT UNLOCK', lx + 30, ob + 20, 11, C.gold, 'left', 700, 2);
-      const nx = lx + 30 + tw(ctx, 'NEXT UNLOCK', 11, 700, 2) + 10;
-      const nm = String(ln.name || '');
-      txt(ctx, fit(ctx, nm, 120, 13, 700), nx, ob + 20.5, 13, C.white, 'left', 700);
-      const hx = nx + tw(ctx, fit(ctx, nm, 120, 13, 700), 13, 700) + 8;
-      if (ln.hint) txt(ctx, fit(ctx, '— ' + ln.hint, lx + lw - 12 - hx, 11, 500), hx, ob + 20, 11, C.dim, 'left', 500);
-      ob += 40;
-    }
-    items.forEach((it, i) => {
-      const s = sel === i;
-      if (isOpt(it)) {
-        const hh = rh + (stripOf(it) ? 28 : 0);
-        optionRow(ctx, it, lx + 12, oy, lw - 24, hh, s, t, acc, stripOf(it) ? swatchList(it) : null, ed);
-        oy += hh + 6;
-      } else {
-        const h = 38;
-        if (it.kind === 'back') {
-          it.rect = { x: lx, y: ob, w: lw, h };
-          bigButton(ctx, it, lx, ob, lw, h, s, t, acc, '', false);
-        } else menuRow(ctx, it, lx, ob, lw, h, s, t, it.kind === 'switch' ? (ed ? C.p1 : C.p2) : acc, it.kind === 'random' ? 'Randomize' : '');
-        if (it.kind === 'switch') {
-          for (let k = 0; k < 2; k++) {
-            const cx = lx + lw - 84 + k * 36;
-            chamfer(ctx, cx, ob + h / 2 - 9, 30, 18, 4);
-            ctx.fillStyle = k === ed ? colors[k] || C.p1 : 'rgba(255,255,255,0.08)'; ctx.fill();
-            txt(ctx, 'P' + (k + 1), cx + 15, ob + h / 2 + 4.5, 12, k === ed ? C.ink : C.dim, 'center', 700, 1);
-          }
-        } else if (it.kind === 'random') {
-          const cx = lx + lw - 34, cy = ob + h / 2;
-          ctx.save(); ctx.translate(cx, cy); ctx.rotate(Math.sin(t * 2) * 0.2);
-          rrect(ctx, -9, -9, 18, 18, 3); ctx.strokeStyle = acc; ctx.lineWidth = 1.5; ctx.stroke();
-          ctx.fillStyle = acc;
-          for (const [dx, dy] of [[-4, -4], [4, 4], [0, 0], [4, -4], [-4, 4]]) { ctx.beginPath(); ctx.arc(dx, dy, 1.6, 0, Math.PI * 2); ctx.fill(); }
-          ctx.restore();
-        }
-        ob += h + 6;
-      }
-    });
-
-    // preview stage
-    const px = 464, py = 100, pw = 456, ph = 524;
-    const duo = !!info.coop, spot = [578, 806];                 // two players stand side by side at the same size
-    const fx = duo ? spot[ed] : 692, fy = duo ? 372 : 334;
-    panel(ctx, px, py, pw, ph, acc, { fill: rgbaD(0.55) });
-    if (!duo) txt(ctx, 'LIVE PREVIEW', px + 16, py + 24, 11, C.dim, 'left', 700, 2.5);
-    // spotlight
-    ctx.save();
-    const sg = ctx.createRadialGradient(fx, fy - 40, 10, fx, fy, 260);
-    sg.addColorStop(0, A(acc, 0.16)); sg.addColorStop(1, A(acc, 0));
-    ctx.fillStyle = sg;
-    ctx.fillRect(px + 2, py + 2, pw - 4, ph - 4);
-    ctx.globalCompositeOperation = 'lighter';
-    const cg = ctx.createLinearGradient(0, py, 0, fy + 110);
-    cg.addColorStop(0, A(acc, 0)); cg.addColorStop(1, A(acc, 0.07));
-    ctx.fillStyle = cg;
-    ctx.beginPath(); ctx.moveTo(fx - 30, py + 4); ctx.lineTo(fx + 30, py + 4); ctx.lineTo(fx + 120, fy + 110); ctx.lineTo(fx - 120, fy + 110); ctx.closePath(); ctx.fill();
-    ctx.restore();
-    // turntable rings
-    ctx.save();
-    ctx.beginPath(); ctx.rect(px + 2, py + 2, pw - 4, ph - 4); ctx.clip();
-    ctx.translate(fx, fy + 10);
-    for (let i = 0; i < 3; i++) {
-      ctx.save();
-      ctx.rotate(t * (0.15 + i * 0.07) * (i % 2 ? -1 : 1));
-      ctx.strokeStyle = A(acc, 0.06 + i * 0.03);
-      ctx.setLineDash(i === 1 ? [6, 12] : [50, 18]);
-      ctx.beginPath(); ctx.arc(0, 0, 140 + i * 34, 0, Math.PI * 2); ctx.stroke();
-      ctx.restore();
-    }
-    ctx.restore();
-    if (duo) {
-      for (let k = 0; k < 2; k++) {
-        drawFigure(ctx, previewFor(k, looks[k], colors[k], t), t, spot[k], fy, 5.4, 1);
-        // a tab above each robot: L1 / R1 (Q / E) or a click picks who is being edited
-        const on = k === ed, tx = spot[k] - 100, ty = py + 16, tb = { x: tx, y: ty, w: 200, h: 34 }, cy = ty + 22;
-        if (MENU && on) paintPlate(ctx, tx, ty, 200, 34, 8, colors[k], true);
-        else { chamfer(ctx, tx, ty, 200, 34, 8); ctx.fillStyle = on ? A(colors[k], 0.3) : rgbaD(0.7); ctx.fill(); ctx.strokeStyle = A(colors[k], on ? 1 : 0.55); ctx.lineWidth = 1.2; ctx.stroke(); }
-        const kn = (info.keys || ['L1', 'R1'])[k], kw = Math.max(30, tw(ctx, kn, 14, 700, 0.5) + 14), kx = k ? tx + 200 - kw - 7 : tx + 7;
-        rrect(ctx, kx, ty + 6, kw, 22, 6); ctx.fillStyle = '#1b1713'; ctx.fill(); ctx.strokeStyle = 'rgba(255,240,215,0.75)'; ctx.lineWidth = 1.2; ctx.stroke();
-        txt(ctx, kn, kx + kw / 2, cy, 14, '#fff3dc', 'center', 700, 0.5);
-        txt(ctx, 'PLAYER ' + (k + 1), k ? tx + (200 - kw - 7) / 2 : tx + kw + 7 + (200 - kw - 7) / 2, cy, 15, on && MENU ? C.ink : on ? C.white : C.text, 'center', 700, 2);
-        if (menu && menu.tabs && menu.tabs[k]) Object.assign(menu.tabs[k], tb);
-      }
-    } else {
-      drawFigure(ctx, previewFor(ed, looks[ed], colors[ed], t), t, fx, fy, 5.8, 1);
-      lockerTag(ctx, fx, fy + 5.8 * 20 + 16, ed, colors[ed], true);
-    }
-    // readout: character name + description, or the selected row
-    const chr = optItems.find((it) => it.key === 'character');
-    const cur = items[sel];
-    const ry = py + ph - 46;
-    ctx.fillStyle = A(acc, 0.14); ctx.fillRect(px + 24, ry - 18, pw - 48, 1);
-    if (chr) {
-      txt(ctx, fit(ctx, String(chr.value || '').toUpperCase(), pw - 40, 20, 700, 4), px + pw / 2, ry + 4, 20, C.white, 'center', 700, 4);
-      const sub = chr.sub || (String(chr.value) === 'Custom' ? 'Your own mix of parts' : '');
-      if (sub) txt(ctx, fit(ctx, sub, pw - 40, 13, 500), px + pw / 2, ry + 24, 13, C.dim, 'center', 500);
-    } else if (cur && isOpt(cur)) {
-      const s2 = String(cur.label || '').toUpperCase() + '  ·  ' + String(cur.value == null ? '' : cur.value);
-      txt(ctx, fit(ctx, s2, pw - 40, 13, 700, 2), px + pw / 2, ry + 14, 13, C.text, 'center', 700, 2);
-    } else txt(ctx, 'LOOKS ONLY  ·  NO STAT CHANGES', px + pw / 2, ry + 14, 11, C.faint, 'center', 700, 2);
-    vignette(ctx, 0.45);
-    scanlines(ctx, 0.04);
-    ctx.restore();
-  }
-  // all entries of a row (for the colour strip): from G.art.LOOKS[key], else just the current one
-  function swatchList(it) {
-    if (Array.isArray(it.swatches) && it.swatches.length) return it.swatches;
-    const L = G.art && G.art.LOOKS && G.art.LOOKS[it.key];
-    if (Array.isArray(L) && L.length) return L.map((o) => (o && (o.hex || o.color)) || (typeof o === 'string' && o[0] === '#' ? o : '#888888'));
-    return it.swatch ? [it.swatch] : [];
-  }
   function padlock(ctx, x, y, k, col) {
     ctx.save();
     ctx.translate(x, y); ctx.scale(k, k);
@@ -2702,97 +2089,15 @@
     ctx.fillRect(-5, -2, 10, 8);
     ctx.restore();
   }
-  function lockerTag(ctx, x, y, i, col, big) {
-    const c = col || (i ? C.p2 : C.p1);
-    const lab = 'P' + (i + 1) + (big ? '  ·  EDITING' : '');
-    const w = tw(ctx, lab, big ? 12 : 11, 700, 2) + 20;
-    chamfer(ctx, x - w / 2, y - 14, w, 20, 5);
-    ctx.fillStyle = big ? c : rgbaD(0.8); ctx.fill();
-    ctx.strokeStyle = c; ctx.lineWidth = 1; ctx.stroke();
-    txt(ctx, lab, x, y + 0.5, big ? 12 : 11, big ? C.ink : c, 'center', 700, 2);
-  }
-  function optionRow(ctx, it, x, y, w, h, sel, t, acc, strip, ed) {
-    it.rect = { x, y, w, h };
-    const en = it.enabled !== false;
-    ctx.save();
-    chamfer(ctx, x, y, w, h, 7);
-    ctx.fillStyle = sel ? A(acc, 0.16) : 'rgba(255,255,255,0.025)';
-    ctx.fill();
-    ctx.strokeStyle = sel ? A(acc, 0.7 + 0.2 * Math.sin(t * 5)) : rgbaC(0.1);
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    if (sel) { ctx.fillStyle = acc; ctx.fillRect(x, y + 6, 3, h - 12); }
-    const top = strip ? 44 : h; // the label / arrows / value band
-    const nOpen = it.open == null ? null : Math.round(num(it.open)), nAll = Math.round(num(it.count));
-    const showOpen = nOpen != null && nAll > 1 && nOpen < nAll && top >= 38;
-    txt(ctx, fit(ctx, String(it.label || '').toUpperCase(), 104, 12, 700, 2), x + 14, y + top / 2 + (showOpen ? -1 : 4.5), 12, en ? (sel ? C.white : C.dim) : C.faint, 'left', 700, 2);
-    if (showOpen) txt(ctx, nOpen + '/' + nAll + ' unlocked', x + 14, y + top / 2 + 13, 11, C.faint, 'left', 600, 0.5);
-    const s = Math.min(26, top - 12);
-    const aL = x + 124, aR = x + w - s - 8, ay = y + (top - s) / 2;
-    it.rectL = { x: aL, y: ay, w: s, h: s };
-    it.rectR = { x: aR, y: ay, w: s, h: s };
-    arrowBtn(ctx, aL, ay, s, -1, sel && en, acc);
-    arrowBtn(ctx, aR, ay, s, 1, sel && en, acc);
-    const mx = (aL + s + aR) / 2, vwMax = aR - aL - s - 16;
-    const val = String(it.value == null ? '' : it.value);
-    const cnt = Math.max(0, nAll);
-    const dots = !strip && !it.sub && cnt > 1 && cnt <= 20 && h >= 40;
-    const vy = it.sub ? y + top / 2 - 1 : dots ? y + top / 2 + 1 : y + top / 2 + 5;
-    let vx = mx;
-    const vs = fit(ctx, val, vwMax - (it.swatch ? 18 : 0), 15, 700);
-    if (it.swatch) {
-      const vw = tw(ctx, vs, 15, 700);
-      const sx = mx - (vw + 18) / 2;
-      ctx.beginPath(); ctx.arc(sx + 6, vy - 5, 6, 0, Math.PI * 2);
-      ctx.fillStyle = it.swatch; ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 1; ctx.stroke();
-      vx = sx + 18 + vw / 2;
-    }
-    txt(ctx, vs, vx, vy, 15, en ? C.white : C.faint, 'center', 700);
-    if (it.sub) txt(ctx, fit(ctx, String(it.sub), vwMax, 11, 500), mx, vy + 15, 11, C.dim, 'center', 500);
-    if (dots) {
-      const idx = Math.round(num(it.index));
-      const dw = cnt > 12 ? 4 : 5, dg = cnt > 12 ? 2 : 3, tot = cnt * dw + (cnt - 1) * dg;
-      for (let k = 0; k < cnt; k++) {
-        ctx.fillStyle = k === idx ? acc : 'rgba(255,255,255,0.16)';
-        ctx.fillRect(mx - tot / 2 + k * (dw + dg), y + h - 10, dw, 2);
-      }
-    }
-    if (strip) {
-      const n = strip.length, idx = Math.round(num(it.index));
-      const taken = it.taken == null ? -1 : Math.round(num(it.taken, -1));
-      const sw = Math.min(40, (w - 28 - (n - 1) * 8) / n), gap = 8;
-      const tot = n * sw + (n - 1) * gap, sx0 = x + (w - tot) / 2, sy = y + top + 2;
-      const lockedAt = (j) => { try { return !!(G.feats && G.feats.locked && G.feats.locked('look', it.key + ':' + j)); } catch (e) { return false; } };
-      it.swatchRects = [];
-      strip.forEach((hex, j) => {
-        const bx = sx0 + j * (sw + gap);
-        it.swatchRects.push({ x: bx, y: sy, w: sw, h: 20, index: j });
-        const isT = j === taken, isSel = j === idx, lk = !isT && lockedAt(j);
-        chamfer(ctx, bx, sy, sw, 20, 4);
-        ctx.fillStyle = isT || lk ? A(hex, 0.3) : hex; ctx.fill();
-        if (isSel) {
-          ctx.save(); ctx.shadowColor = hex; ctx.shadowBlur = 10;
-          ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke(); ctx.restore();
-          ctx.fillStyle = '#ffffff';
-          ctx.beginPath(); ctx.moveTo(bx + sw / 2 - 4, sy + 26); ctx.lineTo(bx + sw / 2 + 4, sy + 26); ctx.lineTo(bx + sw / 2, sy + 22); ctx.fill();
-        } else { ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 1; ctx.stroke(); }
-        if (isT) {
-          ctx.strokeStyle = 'rgba(3,6,11,0.85)'; ctx.lineWidth = 2;
-          ctx.beginPath(); ctx.moveTo(bx + 3, sy + 3); ctx.lineTo(bx + sw - 3, sy + 17); ctx.stroke();
-          const tag = 'P' + ((ed ? 0 : 1) + 1);
-          chamfer(ctx, bx + sw / 2 - 10, sy + 4, 20, 12, 3); ctx.fillStyle = 'rgba(3,6,11,0.85)'; ctx.fill();
-          txt(ctx, tag, bx + sw / 2, sy + 13.5, 11, C.white, 'center', 700);
-        } else if (lk) padlock(ctx, bx + sw / 2, sy + 9, 1, 'rgba(3,6,11,0.85)');
-      });
-    }
-    ctx.restore();
-  }
-
-  // ---------------------------------------------------------------- couch play: who is on which controller
-  // Two workshop bays side by side. A player steps into a bay with their own controller; both change robots at once, then Ready.
-  // The small controller in each bay shows what that player is pressing right now: proof that it works and which robot it drives.
-  const COUCH = { aim: [Math.PI / 2, Math.PI / 2], last: 0, pool: null };
+  // ---------------------------------------------------------------- the bench: robot locker and couch play
+  // One dark workshop seen side-on. Each robot stands on its own stand under its own lamp; the choices are plain type
+  // on the robot's outer side, each at the height of the part it changes. The robot is the picture.
+  // Couch play: a player steps up with their own controller; the little controller under the stand lights what they press.
+  const BEN = { FEET: 498, SC: 7.1, SPOT2: [304, 656], SPOT1: 356, EDGE: 140, LAMP: -6, NARROW: [322, 638], EDGE_N: 132 };
+  const benchWide = () => EX() >= 40;                                               // a 16:9 screen has room at the sides; 3:2 brings the stands in a little
+  const ROWU = { character: -45, head: -30, body: -14, color: 3 };                 // each row at the height of its part, in robot units above the hips
+  const PART = { head: 54, body: 74, color: 38 };                                  // where a leader line stops: just short of the robot's outline
+  const COUCH = { aim: [Math.PI / 2, Math.PI / 2], last: 0, look: ['', ''], lookT: [-9, -9], val: new Map() };
   const GLYPH = { cross: 1, circle: 1, square: 1, triangle: 1 };
   // a key cap in the locker's style; PlayStation face buttons get their shape instead of the word. Returns the width.
   function couchCap(ctx, x, cy, label, size = 13, align = 'left', hot) {
@@ -2801,7 +2106,7 @@
     const w = g ? size + 12 : Math.max(size + 12, tw(ctx, label, size, 700, 0.5) + 14), h = size + 9;
     const kx = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
     rrect(ctx, kx, cy - h / 2, w, h, 5); ctx.fillStyle = hot || '#1b1713'; ctx.fill();
-    ctx.strokeStyle = 'rgba(255,240,215,0.75)'; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,240,215,0.6)'; ctx.lineWidth = 1.2; ctx.stroke();
     const ink = hot ? C.ink : '#fff3dc';
     if (g) {
       const r = size * 0.34, cx = kx + w / 2;
@@ -2814,30 +2119,29 @@
     } else txt(ctx, label, kx + w / 2, cy + 0.5, size, ink, 'center', 700, 0.5, 'middle');
     return w;
   }
-  // the stand a robot stands on (also empty)
-  function pedestal(ctx, x, feetY, sc, t) {
+  const capW = (ctx, label, size) => (GLYPH[String(label).toLowerCase()] ? size + 12 : Math.max(size + 12, tw(ctx, String(label), size, 700, 0.5) + 14));
+  // the stand: a turned steel disc on the floor
+  function pedestal(ctx, x, feetY, r, light) {
     ctx.save();
-    ctx.translate(x, feetY);
-    ctx.scale(1, 0.3);
-    ctx.beginPath(); ctx.arc(0, 4 / 0.3, sc * 17, 0, TAU); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill();
-    ctx.beginPath(); ctx.arc(0, 0, sc * 16, 0, TAU);
-    const g = ctx.createLinearGradient(-sc * 16, 0, sc * 16, 0);
-    g.addColorStop(0, '#5d5750'); g.addColorStop(0.5, '#b9b2a8'); g.addColorStop(1, '#4a443e');
-    ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = STEEL.dark; ctx.lineWidth = 2 / 0.3; ctx.stroke();
-    ctx.beginPath(); ctx.arc(0, 0, sc * 12, 0, TAU); ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 1.5 / 0.3; ctx.stroke();
-    ctx.fillStyle = '#e9e2d6';
-    for (let k = 0; k < 6; k++) { const aa = k * TAU / 6 + t * 0.4; ctx.beginPath(); ctx.arc(Math.cos(aa) * sc * 14, Math.sin(aa) * sc * 14, 1.6 / 0.6, 0, TAU); ctx.fill(); }
+    ctx.translate(x, feetY); ctx.scale(1, 0.26);
+    ctx.beginPath(); ctx.arc(0, 26, r * 1.12, 0, TAU); ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fill();
+    ctx.fillStyle = '#2a2521'; ctx.fillRect(-r, 0, r * 2, 26); ctx.beginPath(); ctx.arc(0, 26, r, 0, Math.PI); ctx.fill();   // the rim
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU);
+    const g = ctx.createLinearGradient(-r, 0, r, 0);
+    g.addColorStop(0, '#4a443e'); g.addColorStop(0.45, '#a39b90'); g.addColorStop(0.6, '#8a8279'); g.addColorStop(1, '#3a3530');
+    ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = STEEL.dark; ctx.lineWidth = 2 / 0.26; ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.78, 0, TAU); ctx.strokeStyle = 'rgba(0,0,0,0.28)'; ctx.lineWidth = 1.5 / 0.26; ctx.stroke();
+    ctx.fillStyle = '#d9d2c6';
+    for (let k = 0; k < 6; k++) { const a = k * TAU / 6 + 0.3; ctx.beginPath(); ctx.ellipse(Math.cos(a) * r * 0.89, Math.sin(a) * r * 0.89, 2, 2 / 0.26, 0, 0, TAU); ctx.fill(); }
+    if (light < 1) { ctx.beginPath(); ctx.arc(0, 0, r + 2, 0, TAU); ctx.rect(-r - 2, 0, r * 2 + 4, 28); ctx.arc(0, 26, r + 2, 0, Math.PI); ctx.fillStyle = `rgba(10,7,5,${0.72 * (1 - light)})`; ctx.fill(); }
     ctx.restore();
   }
   // a game pad, seen from above: symmetric sticks, D-pad, four face buttons, shoulders. Pressed parts light in the player's colour.
   function padFig(ctx, cx, cy, s, live, col, o = {}) {
     const B = (live && live.btn) || [], on = (i) => !!B[i], off = '#4a433d', line = o.ghost ? 'rgba(255,240,220,0.22)' : STEEL.dark;
-    const fill = (lit) => (o.ghost ? null : lit ? col : off);
-    const shape = (f, lit) => { const c = fill(lit); if (c) { ctx.fillStyle = c; ctx.fill(); } ctx.strokeStyle = line; ctx.lineWidth = 1.4 / s; ctx.stroke(); };
+    const shape = (lit) => { if (!o.ghost) { ctx.fillStyle = lit ? col : off; ctx.fill(); } ctx.strokeStyle = line; ctx.lineWidth = 1.4 / s; ctx.stroke(); };
     ctx.save(); ctx.translate(cx, cy); ctx.scale(s, s);
-    // triggers and bumpers behind the body
-    for (const [i, x, yy, w, hh] of [[6, -46, -38, 20, 9], [7, 26, -38, 20, 9], [4, -50, -32, 26, 7], [5, 24, -32, 26, 7]]) { rrect(ctx, x, yy, w, hh, 3); shape(0, on(i)); }
-    // body
+    for (const [i, x, yy, w, hh] of [[6, -46, -38, 20, 9], [7, 26, -38, 20, 9], [4, -50, -32, 26, 7], [5, 24, -32, 26, 7]]) { rrect(ctx, x, yy, w, hh, 3); shape(on(i)); }
     ctx.beginPath();
     ctx.moveTo(-36, -28); ctx.bezierCurveTo(-12, -31, 12, -31, 36, -28);
     ctx.bezierCurveTo(50, -26, 56, -8, 58, 12); ctx.bezierCurveTo(60, 30, 52, 40, 44, 38);
@@ -2845,245 +2149,465 @@
     ctx.bezierCurveTo(-30, 22, -36, 36, -44, 38); ctx.bezierCurveTo(-52, 40, -60, 30, -58, 12);
     ctx.bezierCurveTo(-56, -8, -50, -26, -36, -28); ctx.closePath();
     if (!o.ghost) { const g = ctx.createLinearGradient(0, -30, 0, 38); g.addColorStop(0, '#3a3430'); g.addColorStop(1, '#221d19'); ctx.fillStyle = g; ctx.fill(); }
-    ctx.strokeStyle = o.ghost ? 'rgba(255,240,220,0.3)' : STEEL.dark; ctx.lineWidth = 2 / s; ctx.stroke();
-    if (!o.ghost) { ctx.strokeStyle = 'rgba(255,240,220,0.12)'; ctx.lineWidth = 1 / s; ctx.beginPath(); ctx.moveTo(-34, -25); ctx.bezierCurveTo(-12, -28, 12, -28, 34, -25); ctx.stroke(); }
-    // D-pad
+    ctx.strokeStyle = o.ghost ? 'rgba(255,240,220,0.28)' : 'rgba(255,240,220,0.35)'; ctx.lineWidth = (o.ghost ? 1.6 : 1.2) / s; ctx.stroke();
     const dx = -34, dy = -8;
-    for (const [i, ox, oy] of [[12, 0, -7], [13, 0, 7], [14, -7, 0], [15, 7, 0]]) { rrect(ctx, dx + ox - 3.6, dy + oy - 3.6, 7.2, 7.2, 1.5); shape(0, on(i)); }
-    // face buttons: top 3, right 1, bottom 0, left 2
+    for (const [i, ox, oy] of [[12, 0, -7], [13, 0, 7], [14, -7, 0], [15, 7, 0]]) { rrect(ctx, dx + ox - 3.6, dy + oy - 3.6, 7.2, 7.2, 1.5); shape(on(i)); }
     const fx = 34, fy = -8;
-    for (const [i, ox, oy] of [[3, 0, -8], [1, 8, 0], [0, 0, 8], [2, -8, 0]]) { ctx.beginPath(); ctx.arc(fx + ox, fy + oy, 4, 0, TAU); shape(0, on(i)); }
-    // centre: share / options (or view / menu) and the touchpad on PlayStation
-    if (!o.xbox) { rrect(ctx, -13, -25, 26, 13, 3); shape(0, on(17)); }
-    else { ctx.beginPath(); ctx.arc(0, -20, 4, 0, TAU); shape(0, on(16)); }
-    for (const [i, ox] of [[8, -19], [9, 19]]) { rrect(ctx, ox - 3, -22, 6, 4, 1.5); shape(0, on(i)); }
-    // sticks, side by side: the caps follow the stick
+    for (const [i, ox, oy] of [[3, 0, -8], [1, 8, 0], [0, 0, 8], [2, -8, 0]]) { ctx.beginPath(); ctx.arc(fx + ox, fy + oy, 4.4, 0, TAU); shape(on(i)); }
+    if (!o.xbox) { rrect(ctx, -13, -25, 26, 13, 3); shape(on(17)); }
+    else { ctx.beginPath(); ctx.arc(0, -20, 4, 0, TAU); shape(on(16)); }
+    for (const [i, ox] of [[8, -19], [9, 19]]) { rrect(ctx, ox - 3, -22, 6, 4, 1.5); shape(on(i)); }
     for (const [k, sx] of [[0, -16], [1, 16]]) {
       const ax = live ? clamp(num(k ? live.rx : live.lx), -1, 1) : 0, ay = live ? clamp(num(k ? live.ry : live.ly), -1, 1) : 0;
       ctx.beginPath(); ctx.arc(sx, 8, 8.5, 0, TAU); if (!o.ghost) { ctx.fillStyle = '#16120f'; ctx.fill(); } ctx.strokeStyle = line; ctx.lineWidth = 1.4 / s; ctx.stroke();
-      const moved = Math.hypot(ax, ay) > 0.25;
-      ctx.beginPath(); ctx.arc(sx + ax * 3.8, 8 + ay * 3.8, 5.6, 0, TAU); shape(0, on(10 + k) || moved);
+      ctx.beginPath(); ctx.arc(sx + ax * 3.8, 8 + ay * 3.8, 5.8, 0, TAU); shape(on(10 + k) || Math.hypot(ax, ay) > 0.25);
     }
     ctx.restore();
   }
-  // a keyboard player: four movement keys and the ok / back / switch keys, plus the mouse buttons for the first keyboard
-  function kbFig(ctx, cx, cy, s, live, col, kind, keys) {
-    const B = (live && live.btn) || [], lx = live ? num(live.lx) : 0, ly = live ? num(live.ly) : 0;
-    const k2 = kind === 'kb2', u = 19;
-    const key = (x, y, w, lab, lit) => {
-      rrect(ctx, x - w / 2, y - u / 2, w, u, 4); ctx.fillStyle = lit ? col : '#2a2420'; ctx.fill();
-      ctx.strokeStyle = 'rgba(255,240,215,0.6)'; ctx.lineWidth = 1; ctx.stroke();
-      txt(ctx, fit(ctx, lab, w - 6, 11, 700), x, y + 0.5, 11, lit ? C.ink : '#efe3d0', 'center', 700, 0, 'middle');
-    };
-    ctx.save(); ctx.translate(cx, cy); ctx.scale(s, s);
-    const mx = -30, g = u + 3;
-    key(mx, -g / 2, u, k2 ? '↑' : 'W', B[12] || ly < -0.4);
-    key(mx - g, g / 2, u, k2 ? '←' : 'A', B[14] || lx < -0.4);
-    key(mx, g / 2, u, k2 ? '↓' : 'S', B[13] || ly > 0.4);
-    key(mx + g, g / 2, u, k2 ? '→' : 'D', B[15] || lx > 0.4);
-    const kk = keys || {}, ox = 24;
-    const aw = clamp(Math.max(tw(ctx, String(kk.ok || 'OK'), 11, 700), tw(ctx, String(kk.back || 'Back'), 11, 700)) + 14, 40, 76);
-    key(ox + aw / 2 - 16, -g / 2, aw, String(kk.ok || 'OK'), B[0]);
-    key(ox + aw / 2 - 16, g / 2, aw, String(kk.back || 'Back'), B[1]);
-    if (!k2) {                                                    // the mouse beside it
-      const px = 66, py = 0;
-      ctx.beginPath(); ctx.ellipse(px, py, 10, 15, 0, 0, TAU); ctx.fillStyle = '#2a2420'; ctx.fill();
-      for (const [side, i] of [[-1, 7], [1, 6]]) {
-        ctx.save(); ctx.beginPath(); ctx.ellipse(px, py, 10, 15, 0, 0, TAU); ctx.clip();
-        ctx.fillStyle = B[i] ? col : 'rgba(0,0,0,0)'; ctx.fillRect(side < 0 ? px - 10 : px, py - 15, 10, 13); ctx.restore();
+  // a keyboard player, as small as the pad: four movement keys, the ok key (Space or Enter), and the mouse for the first keyboard
+  function kbIcon(ctx, cx, cy, live, col, kind) {
+    const B = (live && live.btn) || [], lx = live ? num(live.lx) : 0, ly = live ? num(live.ly) : 0, k2 = kind === 'kb2';
+    const key = (x, y, w, h, lit) => { rrect(ctx, x, y, w, h, 2); ctx.fillStyle = lit ? col : '#3a3430'; ctx.fill(); ctx.strokeStyle = 'rgba(255,240,215,0.35)'; ctx.lineWidth = 1; ctx.stroke(); };
+    ctx.save(); ctx.translate(cx, cy);
+    const u = 9, g = 2, ox = k2 ? -2 : -22;
+    key(ox, -u - g / 2, u, u, B[12] || ly < -0.4);
+    key(ox - u - g, g / 2, u, u, B[14] || lx < -0.4); key(ox, g / 2, u, u, B[13] || ly > 0.4); key(ox + u + g, g / 2, u, u, B[15] || lx > 0.4);
+    if (k2) { key(ox + 2 * (u + g) + 4, -u - g / 2, u + 3, u * 2 + g, B[0]); }                                  // Enter
+    else { key(ox + 2 * (u + g) + 4, g / 2, 22, u, B[0]);                                                   // Space
+      ctx.beginPath(); ctx.ellipse(26, 0, 6, 9, 0, 0, TAU); ctx.fillStyle = '#3a3430'; ctx.fill();
+      if (B[7] || B[6]) { ctx.save(); ctx.beginPath(); ctx.ellipse(26, 0, 6, 9, 0, 0, TAU); ctx.clip(); ctx.fillStyle = col; if (B[7]) ctx.fillRect(20, -9, 6, 8); if (B[6]) ctx.fillRect(26, -9, 6, 8); ctx.restore(); }
+      ctx.beginPath(); ctx.ellipse(26, 0, 6, 9, 0, 0, TAU); ctx.moveTo(26, -9); ctx.lineTo(26, -1); ctx.strokeStyle = 'rgba(255,240,215,0.35)'; ctx.lineWidth = 1; ctx.stroke(); }
+    ctx.restore();
+  }
+  // ---- the room, cached once per pixel scale: a dark base and, for each stand, the same room as its lamp lights it
+  let BSC = null;
+  // the wall behind the stands: big riveted plates above a rail, plain boards below it. Nothing hangs on it, so it never fights the robots or the type.
+  function benchWall(g) {
+    const L = -XM, R = 960 + XM, rail = 300, hz = 452, r = rng(57);
+    const bg = g.createLinearGradient(0, 0, 0, rail); bg.addColorStop(0, '#463f39'); bg.addColorStop(1, '#3a342f');
+    g.fillStyle = bg; g.fillRect(L, 0, R - L, rail);
+    const pw = 236, ph = 150;
+    for (let yy = 0, row = 0; yy < rail; yy += ph, row++) {
+      for (let xx = L - (row % 2 ? pw / 2 : 0) - ((-L) % pw); xx < R; xx += pw) {
+        const tn = r(), h = Math.min(ph, rail - yy);
+        g.fillStyle = tn < 0.5 ? `rgba(0,0,0,${0.03 + tn * 0.08})` : `rgba(255,240,220,${(tn - 0.5) * 0.05})`; g.fillRect(xx, yy, pw, h);
+        g.fillStyle = 'rgba(18,12,8,0.5)'; g.fillRect(xx, yy, pw, 2); g.fillRect(xx, yy, 2, h);
+        g.fillStyle = 'rgba(255,240,220,0.05)'; g.fillRect(xx, yy + 2, pw, 1); g.fillRect(xx + 2, yy, 1, h);
+        for (const [rx, ry] of [[10, 10], [pw - 10, 10], [10, h - 10], [pw - 10, h - 10]]) if (h > 24) rivet(g, xx + rx, yy + ry, 1.8);
+        if (r() < 0.4) {                                                      // an old rust run from a rivet
+          const sx = xx + 10 + r() * (pw - 20), sy = yy + 12, sl = 20 + r() * 50, sg = g.createLinearGradient(0, sy, 0, sy + sl);
+          sg.addColorStop(0, 'rgba(105,58,24,0.16)'); sg.addColorStop(1, 'rgba(105,58,24,0)'); g.fillStyle = sg; g.fillRect(sx - 1.5, sy, 3 + r() * 2, sl);
+        }
       }
-      ctx.strokeStyle = 'rgba(255,240,215,0.6)'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.ellipse(px, py, 10, 15, 0, 0, TAU); ctx.moveTo(px, py - 15); ctx.lineTo(px, py - 2); ctx.moveTo(px - 10, py - 2); ctx.lineTo(px + 10, py - 2); ctx.stroke();
     }
-    ctx.restore();
-  }
-  // a little work lamp hanging in a bay; `on` 0..1, swinging by `a`
-  function bayLamp(ctx, x, y, a, on, floorY, clipR) {
-    const len = 20, hx = x + Math.sin(a) * len, hy = y + Math.cos(a) * len, LG = lampGrads(ctx, 1);
-    if (on > 0.01) {
-      ctx.save();
-      ctx.beginPath(); ctx.rect(clipR.x, clipR.y, clipR.w, clipR.h); ctx.clip();
-      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha *= on;
-      const dx = Math.sin(a) * (floorY - hy) * 1.1;
-      ctx.save(); ctx.translate(0, hy); ctx.scale(1, (floorY - hy + 30) / 600); ctx.fillStyle = LG.cg;
-      ctx.beginPath(); ctx.moveTo(hx - 15, 18 * 600 / (floorY - hy + 30)); ctx.lineTo(hx + 15, 18 * 600 / (floorY - hy + 30)); ctx.lineTo(hx + dx + 120, 600); ctx.lineTo(hx + dx - 120, 600); ctx.closePath(); ctx.fill();
-      ctx.restore();
-      if (!COUCH.pool) { const pg = ctx.createRadialGradient(0, 0, 0, 0, 0, 1); pg.addColorStop(0, 'rgba(255,196,120,0.32)'); pg.addColorStop(1, 'rgba(255,196,120,0)'); COUCH.pool = pg; }
-      ctx.translate(hx + dx * 0.9, floorY); ctx.scale(150, 46); ctx.fillStyle = COUCH.pool; ctx.beginPath(); ctx.arc(0, 0, 1, 0, TAU); ctx.fill();
-      ctx.restore();
+    g.fillStyle = g.createPattern(steelTex(), 'repeat'); g.fillRect(L, 0, R - L, rail);
+    // boards below the rail
+    const bd = g.createLinearGradient(0, rail, 0, hz); bd.addColorStop(0, '#4d3624'); bd.addColorStop(1, '#3a291b');
+    g.fillStyle = bd; g.fillRect(L, rail, R - L, hz - rail);
+    for (let xx = L - ((-L) % 58); xx < R; xx += 58) {
+      g.fillStyle = 'rgba(14,9,5,0.55)'; g.fillRect(xx, rail, 1.5, hz - rail);
+      g.fillStyle = 'rgba(255,225,190,0.04)'; g.fillRect(xx + 1.5, rail, 1, hz - rail);
+      const tn = r(); g.fillStyle = tn < 0.5 ? `rgba(0,0,0,${tn * 0.12})` : `rgba(255,225,190,${(tn - 0.5) * 0.05})`; g.fillRect(xx + 2.5, rail, 55.5, hz - rail);
+      for (let k = 0; k < 3; k++) { g.fillStyle = 'rgba(20,12,6,0.18)'; g.fillRect(xx + 6 + r() * 44, rail + 10 + r() * 120, 1, 14 + r() * 30); }
     }
-    ctx.save();
-    ctx.strokeStyle = '#1d1714'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(x, y - 2); ctx.lineTo(hx, hy); ctx.stroke();
-    ctx.translate(hx, hy); ctx.rotate(-a);
-    if (on > 0.01) { ctx.globalAlpha *= on; ctx.fillStyle = LG.bg; ctx.beginPath(); ctx.arc(0, 18, 30, 0, TAU); ctx.fill(); ctx.globalAlpha /= on; }
-    ctx.beginPath(); ctx.arc(0, 18, 6, 0, Math.PI); ctx.fillStyle = on > 0.5 ? '#fff6d8' : '#5a524a'; ctx.fill();
-    ctx.beginPath(); ctx.moveTo(-5, 0); ctx.lineTo(5, 0); ctx.lineTo(21, 18); ctx.lineTo(-21, 18); ctx.closePath();
-    ctx.fillStyle = on > 0.01 ? LG.sg : '#6a4a30'; ctx.fill(); ctx.strokeStyle = STEEL.dark; ctx.lineWidth = 1.5; ctx.stroke();
-    ctx.fillStyle = '#5d5750'; ctx.fillRect(-3, -4, 6, 5);
-    ctx.restore();
+    const tg = g.createLinearGradient(0, rail - 5, 0, rail + 6); tg.addColorStop(0, '#6e6760'); tg.addColorStop(1, '#35302b');
+    g.fillStyle = tg; g.fillRect(L, rail - 5, R - L, 11); g.fillStyle = STEEL.dark; g.fillRect(L, rail + 5, R - L, 1.5);
+    g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(L, rail + 6.5, R - L, 5);
   }
-  // one plain button row (Random / Ready) in the bay
-  function bayButton(ctx, it, x, y, w, h, sel, acc, label, o = {}) {
-    it.rect = { x, y, w, h };
-    if (o.solid) paintPlate(ctx, x, y, w, h, 7, acc, true);
+  function benchPaint(g, lit) {
+    benchWall(g);
+    const hz = 452;
+    // skirting and floor boards running away from the viewer
+    const sk = g.createLinearGradient(0, hz - 14, 0, hz); sk.addColorStop(0, '#4a3523'); sk.addColorStop(1, '#2a1d13');
+    g.fillStyle = sk; g.fillRect(-XM, hz - 14, WA, 14);
+    const fl = g.createLinearGradient(0, hz, 0, 640); fl.addColorStop(0, '#4a3524'); fl.addColorStop(1, '#22170f');
+    g.fillStyle = fl; g.fillRect(-XM, hz, WA, 640 - hz);
+    g.lineWidth = 1.2;
+    for (let x = -XM - 700; x < 960 + XM + 700; x += 34) {
+      const xb = 480 + (x - 480) * 2.4;
+      g.strokeStyle = 'rgba(16,10,6,0.55)'; g.beginPath(); g.moveTo(x, hz); g.lineTo(xb, 640); g.stroke();
+      g.strokeStyle = 'rgba(255,225,190,0.05)'; g.beginPath(); g.moveTo(x + 1.2, hz); g.lineTo(xb + 2.8, 640); g.stroke();
+    }
+    const r = rng(91);
+    for (let i = 0; i < 70; i++) { const y = hz + 6 + r() * (640 - hz - 6), k = (y - hz) / (640 - hz), x = -XM + r() * WA; g.fillStyle = r() < 0.5 ? `rgba(0,0,0,${0.08 + r() * 0.12})` : `rgba(255,220,180,${0.02 + r() * 0.04})`; g.fillRect(x, y, 8 + r() * 40 * (0.5 + k), 1 + k * 1.5); }
+    const sh = g.createLinearGradient(0, hz - 90, 0, hz - 14); sh.addColorStop(0, 'rgba(10,7,5,0)'); sh.addColorStop(1, 'rgba(10,7,5,0.45)');
+    g.fillStyle = sh; g.fillRect(-XM, hz - 90, WA, 76);
+    if (lit) { g.globalCompositeOperation = 'multiply'; g.fillStyle = '#ffdcb0'; g.fillRect(-XM, 0, WA, 640); g.globalCompositeOperation = 'source-over'; }
     else {
-      rrect(ctx, x, y, w, h, 7); ctx.fillStyle = sel ? 'rgba(255,181,71,0.12)' : 'rgba(255,255,255,0.03)'; ctx.fill();
-      ctx.strokeStyle = sel ? acc : 'rgba(255,240,220,0.14)'; ctx.lineWidth = sel ? 1.5 : 1; ctx.stroke();
-      if (sel) { ctx.fillStyle = acc; ctx.fillRect(x, y + 7, 3, h - 14); }
+      g.fillStyle = 'rgba(8,5,3,0.92)'; g.fillRect(-XM, 0, WA, 640);
+      const v = g.createRadialGradient(480, 330, 200, 480, 330, 720); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.55)');
+      g.fillStyle = v; g.fillRect(-XM, 0, WA, 640);
+      const e = g.createLinearGradient(-XM, 0, 960 + XM, 0);                     // the far sides, where the type sits, fall away into shadow
+      e.addColorStop(0, 'rgba(4,3,2,0.6)'); e.addColorStop(0.24, 'rgba(4,3,2,0)'); e.addColorStop(0.76, 'rgba(4,3,2,0)'); e.addColorStop(1, 'rgba(4,3,2,0.6)');
+      g.fillStyle = e; g.fillRect(-XM, 0, WA, 640);
     }
-    txt(ctx, fit(ctx, String(label).toUpperCase(), w - (o.cap ? 70 : 24), o.big ? 17 : 14, 700, 3), x + (o.left ? 18 : w / 2), y + h / 2 + 0.5, o.big ? 17 : 14, o.solid ? C.ink : sel ? C.white : C.dim, o.left ? 'left' : 'center', 700, 3, 'middle');
+  }
+  function benchScene(k) {
+    if (BSC && BSC.k === k) return BSC;
+    const c = mkCanvas(Math.round(WA * k), Math.round(640 * k)), g = c.getContext('2d');
+    g.scale(k, k); g.translate(XM, 0); benchPaint(g, false);
+    BSC = { k, base: c, lit: new Map() };
+    return BSC;
+  }
+  // the room as one lamp at x lights it: bright in a soft pool on the wall and the floor, nothing elsewhere
+  function benchLit(k, x) {
+    const S0 = benchScene(k); let c = S0.lit.get(x); if (c) return c;
+    const R = 330, H = 640;
+    c = mkCanvas(Math.round(R * 2 * k), Math.round(H * k)); const g = c.getContext('2d');
+    g.scale(k, k); g.translate(R - x, 0); benchPaint(g, true);
+    const m = mkCanvas(Math.round(R * 2 * k), Math.round(H * k)), q = m.getContext('2d');
+    q.scale(k, k); q.translate(R - x, 0);
+    const pool = (cx, cy, rx, ry, a) => { q.save(); q.translate(cx, cy); q.scale(rx, ry); const rg = q.createRadialGradient(0, 0, 0, 0, 0, 1); rg.addColorStop(0, `rgba(0,0,0,${a})`); rg.addColorStop(0.55, `rgba(0,0,0,${a * 0.45})`); rg.addColorStop(1, 'rgba(0,0,0,0)'); q.fillStyle = rg; q.fillRect(-1, -1, 2, 2); q.restore(); };
+    q.globalCompositeOperation = 'lighter';
+    const top = BEN.LAMP + 22;
+    pool(x, 262, 190, 272, 0.4);                                  // the wall behind the robot
+    pool(x, BEN.FEET + 6, 322, 84, 1);                           // the floor under the stand
+    q.beginPath(); q.moveTo(x - 24, top); q.lineTo(x + 24, top); q.lineTo(x + 205, BEN.FEET); q.lineTo(x - 205, BEN.FEET); q.closePath();
+    const cg = q.createLinearGradient(0, top, 0, BEN.FEET); cg.addColorStop(0, 'rgba(0,0,0,0.18)'); cg.addColorStop(1, 'rgba(0,0,0,0.03)'); q.fillStyle = cg; q.fill();
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'destination-in'; g.drawImage(m, 0, 0);
+    S0.lit.set(x, c); return c;
+  }
+  function benchBack(ctx, spots, lights, warm) {
+    const k = clamp(Math.round((ctx.getTransform ? Math.abs(ctx.getTransform().a) : 2) * 4) / 4 || 2, 1, 2), S0 = benchScene(k);
+    ctx.drawImage(S0.base, -XM, 0, WA, 640);
+    spots.forEach((x, i) => {
+      const l = clamp(num(lights[i])); if (l <= 0.01) return;
+      const c = benchLit(k, x); ctx.save(); ctx.globalAlpha = l; ctx.drawImage(c, x - 330, 0, 660, 640);
+      if (warm && warm[i] > 0.01) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.22 * warm[i] * l; ctx.drawImage(c, x - 330, 0, 660, 640); }
+      ctx.restore();
+    });
+  }
+  // the lamp over a stand: a cord from the dark above, an enamel shade, a bulb that glows a little when it is on
+  function benchLamp(ctx, x, on) {
+    const LG = lampGrads(ctx, 1), y = BEN.LAMP;
+    ctx.save();
+    ctx.strokeStyle = '#120d0a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, -EX() - 2); ctx.lineTo(x, y); ctx.stroke();
+    ctx.translate(x, y);
+    if (on > 0.01) { ctx.save(); ctx.globalAlpha *= on * 0.7; ctx.fillStyle = LG.bg; ctx.beginPath(); ctx.arc(0, 22, 40, 0, TAU); ctx.fill(); ctx.restore(); }
+    ctx.beginPath(); ctx.arc(0, 22, 7, 0, Math.PI); ctx.fillStyle = on > 0.4 ? '#fff6d8' : '#4a433c'; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(6, 0); ctx.lineTo(26, 22); ctx.lineTo(-26, 22); ctx.closePath();
+    ctx.fillStyle = on > 0.01 ? LG.sg : '#5a3c24'; ctx.fill(); ctx.strokeStyle = STEEL.dark; ctx.lineWidth = 1.5; ctx.stroke();
+    if (on < 1) { ctx.fillStyle = `rgba(10,7,5,${0.6 * (1 - on)})`; ctx.fill(); }
+    ctx.fillStyle = '#3a3530'; ctx.fillRect(-3, -4, 6, 5);
+    ctx.restore();
+  }
+  // a robot on the bench: turns smoothly to `want`; a changed part drops in 6 px with weight
+  function benchRobot(ctx, i, look, col, t, x, feet, sc, want, o = {}) {
+    let d = want - COUCH.aim[i]; d = Math.atan2(Math.sin(d), Math.cos(d));
+    COUCH.aim[i] += o.snap ? d : d * Math.min(1, (o.dt || 0) * 9);
+    const sig = look ? [look.head, look.body, look.color].join() : '';
+    if (sig !== COUCH.look[i]) { if (COUCH.look[i] && !o.snap) COUCH.lookT[i] = t; COUCH.look[i] = sig; }
+    const drop = -6 * (1 - ease(clamp((t - COUCH.lookT[i]) / 0.12)));
+    const p = previewFor(i, look, col, t); p.aim = COUCH.aim[i];
+    p.stand = true; p.nod = clamp(num(o.nod));                    // hero.js: a proper standing pose, and a nod (0..1) when the player gets ready
+    ctx.save();
+    ctx.globalAlpha *= o.a == null ? 1 : o.a;
+    if (o.dark && 'filter' in ctx) ctx.filter = 'brightness(' + Math.round(100 - 60 * o.dark) + '%)';     // a dark stand: the robot stands in shadow, not see-through
+    ctx.translate(x, feet - sc * 13 + drop + (o.dy || 0)); ctx.scale(sc, sc);
+    let drawn = false;
+    if (G.art && typeof G.art.drawPlayer === 'function') { try { G.art.drawPlayer(ctx, p, t); drawn = true; } catch (e) { drawn = false; } }
+    if (!drawn) { ctx.fillStyle = '#2b2622'; ctx.strokeStyle = col; ctx.lineWidth = 1.5 / sc; ctx.beginPath(); ctx.arc(0, -14, 12, 0, TAU); ctx.fill(); ctx.stroke(); }
+    ctx.restore();
+  }
+  // under a lit stand: a soft long shadow thrown back across the boards, and a little of the robot's paint on the polished floor
+  function benchShadow(ctx, x, feet, side, l) {
+    if (l < 0.02) return;
+    ctx.save();
+    ctx.translate(x + side * 165, feet + 2); ctx.rotate(Math.atan2(-10, side * 230)); ctx.scale(200, 21);
+    const g = ctx.createRadialGradient(-0.85, 0, 0, -0.85, 0, 1.85);
+    g.addColorStop(0, `rgba(6,4,2,${0.6 * l})`); g.addColorStop(0.5, `rgba(6,4,2,${0.42 * l})`); g.addColorStop(1, 'rgba(6,4,2,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 1, 0, TAU); ctx.fill();
+    ctx.restore();
+  }
+  function benchSheen(ctx, x, feet, col, l) {
+    if (l < 0.02) return;
+    ctx.save();
+    ctx.translate(x, feet); ctx.scale(46, 46 * 0.26);                               // on the stand's top, round the feet
+    let g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, A(col, 0.2 * l)); g.addColorStop(1, A(col, 0));
+    ctx.fillStyle = g; ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore(); ctx.save();
+    ctx.translate(x, feet + 27); ctx.scale(52, 88);                                 // on the boards in front of the stand
+    g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, A(col, 0.22 * l)); g.addColorStop(0.5, A(col, 0.07 * l)); g.addColorStop(1, A(col, 0));
+    ctx.fillStyle = g; ctx.fillRect(-1, 0, 2, 1);
+    ctx.restore();
+  }
+  // a little dust turning slowly in the lamp light
+  function benchDust(ctx, x, t, l) {
+    if (l < 0.05) return;
+    const r = rng(311 + Math.round(x)), top = BEN.LAMP + 40, span = BEN.FEET - 70 - top;
+    ctx.save(); ctx.fillStyle = '#ffe8c6';
+    for (let k = 0; k < 15; k++) {
+      const u = r() * 2 - 1, v = r(), sp = 3 + r() * 4, ph = r() * TAU, sz = 1.1 + r() * 1.1;
+      const y = top + ((v * span + t * sp) % span), half = 22 + (y - top) / span * 170;
+      const fade = Math.max(0, Math.min(1, (y - top) / 50, (top + span - y) / 50));
+      ctx.globalAlpha = l * 0.42 * fade * (0.55 + 0.45 * Math.sin(t * 0.6 + ph * 3));
+      ctx.fillRect(x + u * half * 0.75 + Math.sin(t * 0.35 + ph) * 7, y, sz, sz);
+    }
+    ctx.restore();
+  }
+  function chevron(ctx, x, y, dir, col, k = 1) {
+    ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = 1.5 * Math.min(k, 1.4); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(x - 2.5 * k * dir, y - 5 * k); ctx.lineTo(x + 2.5 * k * dir, y); ctx.lineTo(x - 2.5 * k * dir, y + 5 * k); ctx.stroke(); ctx.restore();
+  }
+  // a value that just changed comes in over 120 ms
+  function fresh(key, v, t) {
+    const o = COUCH.val.get(key);
+    if (!o || o.v !== v) { COUCH.val.set(key, { v, t: o ? t : -9 }); return 0.35; }
+    return 0.35 + 0.65 * ease(clamp((t - o.t) / 0.12));
+  }
+  // words broken into lines no wider than maxW; a word is never cut
+  function wrapWords(ctx, s, maxW, size, weight, even = true) {
+    const words = String(s == null ? '' : s).split(/\s+/).filter(Boolean);
+    const brk = (mw) => { const out = []; let line = ''; for (const w of words) { const tryL = line ? line + ' ' + w : w; if (!line || tw(ctx, tryL, size, weight) <= mw) line = tryL; else { out.push(line); line = w; } } if (line) out.push(line); return out; };
+    let out = brk(maxW);
+    if (even && out.length > 1) {                                            // the same number of lines, as even as they go: no word left alone on the last one
+      let lo = maxW * 0.4, hi = maxW;
+      for (let k = 0; k < 8; k++) { const m = (lo + hi) / 2; if (brk(m).length > out.length) lo = m; else hi = m; }
+      out = brk(hi);
+    }
+    return out;
+  }
+  // true when nothing open comes after this entry: stepping on wraps round, and the next ones are still locked
+  function atListEnd(it) {
+    const i = Math.round(num(it.index, -1)); if (i < 0) return true;
+    const L = it.key === 'character' ? G.art && G.art.CHARACTERS : G.art && G.art.LOOKS && G.art.LOOKS[it.key];
+    const f = G.feats && G.feats.locked;
+    if (!Array.isArray(L) || typeof f !== 'function') return i >= num(it.open, 1) - 1;
+    for (let j = i + 1; j < L.length; j++) { let lk = true; try { lk = !!f('character', String(j)); } catch (e) {} if (!lk) return false; }
+    return true;
+  }
+  // the line under a chosen row: the character's joke, or, at the end of what is open (or for a custom build), what comes next and how to get it
+  function rowNote(it, hint) {
+    if (!it || !(it.key === 'character' || it.key === 'head' || it.key === 'body')) return null;
+    const custom = it.key === 'character' && (it.value === 'Custom' || num(it.index, -1) < 0);
+    if (hint && hint.name && (custom || atListEnd(it))) return { hint };
+    if (it.key === 'character' && !custom && it.sub) return { joke: String(it.sub) };
+    return null;
+  }
+  // The choices beside a robot. side -1: type on the left of the robot (right-aligned), +1: on the right.
+  // Writes rect, rectL, rectR and swatchRects for the mouse. Returns nothing.
+  function benchColumn(ctx, o) {
+    const { items, sel, x, side, feet, sc, acc, t, ed } = o, al = side < 0 ? 'right' : 'left';
+    const edge = x + side * (o.edge || BEN.EDGE), far = side < 0 ? 30 - EX() : 930 + EX(), colW = Math.abs(edge - far) - 16;
+    const hip = feet - sc * 13, Y = {}; for (const k in ROWU) Y[k] = hip + ROWU[k] * sc;
+    const ys = Object.values(Y).sort((a, b) => a - b), below = (y) => { for (const v of ys) if (v > y + 1) return v; return y + 120; };
+    let free = Y.color + 100;
+    const at = (it) => { const y = Y[it.key]; if (y != null) return y; const v = free; free += 44; return v; };
+    items.forEach((it, idx) => {
+      if (!it) return;
+      const isSel = idx === sel && !o.dim, opt = it.kind === 'option' || !it.kind;
+      if (!opt) return;
+      const y = at(it), big = it.key === 'character';
+      ctx.save();
+      if (it.key === 'color' || (Array.isArray(it.swatches) && it.swatches.length > 1 && !big)) {
+        // six paint dabs; the partner's one crossed out
+        const sw = swatchList(it), n = sw.length; let r = isSel ? 10 : 8.5; const idxC = Math.round(num(it.index)), taken = it.taken == null ? -1 : Math.round(num(it.taken, -1));
+        const gap = Math.min(isSel ? 32 : 27, n > 1 ? (colW - 2 * r - 44) / (n - 1) : 0);
+        if (n > 1) r = Math.max(4.5, Math.min(r, (gap - 5) / 2));
+        const tot = (n - 1) * gap, x0 = side < 0 ? edge - tot - r : edge + r, dy = y + (isSel ? 4 : 0);
+        it.swatchRects = [];
+        sw.forEach((hex, j) => {
+          const cx = x0 + j * gap; it.swatchRects.push({ x: cx - gap / 2, y: dy - 15, w: gap, h: 30, index: j });
+          const isT = j === taken;
+          ctx.beginPath(); ctx.arc(cx, dy, r, 0, TAU); ctx.fillStyle = hex; ctx.globalAlpha = isT ? 0.3 : 1; ctx.fill();
+          ctx.strokeStyle = 'rgba(12,8,5,0.8)'; ctx.lineWidth = 1; ctx.stroke(); ctx.globalAlpha = 1;
+          if (isT) { ctx.strokeStyle = 'rgba(235,225,210,0.55)'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(cx - r - 1, dy + r + 1); ctx.lineTo(cx + r + 1, dy - r - 1); ctx.stroke(); }
+          if (j === idxC) { ctx.beginPath(); ctx.arc(cx, dy, r + 4, 0, TAU); ctx.strokeStyle = isSel ? '#fff3dc' : 'rgba(255,243,220,0.55)'; ctx.lineWidth = 1.5; ctx.stroke(); }
+        });
+        const L = x0 - gap / 2 - 8, Rr = x0 + tot + gap / 2 + 8;
+        it.rectL = { x: L - 24, y: dy - 16, w: 24, h: 32 }; it.rectR = { x: Rr, y: dy - 16, w: 24, h: 32 };
+        const bx0 = Math.min(L - 24, side < 0 ? far : edge - 8), bx1 = side < 0 ? Math.max(Rr + 24, edge + 8) : Math.max(Rr + 24, far);
+        it.rect = { x: bx0, y: dy - 46, w: bx1 - bx0, h: 64 };
+        if (isSel) {
+          const a = fresh(ed + ':color', String(it.value), t);
+          ctx.globalAlpha *= a;
+          txt(ctx, fit(ctx, String(it.value == null ? '' : it.value), colW, 20, 600), edge, dy - 26, 20, C.text, al, 600, 0.5);
+          ctx.globalAlpha = 1;
+          chevron(ctx, L - 10, dy, -1, acc, 1.3); chevron(ctx, Rr + 10, dy, 1, acc, 1.3);
+          leader(ctx, side < 0 ? Rr + 24 : L - 24, dy, x + side * PART.color, acc);
+        }
+        ctx.restore();
+        return;
+      }
+      const ls = big ? (isSel ? 3 : 2.5) : isSel ? 0.5 : 0.3, v = String(it.value == null ? '' : it.value), room = colW - (isSel ? 40 : 0);
+      let sz = big ? (isSel ? 40 : 32) : isSel ? 26 : 20;
+      while (sz > (big ? 16 : 14) && tw(ctx, v, sz, 700, ls) > room) sz -= 1;                  // a long name gets smaller before it gets cut
+      const s = fit(ctx, v, room, sz, 700, ls), w = tw(ctx, s, sz, 700, ls);
+      const tL = side < 0 ? edge - w : edge, tR = tL + w, cy = y - sz * 0.34, ck = clamp(sz / 18, 1, 1.7);
+      ctx.globalAlpha *= isSel ? fresh(ed + ':' + it.key, v, t) : 1;
+      txt(ctx, s, edge, y, sz, isSel ? C.white : big ? C.text : C.dim, al, 700, ls);
+      ctx.globalAlpha = 1;
+      if (isSel) {
+        txt(ctx, String(it.label || '').toUpperCase(), edge, y - sz - 9, 13, acc, al, 700, 2.5);
+        chevron(ctx, tL - 10 - 4 * ck, cy, -1, acc, ck); chevron(ctx, tR + 10 + 4 * ck, cy, 1, acc, ck);
+        if (!big) leader(ctx, side < 0 ? tR + 32 : tL - 32, cy, x + side * (PART[it.key] || 44), acc);
+        const note = rowNote(it, o.hint);
+        if (note) {
+          const lim = below(y) - 22;                                             // the last line stays clear of the next row
+          let ns = colW < 170 ? 14 : 16, lines;
+          for (;;) {
+            lines = note.joke ? wrapWords(ctx, note.joke, colW, ns, 500).map((q) => [q, C.dim, 500])
+              : [['Next: ' + note.hint.name, C.text, 700], ...wrapWords(ctx, note.hint.hint || '', colW, ns, 500).map((q) => [q, C.dim, 500])];
+            if (ns <= 12 || y + 26 + (lines.length - 1) * (ns + 4) <= lim) break;
+            ns -= 1;
+          }
+          lines.forEach(([q, c2, wgt], k) => txt(ctx, q, edge, y + 26 + k * (ns + 4), ns, c2, al, wgt));
+        }
+      }
+      it.rectL = { x: tL - 30, y: y - sz - 4, w: 28, h: sz + 14 }; it.rectR = { x: tR + 2, y: y - sz - 4, w: 28, h: sz + 14 };
+      const bx0 = side < 0 ? Math.min(far, tL - 30) : edge - 8, bx1 = side < 0 ? edge + 8 : Math.max(far, tR + 30);
+      it.rect = { x: bx0, y: y - sz - 10, w: bx1 - bx0, h: sz + 22 };
+      ctx.restore();
+    });
+    // Randomize: one quiet line under the colours
+    const rnd = items.find((it) => it && it.kind === 'random');
+    if (rnd) {
+      const y = Y.color + 58, isSel = items[sel] === rnd && !o.dim, sz = isSel ? 22 : 18, s = String(rnd.label || 'Randomize'), w = tw(ctx, s, sz, 600, 1);
+      txt(ctx, s, edge, y, sz, isSel ? C.white : C.faint, al, 600, 1);
+      if (isSel && o.okKey) couchCap(ctx, side < 0 ? edge - w - 12 : edge + w + 12, y - sz * 0.35, o.okKey, 13, side < 0 ? 'right' : 'left');
+      const bx0 = side < 0 ? Math.min(far, edge - w - 70) : edge - 8, bx1 = side < 0 ? edge + 8 : Math.max(far, edge + w + 70);
+      rnd.rect = { x: bx0, y: y - 24, w: bx1 - bx0, h: 34 };
+    }
+  }
+  function leader(ctx, x0, y, x1, col) {
+    ctx.save(); ctx.strokeStyle = A(col, 0.55); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x0, Math.round(y) + 0.5); ctx.lineTo(x1, Math.round(y) + 0.5); ctx.stroke();
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x1, Math.round(y) + 0.5, 2.2, 0, TAU); ctx.fill(); ctx.restore();
+  }
+  // the one word under the robot (Ready / Done)
+  function benchWord(ctx, it, x, y, isSel, ready, acc, okKey, readyT) {
+    if (!it) return;
+    const s = ready ? 'READY' : String(it.label || 'Ready').toUpperCase(), sz = ready || isSel ? 30 : 24, ls = ready || isSel ? 6 : 5;
+    const k = ready ? ease(clamp(num(readyT) / 0.3)) : 1, w = tw(ctx, s, sz, 700, ls);
+    txt(ctx, s, x + ls / 2, y + (1 - k) * 3, sz, ready ? acc : isSel ? C.white : C.faint, 'center', 700, ls);
+    if (isSel && !ready && okKey) couchCap(ctx, x + w / 2 + 14, y - sz * 0.34, okKey, 14);
+    if (isSel && !ready) { ctx.fillStyle = acc; ctx.fillRect(x - w / 2 + ls / 2, y + 8, w - ls, 2); }
+    it.rect = { x: x - 130, y: y - 36, w: 260, h: 50 };
+  }
+  // one quiet line of hints at the bottom
+  function benchHints(ctx, segs) {
+    const W = VW(), hy = VH() - 19, F = 15, K = 13, GAP = 30;
+    const segW = (s) => (s.caps && s.caps.length ? s.caps.reduce((a, k) => a + capW(ctx, k, K) + 5, 0) : tw(ctx, s.text, F, 700, 1) + 7) + tw(ctx, s.l, F, 600, 1) + 6;
+    const total = segs.reduce((a, s) => a + segW(s), 0) + (segs.length - 1) * GAP;
+    let hx = W / 2 - total / 2;
+    for (const s of segs) {
+      if (s.caps && s.caps.length) for (const k of s.caps) hx += couchCap(ctx, hx, hy, k, K) + 5;
+      else { txt(ctx, s.text, hx, hy + 5, F, C.dim, 'left', 700, 1); hx += tw(ctx, s.text, F, 700, 1) + 7; }
+      txt(ctx, s.l, hx + 2, hy + 5, F, C.faint, 'left', 600, 1); hx += tw(ctx, s.l, F, 600, 1) + 6 + GAP;
+    }
+  }
+  const accOf = (col) => (lum(col) < 0.22 ? mix(col, '#ffffff', 0.5) : col);
+  // who stands here and what they hold, on one line under the stand
+  function benchWho(ctx, x, y, i, acc, kind, live, xbox, lost) {
+    const lab = 'PLAYER ' + (i + 1), lw = tw(ctx, lab, 16, 700, 3), iw = 70, tot = lw + 16 + iw, lx = x - tot / 2;
+    txt(ctx, lab, lx, y + 6, 16, acc, 'left', 700, 3);
+    ctx.save(); ctx.globalAlpha *= lost ? 0.35 : 1;
+    if (kind === 'kbm' || kind === 'kb2') { ctx.translate(lx + lw + 16 + iw / 2, y); ctx.scale(1.15, 1.15); kbIcon(ctx, 0, 0, lost ? null : live, acc, kind); }
+    else padFig(ctx, lx + lw + 16 + iw / 2, y, 0.6, lost ? null : live, acc, { xbox });
+    ctx.restore();
   }
   function couch(ctx, t, c) {
     t = num(t); c = c || {};
-    const W = VW(), H = VH(), bays = Array.isArray(c.bays) ? c.bays.slice(0, 2) : [], go = clamp(num(c.go));
+    const W = VW(), bays = Array.isArray(c.bays) ? c.bays.slice(0, 2) : [], go = clamp(num(c.go));
     let dt = t - COUCH.last; COUCH.last = t; if (!(dt > 0 && dt < 0.25)) dt = 0;
+    const FEET = BEN.FEET, SC = BEN.SC, wide = benchWide(), SP = wide ? BEN.SPOT2 : BEN.NARROW, EDGE = wide ? BEN.EDGE : BEN.EDGE_N;
+    const st = bays.map((b) => {
+      b = b || {}; const joined = !!b.joined, jt = joined ? Math.max(0, num(b.joinT)) : 0;
+      return { b, joined, jt, ready: joined && !!b.ready, lost: joined && !!b.lost };
+    });
+    const light = st.map((s) => (s.joined ? ease(clamp(s.jt / 0.35)) * (s.lost ? 0.3 : 0.86) + (s.ready ? 0.14 : 0) : 0) * (1 - go));
+    const warm = st.map((s) => (s.ready ? ease(clamp(num(s.b.readyT) / 0.4)) : 0));
     ctx.save();
-    backdrop(ctx, t, { lamp: false });
-    txt(ctx, c.mode === 'locker' ? 'ROBOT LOCKER' : 'COUCH PLAY', W / 2, 40, 22, C.white, 'center', 700, 6);
-    const M = 20, GAP = 20, BW = (W - M * 2 - GAP) / 2, BY = 60, BH = 528;
+    benchBack(ctx, SP, light, warm);
+    txt(ctx, c.mode === 'locker' ? 'ROBOT LOCKER' : 'COUCH PLAY', W / 2 + 3, 36, 16, C.faint, 'center', 700, 6);
     const caps = { swap: [], back: [] };
-    bays.forEach((b, i) => {
-      b = b || {};
-      const x = M + i * (BW + GAP), y = BY, w = BW, h = BH;
-      b.rect = { x, y, w, h };
-      const col = b.color || (i ? C.p2 : C.p1), acc = lum(col) < 0.22 ? mix(col, '#ffffff', 0.5) : col;
-      const joined = !!b.joined, jt = joined ? Math.max(0, num(b.joinT)) : 0, ready = joined && !!b.ready, lost = joined && !!b.lost;
-      const kind = b.kind || (b.dev === 'kbm' || b.dev === 'kb2' ? b.dev : joined ? 'pad' : null), keys = b.keys || {};
+    st.forEach((s, i) => {
+      const { b, joined, jt, ready, lost } = s, x = SP[i], side = i ? 1 : -1;
+      b.rect = i ? { x: W / 2, y: 0, w: W / 2 + EX(), h: VH() } : { x: -EX(), y: 0, w: W / 2 + EX(), h: VH() };
+      const col = b.color || (i ? C.p2 : C.p1), acc = accOf(col), keys = b.keys || {}, kind = b.kind || (b.dev === 'kbm' || b.dev === 'kb2' ? b.dev : joined ? 'pad' : null);
       if (joined && !lost) { caps.swap.push(keys.swap); caps.back.push(keys.back); }
-      plate(ctx, x, y, w, h, joined ? acc : null, { r: 10 });
-      // the stage: a dark recess with the stand
-      const st = { x: x + 12, y: y + 36, w: w - 24, h: 200 };
-      rrect(ctx, st.x, st.y, st.w, st.h, 6); ctx.fillStyle = 'rgba(14,10,7,0.62)'; ctx.fill();
-      ctx.strokeStyle = 'rgba(255,240,220,0.08)'; ctx.lineWidth = 1; ctx.stroke();
-      txt(ctx, 'PLAYER ' + (i + 1), x + 20, y + 24, 15, joined ? acc : C.faint, 'left', 700, 3);
-      if (joined) txt(ctx, kind === 'kbm' ? 'KEYBOARD + MOUSE' : kind === 'kb2' ? 'KEYBOARD' : 'CONTROLLER', x + w - 20, y + 23, 11, C.dim, 'right', 700, 2);
-      const fxx = x + 140, feet = st.y + st.h - 22, sc = 3.5;
-      const lampOn = joined ? clamp(jt / 0.25) * (1 - go) * (lost ? 0.35 : 1) : 0;
-      const swing = joined ? 0.32 * Math.exp(-3.5 * jt) * Math.cos(jt * 6.5) + (ready || stillNow() ? 0 : Math.sin(t * 0.75) * 0.03) : 0;
-      bayLamp(ctx, fxx + 66, st.y, swing, lampOn, feet, st);                 // hung beside the head, so the robot never hides it
-      pedestal(ctx, fxx, feet, sc, joined && !stillNow() ? t : 0);
-      if (joined) {
-        // drops onto the stand with a little weight: falls, lands, the stand gives a touch
-        const k = clamp(jt / 0.3), fall = k < 1 ? -(1 - k * k) * 80 : 0, land = jt > 0.3 && jt < 0.55 ? Math.sin((jt - 0.3) / 0.25 * Math.PI) * 3 : 0;
-        const want = b.aim != null && isFinite(b.aim) ? num(b.aim) : Math.PI / 2;
-        let d = want - COUCH.aim[i]; d = Math.atan2(Math.sin(d), Math.cos(d));
-        COUCH.aim[i] += d * Math.min(1, dt * 10 || (jt < 0.05 ? 1 : 0));
-        const p = previewFor(i, b.look, col, t); p.aim = COUCH.aim[i];
-        ctx.save();
-        ctx.beginPath(); ctx.rect(st.x, st.y, st.w, st.h + 40); ctx.clip();
-        ctx.globalAlpha *= clamp(jt / 0.08) * (lost ? 0.45 : 1);
-        ctx.translate(fxx, feet - sc * 13 + fall + land); ctx.scale(sc, sc);
-        let drawn = false;
-        if (G.art && typeof G.art.drawPlayer === 'function') { try { G.art.drawPlayer(ctx, p, t); drawn = true; } catch (e) { drawn = false; } }
-        if (!drawn) { ctx.fillStyle = '#2b2622'; ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(0, 0, 10, 0, TAU); ctx.fill(); ctx.stroke(); }
-        ctx.restore();
-        // the live controller
-        ctx.save(); ctx.globalAlpha *= clamp((jt - 0.15) / 0.3) * (lost ? 0.4 : 1);
-        if (kind === 'kbm' || kind === 'kb2') kbFig(ctx, x + w - 118, st.y + 104, 1.15, lost ? null : b.live, acc, kind, keys);
-        else padFig(ctx, x + w - 104, st.y + 100, 1.3, lost ? null : b.live, acc, { xbox: !!b.xbox });
-        ctx.restore();
-      } else {
-        padFig(ctx, x + w - 104, st.y + 100, 1.3, null, acc, { ghost: true, xbox: !!b.xbox });
-      }
-      // rows
+      benchLamp(ctx, x, light[i]);
+      benchDust(ctx, x, t, light[i]);
+      pedestal(ctx, x, FEET, SC * 11, joined ? 0.35 + 0.65 * light[i] : 0.12);
+      if (joined) benchShadow(ctx, x, FEET, side, light[i] * clamp(jt / 0.3));
       const items = Array.isArray(b.items) ? b.items : [], sel = num(b.sel, -1);
-      const rx = x + 14, rw = w - 28;
-      if (!joined) {
-        const cy = y + 340;
-        const lead = 'Press', tail = 'to join', cw = 30;
-        ctx.font = font(18, 600);
-        const wl = tw(ctx, lead, 18, 600), wt = tw(ctx, tail, 18, 600), kw = GLYPH[String(keys.join || '').toLowerCase()] ? 29 : Math.max(29, tw(ctx, String(keys.join || ''), 16, 700, 0.5) + 14);
-        const tot = wl + 10 + kw + 10 + wt, sx = x + w / 2 - tot / 2;
-        txt(ctx, lead, sx, cy + 6, 18, C.text, 'left', 600);
-        couchCap(ctx, sx + wl + 10, cy, keys.join || '', 16);
-        txt(ctx, tail, sx + wl + 10 + kw + 10, cy + 6, 18, C.text, 'left', 600);
-        if (c.kbFree && keys.joinKb) {
-          const a = 'or', bb = 'on the keyboard', wa = tw(ctx, a, 13, 500), wb = tw(ctx, bb, 13, 500), kk = Math.max(25, tw(ctx, String(keys.joinKb), 12, 700, 0.5) + 14);
-          const t2 = wa + 8 + kk + 8 + wb, s2 = x + w / 2 - t2 / 2;
-          txt(ctx, a, s2, cy + 44, 13, C.faint, 'left', 500);
-          couchCap(ctx, s2 + wa + 8, cy + 40, keys.joinKb, 12);
-          txt(ctx, bb, s2 + wa + 8 + kk + 8, cy + 44, 13, C.faint, 'left', 500);
-        }
+      if (joined) {
+        benchSheen(ctx, x, FEET, col, light[i] * clamp(jt / 0.3) * (lost ? 0 : 1));
+        const want = b.aim != null && isFinite(b.aim) ? num(b.aim) : Math.PI / 2 - side * 0.32;
+        const nod = ready ? Math.sin(clamp(num(b.readyT) / 0.5) * Math.PI) : 0;
+        benchRobot(ctx, i, b.look, col, t, x, FEET, SC, want, { dt, snap: jt < 0.02, a: clamp(jt / 0.18), dark: lost ? 1 : 0, nod, dy: -6 * (1 - ease(clamp(jt / 0.25))) });
+        benchWho(ctx, x, FEET + 48, i, acc, kind, b.live, !!b.xbox, lost);
+        ctx.save(); if (ready || lost) ctx.globalAlpha *= 0.3;
+        benchColumn(ctx, { items, sel, x, side, feet: FEET, sc: SC, acc, t, ed: i, dim: ready || lost, hint: b.hint, okKey: keys.ok, edge: EDGE });
+        ctx.restore();
+        const rdy = items.find((it) => it && it.kind === 'ready');
+        if (lost) { txt(ctx, 'Controller is off', x, FEET + 92, 20, C.dim, 'center', 600); if (rdy) rdy.rect = { x: x - 130, y: FEET + 56, w: 260, h: 50 }; }
+        else benchWord(ctx, rdy, x, FEET + 92, items[sel] === rdy, ready, acc, keys.ok, b.readyT);
       } else {
-        const opts = items.filter((it) => it && (it.kind === 'option' || !it.kind)), rand = items.find((it) => it && it.kind === 'random'), rdy = items.find((it) => it && it.kind === 'ready');
-        const strip = (it) => (it.key === 'color' || it.swatch) && swatchList(it).length > 1;
-        const avail = h - (st.y + st.h - y) - 12 - 22 - 46 - 8;
-        const need = opts.reduce((a, it) => a + 6 + (strip(it) ? 28 : 0), 0);
-        const rh = clamp(Math.floor((avail - need) / Math.max(1, opts.length)), 34, 44);
-        let oy = st.y + st.h + 12;
-        ctx.save();
-        if (ready) ctx.globalAlpha *= 0.32;
-        if (lost) ctx.globalAlpha *= 0.4;
-        for (const it of opts) {
-          const hh = rh + (strip(it) ? 28 : 0);
-          optionRow(ctx, it, rx, oy, rw, hh, !ready && items[sel] === it, t, acc, strip(it) ? swatchList(it) : null, i);
-          oy += hh + 6;
+        COUCH.look[i] = '';
+        padFig(ctx, x, 300, 1.3, null, acc, { ghost: true, xbox: !!b.xbox });
+        const cy = 398, lead = 'Press', tail = 'to join', kw = capW(ctx, keys.join || '', 20);
+        const wl = tw(ctx, lead, 24, 600), wt = tw(ctx, tail, 24, 600), tot = wl + 12 + kw + 12 + wt, sx = x - tot / 2;
+        txt(ctx, lead, sx, cy + 8, 24, C.text, 'left', 600);
+        couchCap(ctx, sx + wl + 12, cy, keys.join || '', 20);
+        txt(ctx, tail, sx + wl + 12 + kw + 12, cy + 8, 24, C.text, 'left', 600);
+        if (c.kbFree && keys.joinKb) {
+          const a = 'or', bb = 'on the keyboard', wa = tw(ctx, a, 16, 500), wb = tw(ctx, bb, 16, 500), kk = capW(ctx, keys.joinKb, 14);
+          const t2 = wa + 9 + kk + 9 + wb, s2 = x - t2 / 2;
+          txt(ctx, a, s2, cy + 46, 16, C.faint, 'left', 500);
+          couchCap(ctx, s2 + wa + 9, cy + 41, keys.joinKb, 14);
+          txt(ctx, bb, s2 + wa + 9 + kk + 9, cy + 46, 16, C.faint, 'left', 500);
         }
-        // the next thing to unlock for the selected row: one quiet line
-        const hn = b.hint && !ready ? b.hint : null;
-        if (hn && hn.name) {
-          padlock(ctx, rx + 8, oy + 9, 1, C.faint);
-          const nm = fit(ctx, String(hn.name), 150, 12, 700);
-          txt(ctx, nm, rx + 20, oy + 13, 12, C.dim, 'left', 700, 0.5);
-          if (hn.hint) { const hx = rx + 20 + tw(ctx, nm, 12, 700, 0.5) + 8; txt(ctx, fit(ctx, '— ' + hn.hint, rx + rw - hx, 12, 500), hx, oy + 13, 12, C.faint, 'left', 500); }
-        }
-        ctx.restore();
-        const by = y + h - 14 - 42;
-        ctx.save(); if (lost) ctx.globalAlpha *= 0.4;
-        if (rand) { ctx.save(); if (ready) ctx.globalAlpha *= 0.32; bayButton(ctx, rand, rx, by, 136, 42, !ready && items[sel] === rand, acc, rand.label || 'Random'); ctx.restore(); }
-        if (rdy) {
-          const k = ready ? ease(clamp(num(b.readyT) / 0.25)) : 1, rX = rand ? rx + 146 : rx, rW = rx + rw - rX;
-          const s = !ready && items[sel] === rdy;
-          if (ready) bayButton(ctx, rdy, rX, by - (1 - k) * 4, rW, 42, false, acc, 'Ready', { solid: true, big: true });
-          else {
-            bayButton(ctx, rdy, rX, by, rW, 42, s, acc, rdy.label || 'Ready', { cap: s, left: s });
-            if (s && keys.ok) couchCap(ctx, rX + rW - 12, by + 21, keys.ok, 13, 'right');
-          }
-        }
-        ctx.restore();
-      }
-      if (lost) {
-        rrect(ctx, x, y, w, h, 10); ctx.fillStyle = 'rgba(16,11,7,0.55)'; ctx.fill();
-        plate(ctx, x + w / 2 - 130, y + 250, 260, 56, null, { r: 8, rivets: false });
-        txt(ctx, 'Controller is off', x + w / 2, y + 284, 18, C.text, 'center', 600);
+        txt(ctx, 'PLAYER ' + (i + 1), x + 1.5, FEET + 54, 16, C.faint, 'center', 700, 3);
       }
     });
-    // the closing move: the lamps go out and the shutters come down, heavy
-    if (go > 0) {
-      const k = clamp((go - 0.15) / 0.85), e = k * k;
-      ctx.fillStyle = `rgba(12,8,5,${0.35 * go})`; ctx.fillRect(-EX(), 0, W + 2 * EX(), H);
-      for (let i = 0; i < 2; i++) {
-        const x = M + i * (BW + GAP), sh = BH * e;
-        if (sh < 1) continue;
-        ctx.save(); ctx.beginPath(); ctx.rect(x - 2, BY - 2, BW + 4, sh + 2); ctx.clip();
-        const g = ctx.createLinearGradient(0, BY, 0, BY + BH); g.addColorStop(0, '#5a544e'); g.addColorStop(1, '#3a3531');
-        ctx.fillStyle = g; ctx.fillRect(x - 2, BY - 2, BW + 4, BH + 4);
-        ctx.fillStyle = steelPattern(ctx); ctx.fillRect(x - 2, BY - 2, BW + 4, BH + 4);
-        for (let yy = BY + sh % 16 - 16; yy < BY + sh; yy += 16) { ctx.fillStyle = 'rgba(16,11,7,0.55)'; ctx.fillRect(x, yy, BW, 2); ctx.fillStyle = 'rgba(255,240,220,0.1)'; ctx.fillRect(x, yy + 2, BW, 1); }
-        ctx.restore();
-        ctx.fillStyle = '#2a2420'; ctx.fillRect(x - 2, BY + sh - 8, BW + 4, 8);
-        ctx.fillStyle = '#8a827a'; ctx.fillRect(x + BW / 2 - 24, BY + sh - 6, 48, 3);
+    const uniq = (a) => a.filter((v, j) => v && a.indexOf(v) === j);
+    const segs = [];
+    if (st.some((s) => s.joined)) segs.push({ text: '\u2190\u2192', l: 'change' }, { text: '\u2191\u2193', l: 'select' });
+    const sw = uniq(caps.swap), bk = uniq(caps.back);
+    if (sw.length) segs.push({ caps: sw, l: 'switch sides' });
+    segs.push(bk.length ? { caps: bk, l: 'back' } : { text: 'Esc', l: 'back' });
+    ctx.save(); ctx.globalAlpha *= 1 - go; benchHints(ctx, segs); ctx.restore();
+    if (go > 0) { ctx.fillStyle = `rgba(4,3,2,${0.9 * go * go})`; ctx.fillRect(-EX(), 0, W + 2 * EX(), VH()); }
+    ctx.restore();
+  }
+  // the robot locker on its own: the same room, one robot, the choices on its right
+  function locker(ctx, t, menu, info) {
+    t = num(t); info = info || {};
+    const W = VW(), ed = info.player ? 1 : 0, colors = info.colors || [C.p1, C.p2], looks = info.looks || [];
+    const col = colors[ed] || (ed ? C.p2 : C.p1), acc = accOf(col), x = BEN.SPOT1, FEET = BEN.FEET, SC = BEN.SC;
+    let dt = t - COUCH.last; COUCH.last = t; if (!(dt > 0 && dt < 0.25)) dt = 0;
+    const items = (menu && menu.items) || [], sel = menu ? num(menu.sel, -1) : -1;
+    ctx.save();
+    benchBack(ctx, [x], [1], [0]);
+    txt(ctx, 'ROBOT LOCKER', 34 - EX(), 36, 16, C.faint, 'left', 700, 6);            // in the corner: the type column needs the top on the right
+    benchLamp(ctx, x, 1);
+    benchDust(ctx, x, t, 1);
+    pedestal(ctx, x, FEET, SC * 11, 1);
+    benchShadow(ctx, x, FEET, -1, 1);
+    benchSheen(ctx, x, FEET, col, 1);
+    benchRobot(ctx, ed, looks[ed], col, t, x, FEET, SC, Math.PI / 2 - 0.3, { dt });
+    benchColumn(ctx, { items, sel, x, side: 1, feet: FEET, sc: SC, acc, t, ed, hint: info.lockedNext });
+    if (info.coop && menu && menu.tabs) {                                    // couch play without the bench: whose robot this is
+      const keys = info.keys || ['L1', 'R1'];
+      for (let k = 0; k < 2; k++) {
+        const on = k === ed, lab = 'PLAYER ' + (k + 1), lw = tw(ctx, lab, 16, 700, 3), bx = x - 170 + k * 190, by = FEET + 56;
+        txt(ctx, lab, bx, by, 16, on ? accOf(colors[k] || C.p1) : C.faint, 'left', 700, 3);
+        couchCap(ctx, bx + lw + 10, by - 6, keys[k], 13);
+        if (menu.tabs[k]) Object.assign(menu.tabs[k], { x: bx - 6, y: by - 24, w: lw + 60, h: 34 });
       }
     }
-    // one quiet line of hints
-    const uniq = (a) => a.filter((v, j) => v && a.indexOf(v) === j);
-    const parts = [['←→', 'change'], ['↑↓', 'select']];
-    const sw = uniq(caps.swap), bk = uniq(caps.back);
-    let hx = 0; const hy = H - 26;
-    const seg = [];
-    if (bays.some((b) => b && b.joined)) seg.push(...parts.map(([k, l]) => ({ text: k, l })));
-    if (sw.length) seg.push({ caps: sw, l: 'switch sides' });
-    seg.push({ caps: bk.length ? bk : [], text: bk.length ? null : 'Esc', l: 'back' });
-    const segW = (s) => (s.caps && s.caps.length ? s.caps.reduce((a, k) => a + (GLYPH[String(k).toLowerCase()] ? 23 : Math.max(23, tw(ctx, String(k), 11, 700, 0.5) + 14)) + 4, 0) : tw(ctx, s.text, 12, 700, 1) + 6) + tw(ctx, s.l, 12, 600, 1) + 6;
-    const total = seg.reduce((a, s) => a + segW(s), 0) + (seg.length - 1) * 26;
-    hx = W / 2 - total / 2;
-    for (const s of seg) {
-      if (s.caps && s.caps.length) for (const k of s.caps) hx += couchCap(ctx, hx, hy, k, 11) + 4;
-      else { txt(ctx, s.text, hx, hy + 4, 12, C.dim, 'left', 700, 1); hx += tw(ctx, s.text, 12, 700, 1) + 6; }
-      txt(ctx, s.l, hx + 2, hy + 4, 12, C.faint, 'left', 600, 1); hx += tw(ctx, s.l, 12, 600, 1) + 6 + 26;
-    }
+    const done = items.find((it) => it && it.kind === 'back');
+    benchWord(ctx, done, x, FEET + 92, items[sel] === done, false, acc, null, 0);
+    benchHints(ctx, [{ text: '\u2190\u2192', l: 'change' }, { text: '\u2191\u2193', l: 'select' }, { text: 'Esc', l: 'back' }]);
     ctx.restore();
+  }
+  // all entries of a row (for the colour strip): from G.art.LOOKS[key], else just the current one
+  function swatchList(it) {
+    if (Array.isArray(it.swatches) && it.swatches.length) return it.swatches;
+    const L = G.art && G.art.LOOKS && G.art.LOOKS[it.key];
+    if (Array.isArray(L) && L.length) return L.map((o) => (o && (o.hex || o.color)) || (typeof o === 'string' && o[0] === '#' ? o : '#888888'));
+    return it.swatch ? [it.swatch] : [];
   }
 
   // ---------------------------------------------------------------- pause
@@ -3997,7 +3521,7 @@
   }
 
   const T = themed;
-  G.ui = { hudBottom: HUD_BOTTOM, hud, banner, title: T(title), map: T(mapScreen), mapPick, mapAt, titleCtl: { replay(seed, first) { TS.t0 = null; TS.bag = first ? [first] : []; TS.fx.length = 0; TS.two = null; if (seed != null) TS.seed = seed >>> 0; }, set still(v) { TS.still = v; }, get still() { return stillNow(); }, get scene() { return TS.scene && TS.scene.id; }, play(id) { if (TS.scene) endScene(); TS.bag = [id]; TS.next = TS.clk; } }, terminal: T(terminal), locker: T(locker), couch: T(couch), pause: T(pause), saves: T(saves), options: T(options), death: T(death), win: T(win), cursor,
+  G.ui = { hudBottom: HUD_BOTTOM, hud, banner, title: T(title), map: T(mapScreen), mapPick, mapAt, titleCtl: { replay() { TS.t0 = TS.pic = null; }, set still(v) { TS.still = v; }, get still() { return stillNow(); } }, terminal: T(terminal), locker: T(locker), couch: T(couch), pause: T(pause), saves: T(saves), options: T(options), death: T(death), win: T(win), cursor,
     promptCard: (ctx, pr, t, cx, bottom) => { ctx.save(); drawPrompt(ctx, pr, num(t), cx, bottom); ctx.restore(); },
     backdrop: T((ctx, t, o) => backdrop(ctx, num(t), o || {})), overlay: T((ctx, a) => overlay(ctx, a == null ? 0.92 : a)),
     plate: T((ctx, x, y, w, h, acc, o) => plate(ctx, x, y, w, h, acc || SHOP.p1, o || {})),
