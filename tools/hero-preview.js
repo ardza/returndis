@@ -1,6 +1,6 @@
 // Renders src/hero.js outside the game so the robots can be judged at a large size.
-//   NODE_PATH=$(npm root -g) node tools/hero-preview.js [turn|looks|sheet|all] [output folder]
-// turn = 8 facings, looks = every head, chassis and back module, sheet = 8 frames of each action.
+//   NODE_PATH=$(npm root -g) node tools/hero-preview.js [turn|cast|sheet|all] [output folder]
+// turn = 8 facings, cast = all characters, front, back and running, sheet = 8 frames of each action.
 const path = require('path'), fs = require('fs'), { chromium } = require('playwright');
 const OUT = path.join(path.resolve(process.argv[3] || path.join(require('os').tmpdir(), 'hero-preview')), '/');
 fs.mkdirSync(OUT, { recursive: true });
@@ -12,8 +12,8 @@ const open = async (w, h, dpr = 1) => {
   await p.addScriptTag({ path: path.join(__dirname, '../src/hero.js') });
   await p.evaluate(() => {
     window.c = document.getElementById('c').getContext('2d'); const nul = document.createElement('canvas').getContext('2d'); nul.canvas.width = nul.canvas.height = 4;
-    window.mk = (o = {}) => { const look = o.look || {}; return Object.assign({ id: 0, x: 0, y: 0, vx: 0, vy: 0, aim: 0, sinceFire: 9, meleeCd: 0, dashT: 0, hurtT: 0, shield: 0, z: 0, landT: 0, trail: [], look, color: G.art.LOOKS.accent[look.accent || 0].hex }, o); };
-    window.P2 = { suitColor: 3, accent: 1, helmet: 1, pack: 1 };
+    window.mk = (o = {}) => { const look = o.look || {}; return Object.assign({ id: 0, x: 0, y: 0, vx: 0, vy: 0, aim: 0, sinceFire: 9, meleeCd: 0, dashT: 0, hurtT: 0, shield: 0, z: 0, landT: 0, trail: [], look, color: G.art.LOOKS.color[look.color || 0].ui }, o); };
+    window.P2 = { head: 1, body: 1, color: 1 };
     window.fig = (q, X, Y, S, n, mut) => {
       for (let k = 0; k <= n; k++) { q.x += q.vx / 60; q.y += q.vy / 60; if (mut) mut(q, k / 60, k); if (k < n) G.art.drawPlayer(nul, q, k / 60); }
       c.save(); c.translate(X, Y); c.scale(S, S); c.translate(-q.x, -q.y - (q.z || 0)); G.art.drawTrail(c, q.trail, q.color); c.fillStyle = 'rgba(0,0,0,.35)'; c.beginPath(); c.ellipse(q.x, q.y + 10 + (q.z || 0) - (q.z > 12 ? 22 : 0), 13, 6.5, 0, 0, 7); c.fill(); G.art.drawPlayer(c, q, n / 60 + 1 / 60); c.restore();
@@ -24,13 +24,10 @@ const open = async (w, h, dpr = 1) => {
 async function turn() { const { b, p } = await open(1280, 800);
   await p.evaluate(() => { for (let r = 0; r < 2; r++) for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, q = mk({ aim: a, look: r ? P2 : {} }); if (r) { q.vx = Math.cos(a) * 270; q.vy = Math.sin(a) * 270; } fig(q, 80 + i * 160, 250 + r * 380, 5.5, 60 + (r ? i * 3 : 0)); } });
   await p.screenshot({ path: OUT + 'turn.png' }); await b.close(); }
-async function looks() { const { b, p } = await open(1200, 1000);
-  await p.evaluate(() => {
-    c.fillStyle = '#9fb0c8'; c.font = '600 15px sans-serif'; c.textAlign = 'center'; let y = 0;
-    for (const k of ['helmet', 'suit', 'pack']) { G.art.LOOKS[k].forEach((n, i) => { for (const back of [0, 1]) { const q = mk({ aim: back ? -2.2 : 0.95, look: Object.assign({ suitColor: 0, accent: 0, pack: 2 }, { [k]: i }) }); fig(q, 60 + i * 200 + back * 85, y + 180, 4, 50); } c.fillText(n, 100 + i * 200, y + 250); }); y += 260; }
-    for (let i = 0; i < 6; i++) { const q = mk({ aim: 0.2 + i * 0.5, vx: 270, look: P2 }); if (i > 2) { q.vx = 0; q.vy = i == 4 ? -270 : 270; } fig(q, 100 + i * 190, y + 170, 4, 50 + i * 3); }
-  });
-  await p.screenshot({ path: OUT + 'looks.png' }); await b.close(); }
+async function cast() { const { b, p } = await open(2000, 1500);
+  await p.evaluate(() => { const A = G.art; A.CHARACTERS.forEach((ch, i) => { const x = 60 + i % 6 * 330, y = 330 + Math.floor(i / 6) * 480, look = { head: i, body: i, color: ch.color };
+    fig(mk({ aim: 0.95, look }), x + 20, y, 5.2, 60); fig(mk({ aim: -2.3, look }), x + 130, y, 5.2, 60); fig(mk({ aim: 0.1, vx: 270, look }), x + 70, y + 125, 3.2, 74); c.fillStyle = '#cfe'; c.font = '20px sans-serif'; c.fillText(i + ' ' + ch.name, x + 130, y + 145); }); });
+  await p.screenshot({ path: OUT + 'cast.png' }); await b.close(); }
 async function sheet() { const { b, p } = await open(2000, 2150);
   await p.evaluate(() => {
     const rows = {
@@ -48,6 +45,6 @@ async function sheet() { const { b, p } = await open(2000, 2150);
   });
   await p.screenshot({ path: OUT + 'sheet.png' }); await b.close(); }
 (async () => {
-  const all = { turn, looks, sheet }, which = process.argv[2] || 'all';
+  const all = { turn, cast, sheet }, which = process.argv[2] || 'all';
   for (const k of which === 'all' ? Object.keys(all) : [which]) { await all[k](); console.log(OUT + k + '.png'); }
 })();
