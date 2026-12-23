@@ -628,6 +628,15 @@
     }
     return y;
   }
+  // the confirm and back buttons by their real names: keyboard, PlayStation or Xbox, whichever is in use
+  function keyWords() {
+    const ps = (G.players || []).filter(Boolean), padN = G.padCount ? G.padCount() : 0;
+    const pad = padN > 0 && (ps.some((p) => p.dev === 'pad') || !ps.some((p) => p.dev === 'kbm'));
+    if (!pad) return { ok: 'ENTER', back: 'ESC' };
+    let xb = false;
+    try { xb = [...(navigator.getGamepads ? navigator.getGamepads() : [])].some((g) => g && g.connected && /xbox|xinput|045e/i.test(g.id)); } catch (e) { /* no pads */ }
+    return xb ? { ok: 'A', back: 'B' } : { ok: 'CROSS', back: 'CIRCLE' };
+  }
   function chamfer(ctx, x, y, w, h, c) {
     ctx.beginPath();
     ctx.moveTo(x + c, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + h - c);
@@ -717,7 +726,7 @@
     chamfer(ctx, x, y, s, s, 6 * k);
     const bg = ctx.createLinearGradient(x, y, x, y + s);
     bg.addColorStop(0, A(col, 0.26)); bg.addColorStop(1, A(col, 0.05));
-    ctx.fillStyle = '#060a10'; ctx.fill();
+    ctx.fillStyle = '#140e0a'; ctx.fill();
     ctx.fillStyle = bg; ctx.fill();
     ctx.save(); ctx.clip();
     ctx.translate(cx, y + s);
@@ -828,18 +837,23 @@
     ctx.save();
     ctx.globalAlpha = a * c.dim;
     ctx.translate((1 - ease(c.t / 0.25)) * -24, 0);
-    panel(ctx, X, Y, W, H, who.col, { c: 8 });
+    // the workshop look: one warm dark plate, a thin worn edge, the speaker's colour only on a short bar and the name
+    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(X, Y, W, H, 5) : ctx.rect(X, Y, W, H);
+    ctx.fillStyle = 'rgba(20,14,9,0.86)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,236,210,0.14)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = 'rgba(255,236,210,0.06)'; ctx.fillRect(X + 5, Y + 1, W - 10, 1);
+    ctx.fillStyle = A(who.col, 0.8); ctx.fillRect(X, Y + 10, 2, H - 20);
     portrait(ctx, c.who, X + 10, Y + 10, 46, t, talk);
     txt(ctx, who.name, TX, Y + 19, 13, who.col, 'left', 700, 1.5);
     const nw = tw(ctx, who.name, 13, 700, 1.5);
-    txt(ctx, who.sub, TX + nw + 7, Y + 19, 10, C.faint, 'left', 700, 1);
+    txt(ctx, who.sub, TX + nw + 7, Y + 19, 11, '#8a7d6c', 'left', 700, 1);
     // signal bars
     for (let i = 0; i < 9; i++) {
       const h = talk ? 2 + 7 * Math.abs(Math.sin(t * 11 + i * 1.7) * Math.sin(t * 5 + i)) : 2;
-      ctx.fillStyle = A(who.col, 0.65);
+      ctx.fillStyle = A(who.col, 0.45);
       ctx.fillRect(X + W - 44 + i * 4, Y + 15 - h / 2, 2, h);
     }
-    typed(ctx, lines, n, TX, Y + 37, 17, 14.5, C.text, 500);
+    typed(ctx, lines, n, TX, Y + 37, 17, 14.5, '#efe3d0', 500);
     ctx.restore();
   }
 
@@ -972,7 +986,8 @@
       for (const p of list) {
         const c = P[p.id ? 1 : 0].cur;
         if (!c) continue;
-        const W0 = 232, X = p.id ? VW - 12 - W0 : 12, Y = list.length > 1 ? 236 : 214, who = cast(c.who), acc = c.bad ? '#ff7a6b' : heroCol(p.id ? 1 : 0);
+        const hb = G.ui && G.ui.hudBottom ? Number(G.ui.hudBottom[p.id ? 1 : 0]) || 0 : 0;      // below the HUD corner (and its fault list)
+        const W0 = 232, X = p.id ? VW - 12 - W0 : 12, Y = Math.max(list.length > 1 ? 236 : 214, hb + 12), who = cast(c.who), acc = c.bad ? '#ff7a6b' : heroCol(p.id ? 1 : 0);
         const lines = wrap(ctx, c.text, W0 - 24, 14.5, 600), kw = c.key ? tw(ctx, c.key, 13, 700, 0.3) + 14 : 0;
         const acts = wrap(ctx, (c.bad ? 'Catch: ' : '') + c.act, c.key && kw < 112 ? W0 - 24 - kw - 8 : W0 - 24, 13.5, 700), below = kw >= 112;
         const H = 30 + lines.length * 17 + 8 + (below ? 24 : 0) + Math.max(c.key && !below ? 22 : 0, acts.length * 16 + 4) + 6;
@@ -983,7 +998,9 @@
         ctx.save();
         ctx.globalAlpha = a * c.dim;
         ctx.translate((1 - ease(c.t / 0.22)) * (p.id ? 20 : -20), 0);
-        panel(ctx, X, Y, W0, H, c.done ? '#9be86a' : acc, { c: 8, fill: 'rgba(6,10,16,0.88)' });
+        box(ctx, X, Y, W0, H, 5); ctx.fillStyle = 'rgba(20,14,9,0.88)'; ctx.fill();
+        ctx.strokeStyle = 'rgba(255,236,210,0.14)'; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = A(c.done ? '#9be86a' : acc, 0.8); ctx.fillRect(p.id ? X + W0 - 2 : X, Y + 10, 2, H - 20);
         txt(ctx, c.who === 'TALLY' ? 'MOM' : who.name, X + 12, Y + 19, 12, who.col, 'left', 700, 1.4);
         let y = Y + 37;
         for (const l of lines) { txt(ctx, l, X + 12, y, 14.5, C.white, 'left', 600); y += 17; }
@@ -1967,7 +1984,7 @@
         ctx.fillStyle = A(acc, 0.9); ctx.fillRect(88, y0 - 18, 3, lines.length * 27 - 3);
         typed(ctx, lines, (t - 0.5) * CPS, 102, y0, 27, 21, W.white, 600);
         for (let k = 0; k < panels.length; k++) { ctx.fillStyle = k === i ? acc : k < i ? A(acc, 0.5) : 'rgba(255,240,220,0.2)'; ctx.fillRect(102 + k * 24, 603, 18, 3); }
-        txt(ctx, 'ENTER  NEXT      ESC  SKIP', 866, 608, 12, W.dim, 'right', 700, 1.5);
+        { const kw = keyWords(); txt(ctx, kw.ok + '  NEXT      ' + kw.back + '  SKIP', 866, 608, 12, W.dim, 'right', 700, 1.5); }
         const fade = Math.max(i ? 0 : 1 - t / 0.45, out / 0.45);
         if (fade > 0) { ctx.fillStyle = `rgba(0,0,0,${clamp(fade)})`; ctx.fillRect(0, 0, VW, VH); }
         ctx.restore();
@@ -2069,7 +2086,7 @@
       if (e && e.kind === 'log') logPane(ctx, e, RX, 98, RW, ink, t); else if (e) foePane(ctx, e, RX, 98, RW, ink, t);
       // footer
       box(ctx, 32, 599, 420, 25, 6); ctx.fillStyle = 'rgba(28,21,16,0.8)'; ctx.fill();
-      txt(ctx, 'UP / DOWN  BROWSE      ENTER  NEXT SECTION      ESC  BACK', 42, 616, 12, W.dim, 'left', 700, 1.5);
+      { const kw = keyWords(); txt(ctx, 'UP / DOWN  BROWSE      ' + kw.ok + '  NEXT SECTION      ' + kw.back + '  BACK', 42, 616, 12, W.dim, 'left', 700, 1.5); }
       cx.back = { x: 800, y: 594, w: 120, h: 32 };
       const hov = inR(cx.back, cx.mx, cx.my);
       plate(ctx, 800, 594, 120, 32, null, { r: 7, rivets: false, stripe: false, flat: true });

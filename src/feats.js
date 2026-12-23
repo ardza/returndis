@@ -445,37 +445,36 @@
   }
 
   // ================================================================ pop-up
-  // Sits in the gap between the status strip / toast (ends y = 102) and the big banner (starts y = 165).
   // While a player is behind it, it goes see-through: nobody should lose sight of their robot over a trophy.
-  const queue = []; let cur = null, veil = 1; const SHOW = 3;
-  const covers = () => { const c = G.cam; return !!c && G.S && G.S.screen === 'play' && (G.players || []).some((p) => { const x = p.x - c.x, y = p.y - c.y; return x > 270 && x < 690 && y > 50 && y < 215; }); };
+  // Small, in the bottom-right corner, one at a time, and never during a fight: a note waits until the room is clear.
+  const queue = []; let cur = null, veil = 1; const SHOW = 3.6;
+  const quiet = () => !(G.S && G.S.screen === 'play') || !(G.enemies || []).some((e) => e && !e.dead && !e.gone) && !(G.run && G.run.boss && !G.run.boss.dead);
+  const noteBox = () => {
+    const w = 264, h = 46, play = G.S && G.S.screen === 'play', coop = (G.players || []).length > 1;
+    return { w, h, x: 960 - 12 - w - (play && coop ? 160 : 0), y: 640 - 12 - h };      // in couch play the room map holds the corner
+  };
+  const covers = () => { const c = G.cam, b = noteBox(); return !!c && G.S && G.S.screen === 'play' && (G.players || []).some((p) => { const x = p.x - c.x, y = p.y - c.y; return x > b.x - 20 && x < b.x + b.w + 20 && y > b.y - 30 && y < b.y + b.h + 20; }); };
   const update = guard((dt) => {
     dt = num(dt);
     if (G.run) for (const p of G.players || []) if (num(p.echoes) >= 1) raise(sv(), 'hold', Math.floor(p.echoes));
     veil += ((covers() ? 0.16 : 1) - veil) * Math.min(1, dt * 12);
     if (cur && (cur.t += dt) >= SHOW) cur = null;
-    if (!cur && queue.length) { cur = { f: queue.shift(), t: 0 }; if (G.sfx) G.sfx('item'); }
+    if (!cur && queue.length && quiet()) { cur = { f: queue.shift(), t: 0 }; if (G.sfx) G.sfx('item'); }
     flush();
   });
   const draw = guard((ctx, t) => {
     if (!cur) return;
-    const f = cur.f, col = catOf[f.cat].col, k = Math.min(ease(cur.t / 0.35), ease((SHOW - cur.t) / 0.3));
-    const w = 356, h = 56, x = 480 - w / 2, y0 = G.S && G.S.screen !== 'play' ? 40 : 106, y = y0 - (1 - k) * 16;
-    const gifts = rw().of[f.id], words = rewardWords(f);
+    const f = cur.f, col = catOf[f.cat].col, k = Math.min(ease(cur.t / 0.4), ease((SHOW - cur.t) / 0.4));
+    const { w, h, x, y: y0 } = noteBox(), y = y0 + (1 - k) * 6;
+    const words = rewardWords(f);
     ctx.save(); ctx.globalAlpha = k * veil;
-    plate(ctx, x, y, w, h, col, { r: 8, tone: '#3b342e' });
-    const sw = cur.t / 0.9;                                 // one light sweep as it lands
-    if (sw < 1.2) { ctx.save(); rr(ctx, x, y, w, h, 8); ctx.clip(); ctx.globalCompositeOperation = 'lighter'; const sx = x - 60 + sw * (w + 60); const s = ctx.createLinearGradient(sx, 0, sx + 70, 0); s.addColorStop(0, 'rgba(255,255,255,0)'); s.addColorStop(0.5, 'rgba(255,255,255,0.22)'); s.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = s; ctx.fillRect(sx, y, 70, h); ctx.restore(); }
-    const pop = 1 + 0.25 * (1 - ease(cur.t / 0.45));
-    badge(ctx, f, x + 32, y + h / 2, 21 * pop, 'done');
-    let rx = x + w - 12;
-    for (const r of [...gifts].reverse()) { rewardIcon(ctx, r, rx - 18, y + h / 2, 36, t); rx -= 40; }
-    const tx = x + 62, room = rx - tx - 2;
-    txt(ctx, 'ACHIEVEMENT', tx, y + 15, 11, col, 'left', 700, 2.5);
-    if (queue.length) txt(ctx, '+' + queue.length + ' MORE', tx + 108, y + 15, 11, DIM, 'left', 700, 1);
-    txt(ctx, fit(ctx, f.name, room, 18, 700, 0.3), tx, y + 32, 18, WHITE, 'left', 700, 0.3);
-    if (words.name) txt(ctx, fit(ctx, 'Unlocked: ' + words.name, room, 13, 600), tx, y + 47, 13, GOLD, 'left', 600);
-    else txt(ctx, 'Trophy earned', tx, y + 47, 13, TEXT, 'left', 600);
+    rr(ctx, x, y, w, h, 5); ctx.fillStyle = 'rgba(20,14,9,0.88)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,236,210,0.14)'; ctx.lineWidth = 1; ctx.stroke();
+    badge(ctx, f, x + 23, y + h / 2, 14, 'done');
+    const tx = x + 46, room = x + w - 10 - tx;
+    txt(ctx, fit(ctx, f.name, room, 15, 700, 0.3), tx, y + 20, 15, WHITE, 'left', 700, 0.3);
+    if (words.name) txt(ctx, fit(ctx, 'Unlocked: ' + words.name, room, 12, 600), tx, y + 36, 12, A(col, 0.9), 'left', 600);
+    else txt(ctx, 'Trophy earned', tx, y + 36, 12, DIM, 'left', 600);
     ctx.restore();
   });
 
@@ -583,7 +582,9 @@
       if (hot) paint(ctx, BACK.x, BACK.y, BACK.w, BACK.h, 7, AMBER); else plate(ctx, BACK.x, BACK.y, BACK.w, BACK.h, null, { r: 7, rivets: false, stripe: false });
       ctx.beginPath(); ctx.moveTo(BACK.x + 17, BACK.y + 9); ctx.lineTo(BACK.x + 11, BACK.y + 14); ctx.lineTo(BACK.x + 17, BACK.y + 19); ctx.strokeStyle = hot ? INK : TEXT; ctx.lineWidth = 2; ctx.stroke();
       txt(ctx, 'BACK', BACK.x + 26, BACK.y + 19, 14, hot ? INK : WHITE, 'left', 700, 1);
-      txt(ctx, 'Esc / B', BACK.x + BACK.w - 10, BACK.y + 19, 12, hot ? INK : DIM, 'right', 600);
+      { const ps = (G.players || []).filter(Boolean), pad = G.padCount && G.padCount() > 0 && (ps.some((p) => p.dev === 'pad') || !ps.some((p) => p.dev === 'kbm'));
+        let xb = false; try { xb = pad && [...(navigator.getGamepads ? navigator.getGamepads() : [])].some((g) => g && g.connected && /xbox|xinput|045e/i.test(g.id)); } catch (e) { /* no pads */ }
+        txt(ctx, !pad ? 'Esc' : xb ? 'B' : 'Circle', BACK.x + BACK.w - 10, BACK.y + 19, 12, hot ? INK : DIM, 'right', 600); }
       txt(ctx, V.tab >= 0 ? '← → category     ↓ browse' : 'Arrows / stick to browse     Wheel to scroll', 908, 623, 13, TEXT, 'right', 600, 0.4);
       ctx.restore();
     }),

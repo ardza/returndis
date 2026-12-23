@@ -407,8 +407,9 @@
 
   // ---------------------------------------------------------------- HUD (calm): close to the edges, no boxes, only what you need now
   // One soft shade behind each corner instead of frames. Health always; heat only when there is heat; gadgets only when you have one.
-  const CALM = { key: null, t0: 0, shade: null };
+  const CALM = { shade: null };
   const HUD_W = 196;
+  const HUD_BOTTOM = [0, 0];      // where each corner of the HUD ends (G.ui.hudBottom), so hints can sit below it
   function shadeGrad(ctx) {
     if (!CALM.shade) { const g = ctx.createRadialGradient(0, 0, 10, 0, 0, 260); g.addColorStop(0, 'rgba(12,8,5,0.62)'); g.addColorStop(1, 'rgba(12,8,5,0)'); CALM.shade = g; }
     return CALM.shade;
@@ -491,17 +492,6 @@
     ctx.restore();
     return by - y;
   }
-  // floor name and loop: shown when a floor starts, then gone after a few seconds
-  function floorTitle(ctx, v, t) {
-    const key = num(v.floorIdx) + ':' + (v.floorName || '') + ':' + num(v.loop);
-    if (key !== CALM.key || t < CALM.t0) { CALM.key = key; CALM.t0 = t; }
-    const a = 1 - clamp((t - CALM.t0 - 4.5) / 1.2); if (a <= 0) return;
-    ctx.save(); ctx.globalAlpha = a;
-    const W = VW();
-    txt(ctx, (v.floorName || '').toUpperCase(), W / 2, 34, 18, WARM.text, 'center', 700, 5);
-    txt(ctx, 'FLOOR ' + (num(v.floorIdx) + 1) + '   ·   LOOP ' + num(v.loop), W / 2, 52, 11, WARM.dim, 'center', 700, 3);
-    ctx.restore();
-  }
   // ---------------------------------------------------------------- HUD main
   function hud(ctx, v, t) {
     if (!v) return;
@@ -511,8 +501,8 @@
     const coop = !!v.coop || players.length > 1;
     hudShade(ctx, false); if (players[1]) hudShade(ctx, true);
     const hA = players[0] ? calmPlayer(ctx, players[0], 16, 12, t, 0, coop) : 0;
-    if (players[1]) calmPlayer(ctx, players[1], VW() - 16 - HUD_W, 12, t, 1, coop);
-    floorTitle(ctx, v, t);
+    const hB = players[1] ? calmPlayer(ctx, players[1], VW() - 16 - HUD_W, 12, t, 1, coop) : 0;
+    HUD_BOTTOM[0] = 12 + hA; HUD_BOTTOM[1] = 12 + hB;
 
     // toast
     if (v.toast && v.toast.text && num(v.toast.a, 1) > 0) {
@@ -546,7 +536,8 @@
         meter(ctx, 22, fy + 34, fw - 20, 3, fr, C.danger, { edge: 'rgba(0,0,0,0)' });
         fy += 46;
       }
-      if (faults.length > 4) txt(ctx, '+' + (faults.length - 4) + ' more', 22, fy + 10, 11, C.dim, 'left', 600);
+      if (faults.length > 4) { txt(ctx, '+' + (faults.length - 4) + ' more', 22, fy + 10, 11, C.dim, 'left', 600); fy += 14; }
+      HUD_BOTTOM[0] = fy;
     }
 
     minimap(ctx, v.minimap, coop, t);
@@ -718,35 +709,20 @@
   }
 
   // ---------------------------------------------------------------- banner
+  // Big words across the middle (floor start, someone down, the boss): a warm band, plain type, no glow.
+  let BAND = null;
   function banner(ctx, title, sub, a) {
     a = clamp(num(a, 1));
     if (a <= 0 || !title) return;
     const W = VW(), y = VH() * 0.34;
     ctx.save();
     ctx.globalAlpha = a;
-    const g = ctx.createLinearGradient(0, 0, W, 0);
-    g.addColorStop(0, 'rgba(3,6,11,0)');
-    g.addColorStop(0.25, 'rgba(3,6,11,0.62)');
-    g.addColorStop(0.75, 'rgba(3,6,11,0.62)');
-    g.addColorStop(1, 'rgba(3,6,11,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, y - 52, W, sub ? 96 : 80);
-    const lg = ctx.createLinearGradient(0, 0, W, 0);
-    lg.addColorStop(0, rgbaC(0));
-    lg.addColorStop(0.5, rgbaC(0.8));
-    lg.addColorStop(1, rgbaC(0));
-    ctx.fillStyle = lg;
-    const spread = 0.4 + 0.6 * ease(a);
-    ctx.fillRect(W / 2 - (W / 2) * spread, y - 52, W * spread, 1);
-    ctx.fillRect(W / 2 - (W / 2) * spread, y + (sub ? 43 : 27), W * spread, 1);
-    const ls = 8 + (1 - a) * 10;
-    const size = String(title).length > 22 ? 36 : 46;
-    ctx.save();
-    ctx.shadowColor = C.p1;
-    ctx.shadowBlur = 22;
-    txt(ctx, String(title).toUpperCase(), W / 2, y + 8, size, C.white, 'center', 700, ls);
-    ctx.restore();
-    if (sub) txt(ctx, String(sub).toUpperCase(), W / 2, y + 32, 15, C.p1, 'center', 600, 4);
+    if (!BAND) { BAND = ctx.createLinearGradient(0, 0, W, 0); BAND.addColorStop(0, 'rgba(16,11,7,0)'); BAND.addColorStop(0.28, 'rgba(16,11,7,0.6)'); BAND.addColorStop(0.72, 'rgba(16,11,7,0.6)'); BAND.addColorStop(1, 'rgba(16,11,7,0)'); }
+    ctx.fillStyle = BAND;
+    ctx.fillRect(0, y - 44, W, sub ? 84 : 68);
+    const size = String(title).length > 22 ? 30 : 38;
+    txt(ctx, String(title).toUpperCase(), W / 2, y + 6, size, '#f1e5d3', 'center', 700, 8);
+    if (sub) txt(ctx, String(sub).toUpperCase(), W / 2, y + 30, 13, '#c9a978', 'center', 600, 4);
     ctx.restore();
   }
 
@@ -1999,7 +1975,6 @@
     ctx.restore();
   }
 
-  let MENU_SHADE = null;
   function title(ctx, t, menu) {
     t = num(t); const W = VW(), H = VH(), still = stillNow();
     if (TS.t0 == null) { TS.t0 = t; TS.last = t; TS.clk = 0; TS.next = 3.4; }
@@ -2051,8 +2026,7 @@
     const mx = 40, my = 250, mw = 290;
     const mh = Math.min(items.some((i) => i.sub) ? 50 : 44, Math.floor(300 / Math.max(1, items.length)) - 8);
     ctx.save(); ctx.globalAlpha *= fade(0.3);
-    { const g = MENU_SHADE || (MENU_SHADE = (() => { const q = ctx.createLinearGradient(0, 0, 420, 0); q.addColorStop(0, 'rgba(16,10,6,0.62)'); q.addColorStop(0.7, 'rgba(16,10,6,0.35)'); q.addColorStop(1, 'rgba(16,10,6,0)'); return q; })());
-      ctx.fillStyle = g; ctx.fillRect(0, my - 24, 420, items.length * (mh + 8) + 44); }
+    plate(ctx, mx - 16, my - 18, mw + 32, items.length * (mh + 8) + 28, null, { r: 8, stripe: false });   // the one plate on this screen
     items.forEach((it, i) => menuRow(ctx, it, mx, my + i * (mh + 8), mw, mh, menu.sel === i, t));
     ctx.restore();
     txt(ctx, 'COUCH PLAY FOR 1–2 PLAYERS  ·  ALL CONTROLS IN OPTIONS  ·  v1.0', W / 2, H - 10, 11, C.dim, 'center', 600, 1.5);
@@ -2117,6 +2091,13 @@
   }
 
   // ---------------------------------------------------------------- terminal
+  // the two buttons that switch between P1 and P2 (workshop upgrades): shoulder buttons on a pad, Q and E on a keyboard
+  function flipKeys(info) {
+    let pads = [];
+    try { pads = [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter((g) => g && g.connected); } catch (e) { /* none */ }
+    if (!pads.length && !num(info && info.pads)) return ['Q', 'E'];
+    return pads.some((g) => /xbox|xinput|045e/i.test(g.id)) ? ['LB', 'RB'] : ['L1', 'R1'];
+  }
   function terminal(ctx, t, menu, info) {
     t = num(t);
     info = info || {};
@@ -2187,9 +2168,12 @@
     panel(ctx, lx, ly, lw, lh, C.p1);
     txt(ctx, 'UPGRADES', lx + 16, ly + 24, 12, C.p1, 'left', 700, 3);
     for (const [it, i] of who) {                             // co-op: each player shops with their own vestige
-      it.rect = { x: lx + 184, y: ly + 7, w: 162, h: 25 }; it.tabRects = [];
+      const TX = lx + 166, fk = flipKeys(info);
+      it.rect = { x: TX, y: ly + 7, w: 162, h: 25 }; it.tabRects = [];
+      txt(ctx, fk[0], TX - 6, ly + 24, 11, C.dim, 'right', 700, 0.5);           // the shoulder buttons that switch between the two
+      txt(ctx, fk[1], TX + 168, ly + 24, 11, C.dim, 'left', 700, 0.5);
       for (let k = 0; k < 2; k++) {
-        const tx = lx + 184 + k * 83, on = num(info.who) === k, col = cols[k] || C.p1, v = String(Math.floor(num((info.vestiges || [])[k])));
+        const tx = TX + k * 83, on = num(info.who) === k, col = cols[k] || C.p1, v = String(Math.floor(num((info.vestiges || [])[k])));
         it.tabRects.push({ x: tx, y: ly + 7, w: 79, h: 25 });
         chamfer(ctx, tx, ly + 7, 79, 25, 6); ctx.fillStyle = on ? col : rgbaD(0.8); ctx.fill();
         ctx.strokeStyle = sel === i && on ? C.white : A(col, on ? 1 : 0.5); ctx.lineWidth = sel === i && on ? 2 : 1; ctx.stroke();
@@ -2883,7 +2867,49 @@
     listColumn(ctx, A1, cA, top, cw, bot);
     listColumn(ctx, B1, cB, top, cw, bot);
   }
+  // When everything does not fit with its description, the list gets denser instead of cutting off:
+  // first names only, then names in two columns. Only past that does it say "+n more".
+  function listNeed(ctx, list, w) {
+    let n = 0;
+    for (const e of list) {
+      if (e.head) { n += 24; continue; }
+      const ind = e.ref && canIcon() ? 30 : 12;
+      const dl = e.up || e.down ? 2 : wrap(ctx, e.desc || '', w - ind, 11, 500).slice(0, 2).filter(Boolean).length;
+      n += Math.max(18 + dl * 14 + 4, e.ref && canIcon() ? 30 : 0);
+    }
+    return n;
+  }
+  function listDense(ctx, list, x, y, w, bot, cols) {
+    let cy = y, k = 0;
+    const cw = (w - (cols - 1) * 12) / cols, rh = 22;
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i];
+      if (e.head) {
+        if (k % cols) cy += rh;
+        k = 0;
+        if (cy + 24 + rh > bot) { const rest = list.slice(i).filter((q) => !q.head).length; if (rest) txt(ctx, '+' + rest + ' more', x, cy + 12, 11, C.dim, 'left', 600, 1); return; }
+        txt(ctx, e.head, x, cy + 16, 11, e.col, 'left', 700, 2.5);
+        ctx.fillStyle = A(e.col, 0.25); ctx.fillRect(x + tw(ctx, e.head, 11, 700, 2.5) + 6, cy + 12, w - tw(ctx, e.head, 11, 700, 2.5) - 6, 1);
+        cy += 24; continue;
+      }
+      const col = k % cols;
+      if (cy + rh > bot) { const rest = list.slice(i).filter((q) => !q.head).length; txt(ctx, '+' + rest + ' more', x, cy + 12, 11, C.dim, 'left', 600, 1); return; }
+      const ex = x + col * (cw + 12);
+      let nx = ex;
+      if (e.ref && icon(ctx, ex + 9, cy + 9, 18, e.ref, 0)) nx += 22;
+      else if (e.dot) { ctx.fillStyle = e.dot; ctx.beginPath(); ctx.moveTo(ex + 3, cy + 5); ctx.lineTo(ex + 6, cy + 9); ctx.lineTo(ex + 3, cy + 13); ctx.lineTo(ex, cy + 9); ctx.fill(); nx += 12; }
+      const sz = e.big ? 15 : 13;
+      txt(ctx, fit(ctx, e.name, cw - (nx - ex), sz, 700), nx, cy + 14, sz, e.nc, 'left', 700);
+      k++;
+      if (e.big || k % cols === 0) { cy += rh; k = 0; }
+    }
+  }
   function listColumn(ctx, list, x, y, w, bot) {
+    if (MENU && listNeed(ctx, list, w) > bot - y) {
+      const items = list.filter((e) => !e.head).length, heads = list.length - items;
+      listDense(ctx, list, x, y, w, bot, heads * 24 + items * 22 <= bot - y ? 1 : 2);
+      return;
+    }
     let cy = y;
     for (let i = 0; i < list.length; i++) {
       const e = list[i];
@@ -3282,8 +3308,17 @@
   }
 
   // ---------------------------------------------------------------- cursor
+  // The menu pointer only shows while the mouse is in use: it fades out 2 s after the mouse last moved, and is never drawn
+  // before the mouse has moved at all (so a controller player never sees it).
+  const PTR = { x: null, y: null, at: -1e9 };
   function cursor(ctx, x, y, mode) {
+    const now = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+    if (PTR.x === null) { PTR.x = x; PTR.y = y; }
+    else if (Math.abs(x - PTR.x) + Math.abs(y - PTR.y) > 0.5) { PTR.x = x; PTR.y = y; PTR.at = now; }
+    const shown = mode === 'aim' ? 1 : clamp(1 - (now - PTR.at - 2) / 0.4);
+    if (shown <= 0) return;
     ctx.save();
+    ctx.globalAlpha *= shown;
     ctx.translate(Math.round(x) + 0.5, Math.round(y) + 0.5);
     const manual = !!(G.players && G.players[0] && G.players[0].manual);
     if (mode === 'aim' && !manual) {
@@ -3536,19 +3571,21 @@
         iy = Y - s - 26;
         free(X - 14, Y - 26, 28, 28);
       }
-      if (kind) { if (free(X - s, iy - s, s * 2, s * 2) || r === sel || r.current) mapIcon(ctx, kind, X, iy, s, kind === 'unknown' ? '#cdbda5' : (MAPT[r.type] || {}).col || '#ffd36b'); }
+      if (kind) { if (free(X - s, iy - s, s * 2, s * 2) || ((r === sel || r.current) && boxes.push([X - s, iy - s, s * 2, s * 2]))) mapIcon(ctx, kind, X, iy, s, kind === 'unknown' ? '#cdbda5' : (MAPT[r.type] || {}).col || '#ffd36b'); }
       const lb = leftBadges(r);
       if (lb) lb.forEach((b, i) => leftIcon(ctx, b[0], b[1], X + (kind ? s + 6 : -((lb.length - 1) * 9)) + i * 18, iy + (kind ? 0 : 0)));
-      if (word || r.current) labels.push([r, X, r.current ? Y + 6 : iy + s + 4, r.current ? 'YOU ARE HERE' : word]);
+      // where the words may go: under the room (or under its icon), else stacked above the icon, never over it
+      const top = kind ? iy - s - 21 : iy - 21;
+      if (word || r.current) labels.push([r, X, r.current ? [Y + 6, Y + 22, top] : [iy + s + 4, iy + s + 20, top], r.current ? 'YOU ARE HERE' : word]);
     }
     // words last, most important first, each only where it fits
     labels.sort((a, b) => (b[0] === sel) - (a[0] === sel) || (b[0].current ? 1 : 0) - (a[0].current ? 1 : 0));
-    for (const [r, X, Y, word] of labels) {
+    for (const [r, X, ys, word] of labels) {
       const w = tw(ctx, word, 12, 800, 1.2) + 12;
-      for (const dy of [0, 16, -2 * s - 30]) {
-        if (!free(X - w / 2, Y + dy, w, 17)) continue;
-        ctx.fillStyle = 'rgba(20,14,9,0.86)'; ctx.beginPath(); rrect(ctx, X - w / 2, Y + dy, w, 17, 4); ctx.fill();
-        txt(ctx, word, X, Y + dy + 13, 12, r.current ? '#ffb547' : (MAPT[r.type] || {}).col || '#fff7ea', 'center', 800, 1.2);
+      for (const y of ys) {
+        if (!free(X - w / 2, y, w, 17)) continue;
+        ctx.fillStyle = 'rgba(20,14,9,0.86)'; ctx.beginPath(); rrect(ctx, X - w / 2, y, w, 17, 4); ctx.fill();
+        txt(ctx, word, X, y + 13, 12, r.current ? '#ffb547' : (MAPT[r.type] || {}).col || '#fff7ea', 'center', 800, 1.2);
         break;
       }
     }
@@ -3617,7 +3654,7 @@
   }
 
   const T = themed;
-  G.ui = { hud, banner, title: T(title), map: T(mapScreen), mapPick, mapAt, titleCtl: { replay(seed, first) { TS.t0 = null; TS.bag = first ? [first] : []; TS.fx.length = 0; TS.two = null; if (seed != null) TS.seed = seed >>> 0; }, set still(v) { TS.still = v; }, get still() { return stillNow(); }, get scene() { return TS.scene && TS.scene.id; }, play(id) { if (TS.scene) endScene(); TS.bag = [id]; TS.next = TS.clk; } }, terminal: T(terminal), locker: T(locker), pause: T(pause), saves: T(saves), options: T(options), death: T(death), win: T(win), cursor,
+  G.ui = { hudBottom: HUD_BOTTOM, hud, banner, title: T(title), map: T(mapScreen), mapPick, mapAt, titleCtl: { replay(seed, first) { TS.t0 = null; TS.bag = first ? [first] : []; TS.fx.length = 0; TS.two = null; if (seed != null) TS.seed = seed >>> 0; }, set still(v) { TS.still = v; }, get still() { return stillNow(); }, get scene() { return TS.scene && TS.scene.id; }, play(id) { if (TS.scene) endScene(); TS.bag = [id]; TS.next = TS.clk; } }, terminal: T(terminal), locker: T(locker), pause: T(pause), saves: T(saves), options: T(options), death: T(death), win: T(win), cursor,
     promptCard: (ctx, pr, t, cx, bottom) => { ctx.save(); drawPrompt(ctx, pr, num(t), cx, bottom); ctx.restore(); },
     backdrop: T((ctx, t, o) => backdrop(ctx, num(t), o || {})), overlay: T((ctx, a) => overlay(ctx, a == null ? 0.92 : a)),
     plate: T((ctx, x, y, w, h, acc, o) => plate(ctx, x, y, w, h, acc || SHOP.p1, o || {})),
