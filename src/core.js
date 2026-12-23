@@ -1295,7 +1295,7 @@ function updPBullets(dt) {
       if (b.x < T || b.x > G.W - T) { hitWall = true; flipX = true; }
       if (b.y < T || b.y > G.H - T) { hitWall = true; flipY = true; }
       if (!hitWall) for (const o of room.obstacles) if (ptInRect(b.x, b.y, o)) { hitWall = true; if (px < o.x || px > o.x + o.w) flipX = true; else flipY = true; break; }
-      if (hitWall) {
+      if (hitWall && !(b.t <= dt && enemies.some(e => !e.dead && !(e.spawnT > 0) && pointBlank(b, e, e.r + b.size)))) {   // a monster squeezed between you and a block is hit before the block
         if (b.bounce > 0) { b.bounce--; if (flipX) b.vx = -b.vx; if (flipY) b.vy = -b.vy; b.x = px; b.y = py; }
         else { bulletDie(b); alive = false; }
       }

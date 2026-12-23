@@ -14,9 +14,9 @@ const DOOR_CLEAR = 170, HAZ_CLEAR = 180;
 
 // ---------------------------------------------------------------- builder
 function builder(W, H, d, rng) {
-  const cx = W / 2, cy = H / 2, ob = [], caches = [], spots = [];
+  const cx = W / 2, cy = H / 2, ob = [], caches = [], spots = [], fixed = [];
   const b = {
-    X: cx - T, Y: cy - T, d, ob, caches, spots,
+    X: cx - T, Y: cy - T, d, ob, caches, spots, fixed,
     rnd: (a, z) => a + rng() * (z - a), ri: (a, z) => Math.floor(a + rng() * (z - a + 1)),
     ch: p => rng() < p, of: a => a[Math.floor(rng() * a.length)],
     // rectangle from corner to corner
@@ -40,6 +40,9 @@ function builder(W, H, d, rng) {
     stair(x, y, w, h, dx, dy, levels, kind) { levels.forEach((l, i) => { if (l) b.c(x + dx * i, y + dy * i, w, h, l, kind); }); },
     cache(x, y, p = 0.7) { if (rng() < p) caches.push({ x: cx + x, y: cy + y, n: 3 + Math.floor(rng() * 4) }); },
     spot(x, y) { spots.push({ x: cx + x, y: cy + y }); },          // good places for a hazard
+    // machinery that belongs to the layout: a conveyor from corner to corner that runs towards (dx, dy), and a stamping press
+    belt(x0, y0, x1, y1, dx, dy) { fixed.push({ type: 'belt', x: cx + (x0 + x1) / 2, y: cy + (y0 + y1) / 2, w: Math.abs(x1 - x0), h: Math.abs(y1 - y0), dx, dy, seed: rng() }); },
+    press(x, y, beat, size = 130) { fixed.push({ type: 'press', x: cx + x, y: cy + y, cols: 1, rows: 1, size, beat, seed: rng() }); },
   };
   return b;
 }
@@ -52,6 +55,7 @@ function shell(b, type, kind) {
     const l = Math.min(x0, x1) + W2, r = Math.max(x0, x1) + W2, t = Math.min(y0, y1) + H2, z = Math.max(y0, y1) + H2, far = (x, y) => Math.hypot(Math.max(l - x, 0, x - r), Math.max(t - y, 0, y - z));
     for (const [k, x, y] of [['n', 0, -Y], ['s', 0, Y], ['w', -X, 0], ['e', X, 0]]) if (d[k] && far(x + W2, y + H2) < DOOR_CLEAR + 6) return false;
     if (caches.some(c => far(c.x, c.y) < 44)) return false;
+    if (b.fixed.some(f => { const w = (f.w || f.size) / 2, h = (f.h || f.size) / 2; return Math.hypot(Math.max(f.x - w - r, 0, l - f.x - w), Math.max(f.y - h - z, 0, t - f.y - h)) < 72; })) return false;
     if (type === 'boss' && far(W2, H2) < 300 || type !== 'boss' && type !== 'combat' && r > W2 - 334 && l < W2 + 334 && z > H2 - 134 && t < H2 + 94) return false;
     return ob.every(o => Math.hypot(Math.max(o.x - r, 0, l - o.x - o.w), Math.max(o.y - z, 0, t - o.y - o.h)) >= need);
   };
@@ -72,7 +76,7 @@ function shell(b, type, kind) {
   }
 }
 
-const COMBAT = [[], [], []], SPECIAL = [{}, {}, {}];
+const COMBAT = [[], [], [], []], SPECIAL = [{}, {}, {}, {}];
 const combat = (f, name, sizes, build) => COMBAT[f].push({ name, sizes, build });
 const special = (f, type, name, build, sizes = [[1160, 760]]) => { SPECIAL[f][type] = { name, sizes, build }; };
 
@@ -572,9 +576,138 @@ special(2, 'boss', 'The Still Point', b => {
   for (const s of [-1, 1]) for (const t of [-1, 1]) { b.c(s * 480, t * 140, 54, 110, s * t < 0 ? 3 : 1, 'ruin'); b.c(s * 250, t * 300, 130, 48, s * t < 0 ? 1 : 2, 'ruin'); b.corner(s, t, 120, 80, 3, 'ruin'); }
 }, [[1440, 960]]);
 
+// ================================================================ PLACE 3 — THE COLD SHIFT
+// A frozen repair hall that nobody switched off: conveyor belts, press rows, loading bays, parts racks.
+combat(3, 'Assembly Line', [[2000, 1040], [2080, 1080]], b => {
+  // Three belts run the length of the hall, with work stations between them.
+  const { X, Y } = b, f = b.of([-1, 1]), gone = b.ri(0, 5);
+  for (const s of [-1, 1]) {
+    b.belt(-X + 150, s * 193, X - 150, s * 277, s * f, 0);
+    for (const e of [-1, 1]) { b.r(e * X, s * 193, e * (X - 150), s * 277, e === s * f ? 3 : 2, 'machine'); b.r(e * 340, s * Y, e * 500, s * (Y - 70), 3, 'machine'); b.r(e * 500, s * Y, e * 580, s * (Y - 70), 1, 'crate'); }
+    [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5].forEach((k, i) => { if (i === (s < 0 ? gone : 5 - gone)) return; b.c(k * 262, s * 118, 128, 50, (i + (s > 0)) % 2 ? 1 : 2, 'machine'); });
+    b.cache(s * (X - 60), s * (Y - 60)); b.press(s * 400, s * 235, s < 0 ? 0 : 0.5, 120);
+  }
+  b.belt(-X + 185, -38, X - 185, 38, -f, 0); b.cache(0, b.d.n ? 420 : -420, 0.5);
+});
+combat(3, 'Press Row', [[1920, 1080], [1840, 1080]], b => {
+  // Six presses stamp one after the other down the middle. Walk with the beat, or stay behind the machines.
+  const { X, Y } = b, f = b.of([-1, 1]), P = [[0.2, 3], [0.11, 0], [0.13, 1], [0.12, 0], [0.13, 2], [0.11, 0], [0.2, 3]];
+  [-525, -315, -105, 105, 315, 525].forEach((x, i) => b.press(x, 0, (f > 0 ? i : 5 - i) / 6));
+  for (const s of [-1, 1]) {
+    b.runX(-s * 640, s * 640, s * 176, 56, P, 'machine');
+    for (const e of [-1, 1]) { b.belt(e * 190, s * 300, e * (X - 170), s * 376, e * s * f, 0); b.r(e * X, s * 300, e * (X - 170), s * 376, 2, 'machine'); }
+    b.cache(s * (X - 60), -s * (Y - 50)); b.cache(-s * 420, s * (Y - 50), 0.5);
+  }
+});
+combat(3, 'Loading Bays', [[2000, 1200], [1920, 1200]], b => {
+  // Six bays along one wall still unload into the hall. The crates they bring have piled up in the middle.
+  const { X, Y } = b, f = b.of([-1, 1]);
+  for (const s of [-1, 1]) {
+    for (const [k, l] of [[230, 3], [470, 2], [710, 3]]) b.r(s * (k - 22), -Y, s * (k + 22), -Y + (l > 2 ? 170 : 130), l, 'machine');
+    for (const k of [350, 590]) b.belt(s * k - 42, -Y, s * k + 42, -Y + 250, 0, 1);
+    for (const [x, y] of [[250, -130], [520, -110], [390, 60], [650, 90]]) { const m = b.ri(0, 4); if (m < 4) { b.c(s * x, y, m > 1 ? 120 : 70, 62, m === 1 ? 1 : b.ri(1, 2), 'crate'); if (m === 3) b.c(s * (x - 95), y, 70, 62, 1, 'crate'); } }
+    b.belt(s * 200, 290, s * (X - 190), 370, s * f, 0); b.r(s * X, 290, s * (X - 190), 370, f > 0 ? 3 : 2, 'machine');
+    b.cache(s * (X - 100), -Y + 60); b.cache(s * 480, Y - 55, 0.5); b.spot(s * 130, 180); b.spot(s * 780, -150);
+  }
+  b.c(0, -30, 90, 62, 2, 'crate');
+});
+combat(3, 'Parts Warehouse', [[1760, 1200], [1880, 1240]], b => {
+  // Long racks in four rows, some tipped over and low. One belt still carries orders down the middle aisle.
+  const { X, Y } = b;
+  for (const s of [-1, 1]) for (const [y, A] of [[172, [[80, 330], [420, 690]]], [338, [[190, 420], [510, 760]]]]) for (const [i, e] of [[0, -1], [1, 1]]) {
+    const low = b.ri(0, 2);
+    A.forEach(([x0, x1], j) => {
+      const u = b.ri(0, 5), m = x0 + (x1 - x0) * b.of([0.4, 0.6]), y0 = s * (y - 24), y1 = s * (y + 24);
+      if (j === low && u < 4) b.r(e * x0, y0, e * x1, y1, 1, 'shelf'); else if (u < 3) { b.r(e * x0, y0, e * m, y1, 3, 'shelf'); b.r(e * m, y0, e * x1, y1, 1, 'shelf'); } else b.r(e * x0, y0, e * x1, y1, 3, 'shelf');
+    });
+    if (y < 200) b.cache(e * (X - 70), s * (Y - 60), 0.5);
+  }
+  b.belt(-X + 190, -40, X - 190, 40, b.of([-1, 1]), 0); b.cache(0, 0, 0); b.spot(0, 255); b.spot(0, -255); b.spot(465, 255); b.spot(-465, -255);
+});
+combat(3, 'The Long Haul', [[2160, 1040], [2080, 1080]], b => {
+  // One belt runs out along one wall, round the end and all the way back.
+  const { X, Y } = b, f = b.of([-1, 1]), R = X - 240, w = 80, y = 282;
+  b.belt(-R, -y, R - w, -y + w, f, 0); b.belt(R - w, -y, R, y - w, 0, f); b.belt(-R, y - w, R, y, -f, 0);
+  if (f < 0) { b.fixed.length = 0; b.belt(-R, -y, R, -y + w, -1, 0); b.belt(R - w, -y + w, R, y, 0, -1); b.belt(-R, y - w, R - w, y, 1, 0); }
+  for (const s of [-1, 1]) { b.r(-X, s * y, -R, s * (y - w), s === f ? 2 : 3, 'machine'); b.r(X, s * Y, X - 150, s * (Y - 90), 2, 'machine'); b.c(-s * 430, s * (Y - 35), 180, 70, 3, 'machine'); b.c(s * 330, -s * 40, 60, 110, 1, 'crate'); b.c(s * 520, s * 60, 110, 60, 2, 'crate'); b.cache(-X + 60, s * (Y - 60)); b.cache(s * 250, -s * (Y - 50), 0.5); }
+  b.c(0, 0, 220, 110, 3, 'machine'); b.mx(145, 0, 70, 70, 1, 'machine'); b.spot(-600, 0); b.spot(0, 130); b.spot(0, -130);
+});
+combat(3, 'Turntable', [[1600, 1280], [1680, 1280]], b => {
+  // A belt that goes nowhere: round and round one big machine. Stand on it and it carries you about.
+  const { X, Y, d } = b, f = b.of([-1, 1]), a = 350, h = 262, w = 84;
+  if (f > 0) { b.belt(-a, -h, a - w, -h + w, 1, 0); b.belt(a - w, -h, a, h - w, 0, 1); b.belt(-a + w, h - w, a, h, -1, 0); b.belt(-a, -h + w, -a + w, h, 0, -1); }
+  else { b.belt(-a + w, -h, a, -h + w, -1, 0); b.belt(-a, -h, -a + w, h - w, 0, 1); b.belt(-a, h - w, a - w, h, 1, 0); b.belt(a - w, -h + w, a, h, 0, -1); }
+  b.c(0, 0, 230, 130, 3, 'machine'); b.mx(145, 0, 60, 80, 1, 'machine');
+  for (const s of [-1, 1]) { b.corner(s, s, 210, 100, 3, 'machine'); b.corner(s, s, 90, 90, 2, 'machine', 0, 100); b.corner(s, -s, 110, 170, 2, 'machine'); b.c(s * 500, s * 250, 60, 130, 1, 'crate'); b.c(-s * 300, s * 390, 130, 52, b.ri(1, 2), 'crate'); b.cache(s * (X - 170), -s * (Y - 60)); b.spot(s * 570, 0); }
+  b.cache(0, 110, 0.5); if (!d.n) b.c(0, -Y + 40, 260, 80, 2, 'machine'); if (!d.s) b.c(0, Y - 40, 260, 80, 2, 'machine');
+});
+combat(3, 'Wash Tunnels', [[1840, 1200], [1920, 1240]], b => {
+  // Four drive-through tunnels. The belts pull you in one side and out of the other.
+  const { X, Y } = b, f = b.of([-1, 1]), y = 292;
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+    const g = b.of([0.35, 0.5, 0.65]), x0 = 200, x1 = 660, m = x0 + (x1 - x0) * g;
+    b.belt(sx * 150, sy * (y - 40), sx * (x1 + 60), sy * (y + 40), sx * sy * f, 0);
+    b.r(sx * x0, sy * (y + 112), sx * x1, sy * (y + 156), 3, 'machine');
+    b.r(sx * x0, sy * (y - 112), sx * (m - 55), sy * (y - 156), 3, 'machine'); b.r(sx * (m - 55), sy * (y - 112), sx * (m + 55), sy * (y - 156), 1, 'machine'); b.r(sx * (m + 55), sy * (y - 112), sx * x1, sy * (y - 156), 2, 'machine');
+    b.cache(sx * (X - 60), sy * (Y - 55), 0.5);
+  }
+  b.c(0, 0, 100, 70, 2, 'crate'); b.mx(330, 0, 150, 48, 1, 'crate'); b.spot(170, 0); b.spot(-170, 0); b.spot(520, 0); b.spot(-520, 0);
+});
+combat(3, 'Boiler Floor', [[1760, 1160], [1680, 1120]], b => {
+  // Three cold boilers joined by low pipes, and a lift belt on either side.
+  const { X, Y, d } = b, u = b.of([-1, 1]), f = b.of([-1, 1]);
+  for (const s of [-1, 1]) {
+    const y = s * u * 120; b.c(s * 310, y, 190, 150, 3, 'machine'); b.r(s * 215, y - 22, s * 80, y + 22, 1, 'machine'); b.r(s * 288, y + s * u * 75, s * 332, y + s * u * 230, 1, 'machine');
+    b.belt(s * 500, -260, s * 580, 260, 0, s * f); b.corner(s, 1, 130, 90, 2, 'machine'); b.corner(s, -1, 130, 90, 3, 'machine');
+    b.c(-s * 330, y, 110, 54, 1, 'crate'); b.cache(s * (X - 60), Y - 160); b.spot(-s * 170, s * u * 200); b.spot(s * 170, -s * u * 230);
+  }
+  b.c(0, 0, 160, 240, 3, 'machine'); b.cache(0, d.n ? 230 : -230, 0.6);
+});
+combat(3, 'Reject Pile', [[1920, 1240], [2000, 1240]], b => {
+  // Whatever fails the test is tipped out here. Two belts keep adding to the heaps.
+  const { X, Y } = b, heap = (x, y, l) => {
+    const e = b.of([-1, 1]); b.c(x, y, 104, 84, l, 'machine'); b.c(x + e * 87, y + b.of([-14, 14]), 70, 56, 1, 'crate'); if (b.ch(0.7)) b.c(x - e * 82, y - 8, 60, 60, b.ri(1, 2), 'crate'); if (b.ch(0.6)) b.c(x + b.of([-15, 15]), y + 77, 60, 70, 1, 'crate');
+  };
+  heap(0, 0, 2);
+  for (const s of [-1, 1]) {
+    heap(s * 420, s * 270, 3); heap(s * 420, -s * 190, 2); b.c(s * 690, -s * 60, 60, 60, 1, 'crate'); b.c(-s * 170, s * 330, 110, 50, 1, 'crate');
+    b.belt(s * X, s * 235, s * 580, s * 315, -s, 0); b.corner(s, -s, 210, 100, 3, 'machine'); b.corner(s, -s, 90, 90, 2, 'machine', 0, 100);
+    b.cache(s * (X - 60), s * (Y - 60)); b.cache(-s * 230, -s * (Y - 60), 0.5); b.spot(s * 210, s * 150); b.spot(-s * 690, s * 250);
+  }
+});
+combat(3, 'Roof Fall', [[2000, 1200], [1920, 1200]], b => {
+  // The big girder came down across the hall. Two of its joints broke low enough to hop, one is gone.
+  const { X, Y } = b, u = b.of([-1, 1]), L = [3, 1, 2, 3, 1, 2, 3, 1, 3], g = b.of([2, 3, 5, 6]), f = b.of([-1, 1]); L[g] = 0;
+  b.stair(-440, u * -176, 110, 56, 110, u * 44, L, 'machine');
+  for (const s of [-1, 1]) {
+    b.belt(s * 220, -s * u * 260, s * (X - 160), -s * u * 340, f * s, 0); b.r(s * X, -s * u * 260, s * (X - 160), -s * u * 340, f > 0 ? 3 : 2, 'machine');
+    b.c(-s * 560, -s * u * 330, 150, 80, 2, 'machine'); b.c(-s * 660, s * u * 150, 60, 60, 1, 'crate'); b.c(s * 330, s * u * 380, 130, 60, b.ri(1, 2), 'crate'); b.c(s * 420, -s * u * 90, 110, 54, 1, 'crate');
+    b.cache(s * (X - 60), s * u * (Y - 60)); b.spot(s * 200, -s * u * 110); b.spot(-s * 600, 0); b.spot(s * 620, s * u * 330);
+  }
+});
+
+special(3, 'start', 'Clocking In', b => {
+  for (const s of [-1, 1]) { b.r(s * 240, -b.Y, s * 400, -b.Y + 66, 3, 'machine'); b.r(s * 400, -b.Y, s * 470, -b.Y + 66, 2, 'machine'); b.c(s * 310, 218, 150, 46, 1, 'crate'); b.corner(s, 1, 90, 100, 2, 'machine'); }
+});
+special(3, 'treasure', 'Spare Parts Cage', b => {
+  for (const s of [-1, 1]) { b.corner(s, -1, 100, 150, 3, 'machine'); b.r(s * (b.X - 100), -b.Y + 106, s * (b.X - 250), -b.Y + 150, 1, 'shelf'); b.cache(s * (b.X - 170), -b.Y + 44, 1); b.c(s * 330, 226, 210, 48, 2, 'shelf'); }
+});
+special(3, 'graft', 'Tuning Bench', b => {
+  for (const s of [-1, 1]) { b.corner(s, -1, 100, 90, 3, 'machine'); b.c(s * 300, -222, 120, 50, 1, 'machine'); b.c(s * 250, 228, 70, 60, 2, 'machine'); b.c(s * 330, 228, 90, 60, 1, 'machine'); b.corner(s, 1, 70, 130, 2, 'machine'); }
+});
+special(3, 'shop', 'Canteen Hatch', b => {
+  b.mx(290, -b.Y + 38, 180, 76, 3, 'machine'); b.mx(290, 206, 150, 46, 1, 'crate'); b.corners(80, 80, 2, 'crate', 0, 0);
+});
+special(3, 'malign', 'Quarantine Rack', b => {
+  for (const s of [-1, 1]) for (const t of [-1, 1]) { b.r(s * 210, t * 186, s * 330, t * 234, t < 0 ? 3 : 2, 'shelf'); b.r(s * 330, t * 186, s * 400, t * 234, 1, 'shelf'); }
+});
+special(3, 'boss', 'The Shop Floor', b => {
+  b.corners(170, 84, 3, 'machine'); b.q(470, 170, 64, 64, 3, 'machine'); b.q(265, 326, 130, 46, 1, 'crate');
+}, [[1440, 960]]);
+
 // ================================================================ hazards: placement
 const doorsOf = (W, H, d) => [d.n && [W / 2, T], d.s && [W / 2, H - T], d.w && [T, H / 2], d.e && [W - T, H / 2]].filter(Boolean);
-const HAZARD_POOL = [['sporepod', 'conduit'], ['prism', 'glassplate'], ['maelstrom', 'bell']];
+const HAZARD_POOL = [['sporepod', 'conduit'], ['prism', 'glassplate'], ['maelstrom', 'bell'], ['belt', 'press']];
 function placeHazards(type, r, spots, rng) {
   const { w: W, h: H, obstacles: ob } = r, doors = doorsOf(W, H, r.doors), out = [];
   const doorDist = (x, y) => Math.min(9999, ...doors.map(([a, z]) => Math.hypot(a - x, z - y)));
@@ -602,6 +735,13 @@ function placeHazards(type, r, spots, rng) {
     }
     return null;
   });
+  if (type === 'press' || type === 'belt') {
+    // machinery stands square on the floor: clear of blocks (and of the raised picture of a tall one below it), doors and other machinery
+    const fit = (x, y, w, h) => x > T + 8 && y > T + 8 && x + w < W - T - 8 && y + h < H - T - 8 && !ob.some(o => o.x < x + w + 8 && o.x + o.w > x - 8 && o.y - o.level * BH < y + h + 8 && o.y + o.h > y - 8) &&
+      !doors.some(([a, z]) => Math.hypot(Math.max(x - a, 0, a - x - w), Math.max(y - z, 0, z - y - h)) < HAZ_CLEAR + 4) && !r.hazards.some(f => { const fw = f.w || f.size, fh = f.h || f.size; return f.x - fw / 2 < x + w + 30 && f.x + fw / 2 > x - 30 && f.y - fh / 2 < y + h + 30 && f.y + fh / 2 > y - 30; });
+    if (type === 'press') { put(3 + big, 250, p => fit(p.x - 65, p.y - 65, 130, 130) && { cols: 1, rows: 1, size: 130 }); out.forEach((h, i) => { h.beat = i / out.length; }); }
+    else put(2, 300, p => { for (const [w, h] of [[420, 80], [300, 80], [80, 300]]) if (fit(p.x - w / 2, p.y - h / 2, w, h)) { const s = rng() < 0.5 ? 1 : -1; return { w, h, dx: w > h ? s : 0, dy: w > h ? 0 : s }; } return null; });
+  }
   if (type === 'conduit') {
     // strung across openings between two blocks that face each other
     const L = [];
@@ -614,6 +754,17 @@ function placeHazards(type, r, spots, rng) {
       L.push({ type, x, y, x2, y2: y, seed: rng() });
     }
     while (L.length && out.length < 4) { const h = L.splice(Math.floor(rng() * L.length), 1)[0]; if (!out.some(o => Math.hypot(o.x - h.x, o.y - h.y) < 230)) out.push(h); }
+  }
+  return out;
+}
+
+// Machinery drawn into a layout. A belt that would run too close to a door is cut short on that side.
+function machinery(fixed, r) {
+  const doors = doorsOf(r.w, r.h, r.doors), out = [], far = (f, a, z) => Math.hypot(Math.max(Math.abs(f.x - a) - (f.w || f.size) / 2, 0), Math.max(Math.abs(f.y - z) - (f.h || f.size) / 2, 0));
+  for (const f of fixed) {
+    if (f.type === 'belt') for (const [a, z] of doors) for (let i = 0; i < 80 && far(f, a, z) < HAZ_CLEAR + 2; i++) { const k = f.w > f.h; if (k) { f.w -= 10; f.x += f.x > a ? 5 : -5; } else { f.h -= 10; f.y += f.y > z ? 5 : -5; } if (Math.max(f.w, f.h) < 150) break; }
+    if (f.type === 'belt' && Math.max(f.w, f.h) < 150 || doors.some(([a, z]) => far(f, a, z) < HAZ_CLEAR)) continue;
+    out.push(f);
   }
   return out;
 }
@@ -649,12 +800,17 @@ function make(L, room, floor, rng, opts = {}) {
   const fx = opts.fx != null ? opts.fx : rng() < 0.5, fy = opts.fy != null ? opts.fy : rng() < 0.5;
   // the layout is built unmirrored, so it must see the doors the other way round
   const d = { n: !!(fy ? D.s : D.n), s: !!(fy ? D.n : D.s), w: !!(fx ? D.e : D.w), e: !!(fx ? D.w : D.e) };
-  const b = builder(w, h, d, rng); L.build(b); shell(b, room.type, ['hull', 'rock', 'ruin'][floor]);
+  const b = builder(w, h, d, rng); L.build(b); shell(b, room.type, ['hull', 'rock', 'ruin', 'machine'][floor]);
   const px = p => { if (fx) p.x = w - p.x; if (fy) p.y = h - p.y; p.x = Math.round(p.x); p.y = Math.round(p.y); return p; };
   for (const o of b.ob) { if (fx) o.x = w - o.x - o.w; if (fy) o.y = h - o.y - o.h; o.seed = Math.floor(rng() * 1e9); }
   if (room.type === 'combat') honest(b.ob, w, h);
   const r = { name: L.name, w, h, obstacles: b.ob, hazards: [], caches: b.caches.map(px), doors: D };
-  if (room.type === 'combat') {
+  for (const f of b.fixed) { px(f); if (f.type === 'belt') { if (fx) f.dx = -f.dx; if (fy) f.dy = -f.dy; f.dx += 0; f.dy += 0; } }
+  if (room.type === 'combat' && floor === 3) {
+    // the machines never stop: belts belong to the rooms here, and presses join in about half of them
+    r.hazards = machinery(b.fixed, r); const want = opts.hazard || (rng() < 0.5 ? 'press' : null);
+    if (want && !r.hazards.some(h => h.type === want)) r.hazards.push(...placeHazards(want, r, b.spots.map(px), rng));
+  } else if (room.type === 'combat') {
     const roll = rng(), type = opts.hazard || HAZARD_POOL[floor][rng() < 0.5 ? 0 : 1], early = floor === 0 && (room.dist || 0) <= 1;
     if (opts.hazard || !early && roll < 0.38) {
       const spots = b.spots.map(px); r.hazards = placeHazards(type, r, spots, rng);
@@ -665,7 +821,7 @@ function make(L, room, floor, rng, opts = {}) {
   delete r.doors; return r;
 }
 function pick(room, floor, rng) {
-  floor = Math.max(0, Math.min(2, floor | 0));
+  floor = Math.max(0, Math.min(COMBAT.length - 1, floor | 0));
   const fight = room.type === 'combat', L = fight ? nextLayout(floor, room, rng) : SPECIAL[floor][room.type] || SPECIAL[floor].start;
   // boss rooms and the special rooms are composed for one way up
   if (!fight) return make(L, room, floor, rng, { fy: false });
@@ -725,6 +881,7 @@ function way(e, x, y) {
 
 // ================================================================ hazards: behaviour
 // Every hazard runs rest → warn (≥ 0.8 s, warm outline of exactly the area that will hurt) → live.
+const tough = () => { const f = G.run ? G.run.floor : 0; return G.tier ? G.tier(f) : f; };       // how hard this place is; its number says nothing about that
 const HOT = '#ff8a3d', HOT2 = '#ffd9a0', RED = '#ff4a4a';
 const diff = () => (G.run && G.run.diff) || { dmg: 1, hp: 1 };
 const safeNow = p => p.downed || p.dashT > 0 || p.vault;
@@ -977,14 +1134,91 @@ HZ.bell = {
   },
 };
 
+// Conveyor belt: carries whoever stands on it, robots, monsters and loose loot alike, never the ones in the air. It does no
+// damage and stops when the fight is won. You can always walk against it, and so can a slow monster: it is carried less.
+HZ.belt = {
+  name: 'Conveyor', V: 70,
+  init(h) { h.on = 1; h.off = h.off || 0; h.v = h.v || 0; },
+  update(h, dt) {
+    const L = h.x - h.w / 2, R = h.x + h.w / 2, U = h.y - h.h / 2, D = h.y + h.h / 2;
+    const carry = (o, r, v) => { if (o.x <= L || o.x >= R || o.y <= U || o.y >= D) return; const x = o.x + h.dx * v * dt, y = o.y + h.dy * v * dt; if (!G.inObstacle(x, y, r)) { o.x = x; o.y = y; } };
+    for (const p of G.players) if (!p.vault && !(p.dashT > 0)) carry(p, p.r || 10, this.V);
+    for (const e of G.enemies) if (!e.dead && !(e.spawnT > 0) && !e.isBoss) carry(e, e.r, Math.min(this.V, (e.def && e.def.speed || e.speed || 60) * 0.7));
+    for (const k of (G.room && G.room.pickups) || []) carry(k, 8, this.V);
+  },
+  draw(ctx, h, t) {
+    // picks up speed and runs down by itself, so it never stops dead
+    const dt = Math.max(0, Math.min(0.05, t - (h.at || 0))); h.at = t; const want = G.room && G.room.cleared ? 0 : this.V; h.v = (h.v || 0) + Math.max(-90 * dt, Math.min(140 * dt, want - (h.v || 0))); h.off = ((h.off || 0) + h.v * dt) % 312;
+    const c = G.cam; if (c && (h.x + h.w / 2 < c.x - 10 || h.x - h.w / 2 > c.x + (G.VW || 960) + 10 || h.y + h.h / 2 < c.y - 10 || h.y - h.h / 2 > c.y + 660)) return;
+    // drawn as if it ran to the right, then turned
+    const hor = h.w > h.h, len = hor ? h.w : h.h, w = hor ? h.h : h.w, a = len / 2, b = w / 2; ctx.translate(h.x, h.y); if (hor) { if (h.dx < 0) ctx.scale(-1, 1); } else { ctx.rotate(Math.PI / 2); if (h.dy < 0) ctx.scale(-1, 1); }
+    ctx.fillStyle = 'rgba(0,0,0,0.34)'; ctx.fillRect(-a - 3, -b - 3, len + 6, w + 8);
+    ctx.fillStyle = '#1d2123'; ctx.fillRect(-a, -b, len, w); ctx.fillStyle = '#262b2d'; ctx.fillRect(-a, -b + 12, len, w - 24);
+    // slats
+    ctx.beginPath(); for (let x = -a + h.off % 26; x < a; x += 26) { ctx.moveTo(x, -b + 7); ctx.lineTo(x, b - 7); } ctx.strokeStyle = '#0f1213'; ctx.lineWidth = 3; ctx.stroke(); ctx.save(); ctx.translate(1.8, 0); ctx.strokeStyle = 'rgba(205,216,218,0.13)'; ctx.lineWidth = 1; ctx.stroke(); ctx.restore();
+    // worn arrows riding along, so the way it runs is clear at a glance
+    ctx.strokeStyle = 'rgba(222,214,192,0.42)'; ctx.lineWidth = 6; ctx.lineCap = 'butt'; ctx.lineJoin = 'miter'; const q = Math.min(17, w * 0.22);
+    ctx.beginPath(); for (let x = -a - 104 + h.off % 104; x < a; x += 104) if (x - q > -a + 8 && x < a - 14) { ctx.moveTo(x - q, -q); ctx.lineTo(x, 0); ctx.lineTo(x - q, q); } ctx.stroke();
+    // rails with bolts and a scuffed lip, a roller at each end
+    for (const s of [-1, 1]) { const y = s * (b - 3.5); ctx.fillStyle = '#4c5558'; ctx.fillRect(-a, y - 3.5, len, 7); ctx.fillStyle = 'rgba(214,224,226,0.34)'; ctx.fillRect(-a, y - 3.5, len, 1.4); ctx.fillStyle = '#7a4a30'; for (let x = -a + 30 + (h.seed || 0) * 60; x < a - 20; x += 173) ctx.fillRect(x, y - 1.6, 22, 3.6); ctx.fillStyle = '#23292b'; for (let x = -a + 14; x < a; x += 58) ctx.fillRect(x, y - 1.2, 2.6, 2.6); }
+    for (const s of [-1, 1]) { ctx.fillStyle = '#60696c'; ctx.fillRect(s * a - 5, -b + 5, 10, w - 10); ctx.fillStyle = '#8d979a'; ctx.fillRect(s * a - 2.5, -b + 5, 2.5, w - 10); ctx.fillStyle = '#23292b'; ctx.fillRect(s * a - 5, -b + 5, 10, 2); ctx.fillRect(s * a - 5, b - 7, 10, 2); }
+  },
+};
+
+// Stamping press: slams its marked square on a steady beat, whoever stands in it. A row of them takes turns (`beat`).
+HZ.press = {
+  name: 'Stamping Press', WARN: 1.0, LIVE: 0.12, BEAT: 3.4,
+  init(h) { h.size = h.size || 130; h.cols = h.rows = 1; h.up = 0; begin(h, 1.3 + (h.beat != null ? h.beat : h.seed || 0) * this.BEAT); },
+  update(h, dt) {
+    if (!h.s) this.init(h); h.t += dt;
+    // what is left over of a step counts for the next phase, so presses never drift out of time with one another
+    const next = (s, late) => { if (s === 'rest') begin(h, this.BEAT - this.WARN - this.LIVE); else go(h, s); h.t = late; };
+    if (h.s === 'rest') { if (h.t >= h.rest) next('warn', h.t - h.rest); }
+    else if (h.s === 'warn') { if (h.t >= this.WARN) { next('live', h.t - this.WARN); h.up = 1; quake(h, 1.5); const q = h.size / 2; for (const s of [-1, 1]) G.particles(h.x + s * q, h.y + q * 0.6, 5, '#c9d0d1', 110, 0.4, 3); } }
+    if (h.s === 'live') {
+      const q = h.size / 2; strike(h, (x, y) => Math.abs(x - h.x) < q && Math.abs(y - h.y) < q, 17, 44);
+      if (h.t >= this.LIVE) next('rest', h.t - this.LIVE);
+    }
+  },
+  draw(ctx, h, t) {
+    const S = h.size, q = S / 2, s = phase(h), k = s === 'warn' ? h.t / this.WARN : 0; if (!inView(h.x, h.y, 110)) return;
+    stamp(ctx, sprite('pressbed' + S, S + 24, S + 24, q + 12, q + 12, g => {
+      g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(-q - 5, -q - 4, S + 10, S + 11); g.fillStyle = lin(g, 0, -q, 0, q, '#454d50', '#363d40'); g.fillRect(-q, -q, S, S);
+      // worn stripes round the edge, a scuffed anvil in the middle
+      g.save(); g.beginPath(); g.rect(-q, -q, S, S); g.rect(-q + 13, -q + 13, S - 26, S - 26); g.clip('evenodd'); g.fillStyle = '#191c1d'; g.fillRect(-q, -q, S, S); g.strokeStyle = '#b8ab84'; g.lineWidth = 9; g.beginPath(); for (let i = -S; i < S * 2; i += 26) { g.moveTo(-q + i, -q - 4); g.lineTo(-q + i - S - 8, q + 4); } g.globalAlpha = 0.62; g.stroke(); g.restore();
+      let n = 9 + S; const R = () => (n = n * 16807 % 2147483647) / 2147483647; g.fillStyle = 'rgba(28,32,34,0.75)'; for (let i = 0; i < 26; i++) { const e = i % 4, u = (R() - 0.5) * S, v = q - R() * 12; g.fillRect(e < 2 ? u : e === 2 ? v : -v - 3, e < 2 ? (e ? v - 3 : -v) : u, 2 + R() * 7, 2 + R() * 4); }
+      g.fillStyle = '#2a3032'; g.fillRect(-q + 13, -q + 13, S - 26, S - 26); g.fillStyle = lin(g, 0, -q, 0, q, '#4a5356', '#3a4245'); g.fillRect(-q + 17, -q + 17, S - 34, S - 34);
+      g.strokeStyle = 'rgba(210,220,222,0.16)'; g.lineWidth = 1.2; for (let i = 0; i < 9; i++) { const x = (R() - 0.5) * (S - 60), y = (R() - 0.5) * (S - 60); g.beginPath(); g.moveTo(x, y); g.lineTo(x + 10 + R() * 14, y + (R() - 0.5) * 8); g.stroke(); }
+      for (const a of [-1, 1]) for (const b of [-1, 1]) { g.fillStyle = '#7b8689'; g.beginPath(); for (let i = 0; i < 6; i++) { const w = i * TAU / 6; g.lineTo(a * (q - 26) + Math.cos(w) * 4.4, b * (q - 26) + Math.sin(w) * 4.4); } g.fill(); g.strokeStyle = '#1b2022'; g.lineWidth = 1; g.stroke(); }
+    }), h.x, h.y);
+    if (s === 'warn') {
+      ctx.fillStyle = `rgba(0,0,0,${(0.12 + 0.3 * k).toFixed(3)})`; ctx.fillRect(h.x - q * k, h.y - q * k, S * k, S * k);      // its shadow comes down
+      ctx.fillStyle = A(HOT, 0.09 + 0.16 * k); ctx.fillRect(h.x - q, h.y - q, S, S); ctx.strokeStyle = A(k > 0.75 ? HOT2 : HOT, 0.7 + 0.3 * Math.sin(t * (10 + 20 * k))); ctx.lineWidth = 3; ctx.strokeRect(h.x - q, h.y - q, S, S);
+    }
+  },
+  // the head itself, over everything: drops in the last moment of the warning, then rises out of sight
+  top(ctx, h) {
+    const s = phase(h), S = h.size, q = S / 2; let z = -1, a = 1;
+    if (s === 'warn' && h.t > this.WARN - 0.13) { const u = (this.WARN - h.t) / 0.13; z = 150 * u; a = 1 - 0.8 * u; } else if (s === 'live') z = 0; else if (s === 'rest' && h.up && h.t < 0.45) { const u = h.t / 0.45; z = 150 * u * u; a = 1 - u; }
+    if (z < 0 || !inView(h.x, h.y, 160)) return; ctx.save(); ctx.globalAlpha = a; ctx.translate(h.x, h.y - z);
+    ctx.fillStyle = lin(ctx, 0, -q - 170, 0, -20, 'rgba(70,79,82,0)', '#565f62'); ctx.fillRect(-15, -q - 170, 30, q + 145); ctx.fillStyle = 'rgba(220,230,232,0.22)'; ctx.fillRect(-10, -q - 90, 4, q + 66);
+    stamp(ctx, sprite('presshead' + S, S + 12, S + 48, q + 6, q + 42, g => {
+      const H = 34; poly(g, [[-q, q - H], [q, q - H], [q, q], [-q, q]], lin(g, 0, q - H, 0, q, '#4a5255', '#262c2e'), INK, 2); poly(g, [[-q, -q - H + 30], [q, -q - H + 30], [q, q - H], [-q, q - H]], lin(g, 0, -q - 4, 0, q - H, '#7b8588', '#5c6669'), INK, 2);
+      g.fillStyle = '#7a4a30'; g.fillRect(-q + 3, q - 9, S - 6, 6); g.fillStyle = '#c9d0d1'; g.fillRect(-q + 2, q - H, S - 4, 1.6); oval(g, 0, 0 - 18, 27, 20, '#3a4245', INK, 2); oval(g, 0, -21, 21, 15, '#697376', '#2a3032', 1.4);
+      for (const a of [-1, 1]) for (const b of [-1, 1]) oval(g, a * (q - 14), b * (q - 26) - 18, 4.4, 3.6, '#aab3b5', INK, 1.2);
+    }), 0, 0);
+    ctx.restore();
+  },
+};
+
 // ================================================================ breakables and small moments: placement
 // Both live in one extra entry at the end of room.hazards, { type: 'props', x, y, list, m }, so core saves, updates and
 // draws them like any hazard. `list` is plain data: { k: kind, x, y, r, n: hits left, v: variant, e: echoes, h: 1 = heal, b: 1 = broken }.
 const PROPS = {
   crate: { r: 15, n: 2, echo: 0.3, heal: 0.02 }, pod: { r: 13, n: 1, echo: 0.2, heal: 0.015 }, crystal: { r: 14, n: 2, echo: 0.35, heal: 0 },
-  jar: { r: 11, n: 1, echo: 0.2, heal: 0.02 }, urn: { r: 12, n: 1, echo: 0.25, heal: 0.02 }, can: { r: 12, n: 1, echo: 0, heal: 0 },
+  jar: { r: 11, n: 1, echo: 0.2, heal: 0.02 }, urn: { r: 12, n: 1, echo: 0.25, heal: 0.02 }, bin: { r: 13, n: 1, echo: 0.3, heal: 0.02 }, spool: { r: 14, n: 2, echo: 0.3, heal: 0.01 }, can: { r: 12, n: 1, echo: 0, heal: 0 },
 };
-const PROP_POOL = [['crate', 'crate', 'pod'], ['crystal', 'crystal', 'jar'], ['urn', 'urn', 'crate']];
+const PROP_POOL = [['crate', 'crate', 'pod'], ['crystal', 'crystal', 'jar'], ['urn', 'urn', 'crate'], ['bin', 'spool', 'crate']];
 const FUSE = 1, CAN_R = 105;
 const boxDist = (x, y, o) => Math.hypot(Math.max(o.x - x, 0, x - o.x - o.w), Math.max(o.y - y, 0, y - o.y - o.h));
 // Free floor for something round that players must still get past: never plugs a lane, never hides behind a tall block.
@@ -1000,7 +1234,7 @@ function roomy(r, x, y, q, doorGap) {
   }
   if (r.caches.some(c => Math.hypot(c.x - x, c.y - y) < q + 34)) return false;
   for (const h of r.hazards) {
-    if (h.cols ? Math.abs(x - h.x) < h.cols * h.size / 2 + q + 10 && Math.abs(y - h.y) < h.rows * h.size / 2 + q + 10 : h.x2 ? x > h.x - 30 && x < h.x2 + 30 && Math.abs(y - h.y) < 60 : Math.hypot(h.x - x, h.y - y) < 76) return false;
+    if (h.type === 'belt' ? Math.abs(x - h.x) < h.w / 2 + q + 12 && Math.abs(y - h.y) < h.h / 2 + q + 12 : h.cols ? Math.abs(x - h.x) < h.cols * h.size / 2 + q + 10 && Math.abs(y - h.y) < h.rows * h.size / 2 + q + 10 : h.x2 ? x > h.x - 30 && x < h.x2 + 30 && Math.abs(y - h.y) < 60 : Math.hypot(h.x - x, h.y - y) < 76) return false;
   }
   // look around: blocked directions must form one side only, and leave most of the circle open
   let turns = 0, open = 0, was = null, first = null;
@@ -1097,6 +1331,7 @@ const BITS = {
   crate: [['#8a6a45', '#5d4329', 'plank'], ['#a07c50', '#5d4329', 'plank'], ['#79838f', '#39424e', 'corner']], crate2: [['#4f7f80', '#264647', 'plank'], ['#659695', '#264647', 'plank'], ['#d9c9a8', '#8f7f60', 'shell']],
   pod: [['#7fae5a', '#33552f', 'petal'], ['#a8cc6e', '#46683a', 'petal'], ['#ffd987', '#a8742c', 'seed']], crystal: [['#ffd98a', '#a4602a', 'shard'], ['#fff1c4', '#c98a3c', 'shard'], ['#e79a5b', '#7a3f24', 'shard']],
   jar: [['#d7f0ea', '#6fa39f', 'shard'], ['#ffd257', '#c07a1c', 'seed'], ['#9b7448', '#573b22', 'corner']], urn: [['#c07a55', '#6e3d2b', 'sherd'], ['#d99a70', '#6e3d2b', 'sherd'], ['#3f8f92', '#1d4b50', 'sherd']],
+  bin: [['#8d989b', '#3c4548', 'corner'], ['#b0673f', '#54301d', 'corner'], ['#e6ecec', '#9aa6a8', 'seed']], spool: [['#a58b69', '#4e3d2b', 'plank'], ['#8a7050', '#4e3d2b', 'plank'], ['#3a4245', '#1a1e20', 'corner']],
   can: [['#d9472b', '#6b1a12', 'sherd'], ['#f2b632', '#7a4e0c', 'plank'], ['#59606b', '#24282f', 'corner']], tin: [['#c9d2da', '#5b6570', 'corner']],
 };
 function scatter(x, y, kind, n, dir, push) {
@@ -1181,7 +1416,7 @@ const PLAY = {
       for (const p of G.players) if (p.vault && p.x > l.x - 6 && p.x < l.x + l.w + 6 && p.y > l.y - 6 && p.y < l.y + l.h + 6) { run1.on.add(i); thump(p, 'flow_up', run1.on.size); G.particles(l.x + l.w / 2, l.y + l.h / 2 - 34, 14, '#ffd36b', 190, 0.5, 3); shout(l.x + l.w / 2, l.y - 34, run1.on.size + ' of ' + m.lamps.length); break; }
     });
     const s = Math.ceil(run1.t); if (s <= 3 && s < run1.tick && s > 0) { run1.tick = s; thump(G.players[0], 'menu_move'); }
-    if (run1.on.size === m.lamps.length) { m.done = 1; run1 = null; prize(m, room, 12 + run.floor * 4, 'VAULT RUN DONE'); }
+    if (run1.on.size === m.lamps.length) { m.done = 1; run1 = null; prize(m, room, 12 + tough() * 4, 'VAULT RUN DONE'); }
     else if (run1.t <= 0) { run1 = null; m.tries = Math.min(4, (m.tries || 0) + 1); m.wait = 1.5; thump(G.players[0], 'deny'); G.toast('DING. TOO SLOW. ONE MORE SECOND NEXT TIME'); }
   },
   // ---- the shy safe
@@ -1190,7 +1425,7 @@ const PLAY = {
     const t = spare(m); t.hit = Math.max(0, t.hit - dt * 4);
     if (m.open || m.shut) return;
     if (room.hurt && !room.cleared) { m.shut = 1; m.a = 0; thump(m, 'door'); shout(m.x, m.y - 50, 'I SAW THAT'); }
-    else if (room.cleared) { m.open = 1; m.a = 0; prize(m, room, 14 + run.floor * 4, 'NOT A SCRATCH. THE SAFE OPENS'); }
+    else if (room.cleared) { m.open = 1; m.a = 0; prize(m, room, 14 + tough() * 4, 'NOT A SCRATCH. THE SAFE OPENS'); }
   },
   // ---- the stuck kettle
   kettle(m, dt, sw, room, run) {
@@ -1234,9 +1469,11 @@ const lin = (g, x0, y0, x1, y1, ...stops) => { const l = g.createLinearGradient(
 const oval = (g, x, y, a, b, fill, line, lw = 1.3) => { g.beginPath(); g.ellipse(x, y, a, b, 0, 0, TAU); if (fill) { g.fillStyle = fill; g.fill(); } if (line) { g.strokeStyle = line; g.lineWidth = lw; g.stroke(); } };
 const stroke = (g, c, lw, ...pts) => { g.strokeStyle = c; g.lineWidth = lw; g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); };
 const shade = (g, a, b, y = 3) => { const s = g.createRadialGradient(0, 0, 1, 0, 0, 1); s.addColorStop(0, 'rgba(0,0,0,0.62)'); s.addColorStop(0.6, 'rgba(0,0,0,0.4)'); s.addColorStop(1, 'rgba(0,0,0,0)'); g.save(); g.translate(3, y); g.scale(a * 1.35, b * 1.5); g.fillStyle = s; g.beginPath(); g.arc(0, 0, 1, 0, TAU); g.fill(); g.restore(); };
+// snow lying along the top of something flat
+const drift = (g, x0, x1, y, d) => { const w = x1 - x0; g.beginPath(); g.moveTo(x0, y + d - 1); g.lineTo(x0 + 1, y); g.quadraticCurveTo(x0 + w * 0.3, y - 4, x0 + w * 0.62, y - 1); g.quadraticCurveTo(x0 + w * 0.8, y + 1, x0 + w * 0.74, y + d * 0.55); g.quadraticCurveTo(x0 + w * 0.5, y + d * 0.5, x0 + w * 0.42, y + d + 1.5); g.quadraticCurveTo(x0 + w * 0.2, y + d - 1.5, x0, y + d - 1); g.fillStyle = '#dde5e5'; g.fill(); stroke(g, '#f8fbfb', 1.1, [x0 + 2, y + 0.4], [x0 + w * 0.5, y - 0.8]); };
 const ART = {
   // strapped cargo box; on the drowned floor it is sea-green and wears shells
-  crate(g, v, sea) {
+  crate(g, v, sea, snow) {
     const w = [15, 14, 16][v], top = -[24, 21, 26][v], d = 11, wood = sea ? ['#6fa09c', '#4c7b7c', '#2c5255'] : ['#b48a58', '#8d6a43', '#5c4229'], dark = sea ? '#1c3a3e' : '#3d2b1a';
     shade(g, 17, 9); poly(g, [[-w, top + d], [w, top + d], [w, 6], [-w, 6]], lin(g, 0, top + d, 0, 6, wood[1], wood[2]), INK, 2);
     poly(g, [[-w + 1, top], [w - 1, top], [w, top + d], [-w, top + d]], lin(g, -w, top, w, top + d, wood[0], wood[1]), INK, 2);
@@ -1248,6 +1485,7 @@ const ART = {
     if (v === 1) { stroke(g, st[0], 3, [-w, -3], [w, -3]); stroke(g, st[1], 1, [-w, -1.4], [w, -1.4]); }
     if (v === 2) { stroke(g, dark, 1.6, [-w / 3 + 1, -11], [w / 3 - 1, 4]); stroke(g, dark, 1.6, [w / 3 - 1, -11], [-w / 3 + 1, 4]); }
     if (sea) for (const [x, y, r] of [[-w + 3, 2, 3], [-w + 7, 4, 2.2], [w - 5, top + 5, 2.8], [w - 1, top + 9, 2]]) { oval(g, x, y, r, r * 0.9, '#e2d6b8', '#6b5f45', 0.9); oval(g, x, y - 0.3, r * 0.4, r * 0.35, '#4b4334'); }
+    else if (snow) drift(g, -w + 1, w - 1, top + 1, d);
     else if (v) { g.strokeStyle = '#4f8a4c'; g.lineWidth = 1.8; g.beginPath(); g.moveTo(w, 5); g.bezierCurveTo(w - 4, -4, w - 9, 0, w - 9, top + 12); g.stroke(); for (const [x, y] of [[w - 4, -1], [w - 8, -5], [w - 9, top + 13]]) oval(g, x, y, 2.6, 1.6, '#7dbb62', '#2c5230', 0.8); }
   },
   // root pod: a ribbed bulb held in curled leaves, lit from the inside
@@ -1288,6 +1526,26 @@ const ART = {
     g.strokeStyle = INK; g.lineWidth = 1.7; g.stroke(); oval(g, 0, -23, 6, 2.6, c[1], INK, 1.5); oval(g, 0, -23, 3.8, 1.4, '#1c1214'); stroke(g, 'rgba(255,235,210,0.55)', 1.5, [-w + 2.5, -13], [-w + 3.5, -4]);
     if (v === 1) for (const [x, y] of [[6, 4], [8, 1], [3, 5]]) oval(g, x, y, 2.4, 1.7, '#5e9b72', '#234a3a', 0.7);
   },
+  // dented tub of rejected parts under a cap of snow
+  bin(g, v) {
+    shade(g, 14, 8); const w = 12 + v * 0.7, c = [['#8b979a', '#667174', '#3c4447'], ['#a9694a', '#7f4c33', '#4a2c1f'], ['#7c8889', '#59645f', '#343b38']][v];
+    poly(g, [[-w, -18], [w, -18], [w - 2.5, 6], [-w + 2.5, 6]], lin(g, -w, 0, w, 0, c[0], c[1], c[2]), INK, 2); for (const y of [-12, -3]) { stroke(g, 'rgba(0,0,0,0.35)', 1.6, [-w + 1.5, y], [w - 1.5, y]); stroke(g, 'rgba(255,255,255,0.2)', 0.9, [-w + 1.5, y + 1.5], [w - 1.5, y + 1.5]); }
+    oval(g, 0, -18, w, 5, c[1], INK, 1.8); oval(g, 0, -18, w - 2.5, 3.4, '#15191a');
+    // half a cog and a bent bracket stick out of the scrap
+    g.save(); g.beginPath(); g.rect(-20, -40, 40, 23.5); g.clip(); g.beginPath(); for (let i = 0; i < 32; i++) { const a = i * TAU / 32 + 0.1, r = i % 4 < 2 ? 9.4 : 6.8; g.lineTo(-3 + Math.cos(a) * r, -18 + Math.sin(a) * r); } g.closePath(); g.fillStyle = v === 1 ? '#7f8b8e' : '#9b5b3b'; g.fill(); g.strokeStyle = INK; g.lineWidth = 1.7; g.stroke(); oval(g, -3, -18.5, 2.8, 2.8, '#15191a'); g.restore();
+    poly(g, [[4, -17], [4.5, -25], [10.5, -24], [10, -21], [7.4, -21.4], [7, -16.5]], '#8f9b9e', INK, 1.4);
+    g.beginPath(); g.moveTo(-w + 1.5, -18); g.quadraticCurveTo(-w * 0.6, -14, 0, -13.8); g.quadraticCurveTo(w * 0.5, -13.8, w - 3, -15.6); g.lineTo(w - 4, -11.5); g.quadraticCurveTo(w * 0.3, -9.5, 0, -11.2); g.quadraticCurveTo(-w * 0.5, -8.6, -w + 2, -13); g.closePath(); g.fillStyle = '#dde5e5'; g.fill();
+    if (v !== 1) poly(g, [[w - 6, -6], [w - 2.6, -7], [w - 3.6, 2], [w - 6.5, 3]], '#8a5236');
+  },
+  // cable reel lying on its side, half unwound
+  spool(g, v) {
+    shade(g, 16, 8); const w = 14; oval(g, 0, 1, w, 6, '#6b543a', INK, 2); poly(g, [[-9, -14], [9, -14], [9, 0], [-9, 0]], lin(g, -9, 0, 9, 0, '#5a6467', '#3b4346', '#22282a'), INK, 1.6);
+    for (let y = -11; y < 1; y += 2.6) { g.strokeStyle = 'rgba(10,12,13,0.7)'; g.lineWidth = 1; g.beginPath(); g.ellipse(0, y, 9, 2.4, 0, 0, Math.PI); g.stroke(); }
+    g.beginPath(); g.ellipse(0, -16, w, 6.4, 0, 0, TAU); g.moveTo(w, -16); g.lineTo(w, -13); g.ellipse(0, -13, w, 6.4, 0, 0, Math.PI); g.lineTo(-w, -16); g.fillStyle = '#7a6143'; g.fill(); g.strokeStyle = INK; g.lineWidth = 1.8; g.stroke(); oval(g, 0, -16, w, 6.4, lin(g, -w, -20, w, -12, '#bca27c', '#8c7251'), INK, 1.8);
+    for (const x of [-6, 0, 6]) stroke(g, 'rgba(60,42,24,0.6)', 1, [x, -21.4 + Math.abs(x) * 0.12], [x, -10.8 - Math.abs(x) * 0.12]); oval(g, 0, -16, 3.2, 1.7, '#16191a', '#4d3b28', 1);
+    if (v) { g.beginPath(); g.moveTo(-w + 1, -17); g.quadraticCurveTo(-8, -23.5, 1, -21.6); g.quadraticCurveTo(-1, -17, -7, -15.6); g.quadraticCurveTo(-11, -14.6, -w + 1, -17); g.fillStyle = '#dfe6e6'; g.fill(); }
+    if (v < 2) { g.strokeStyle = INK; g.lineWidth = 3.6; g.beginPath(); g.moveTo(8, -3); g.bezierCurveTo(18, -3, 11, 7, 20, 5); g.stroke(); g.strokeStyle = '#5a6467'; g.lineWidth = 1.8; g.stroke(); }
+  },
   // fuel can: the one round red thing on every floor, with a yellow flame on it
   can(g) {
     shade(g, 14, 8); const w = 10.5;
@@ -1297,7 +1555,7 @@ const ART = {
     oval(g, 0, -19, w, 4.4, lin(g, -w, 0, w, 0, '#ffae86', '#d84a2e', '#a02a1b'), INK, 1.8); oval(g, 0, -19, w - 3, 2.7, '#8d2318', '#5a130d', 1); poly(g, [[-3, -20], [-3, -26], [3, -26], [3, -20]], '#59606b', INK, 1.4); oval(g, 0, -26, 3, 1.3, '#a9b2bd', INK, 1);
   },
 };
-const propSprite = (q, floor) => { const sea = q.k === 'crate' && floor === 2, v = q.v % 3; return sprite(q.k + v + (sea ? 's' : ''), 56, 60, 28, 44, g => ART[q.k](g, v, sea)); };
+const propSprite = (q, floor) => { const sea = q.k === 'crate' && floor === 2, snow = q.k === 'crate' && floor === 3, v = q.v % 3; return sprite(q.k + v + (sea ? 's' : snow ? 'n' : ''), 56, 60, 28, 44, g => ART[q.k](g, v, sea, snow)); };
 const litter = (kind, v) => sprite('litter' + kind + v, 60, 40, 30, 20, g => { let s = 7 + v * 31; const R = () => (s = s * 16807 % 2147483647) / 2147483647; oval(g, 0, 2, 17, 8, 'rgba(0,0,0,0.22)'); if (kind === 'can') { const k = g.createRadialGradient(0, 0, 2, 0, 0, 20); k.addColorStop(0, 'rgba(10,6,4,0.75)'); k.addColorStop(1, 'rgba(10,6,4,0)'); g.fillStyle = k; g.beginPath(); g.ellipse(0, 1, 27, 18, 0, 0, TAU); g.fill(); } for (let i = 0; i < 9; i++) { const [c, d, b] = BITS[kind][i % 3]; g.save(); g.translate((R() - 0.5) * 36, (R() - 0.5) * 16 + 2); g.rotate(R() * TAU); g.scale(0.9, 0.7); bitShape(g, b, c, d); g.restore(); } });
 function bitShape(g, s, c, d) {
   if (s === 'plank') poly(g, [[-6, -1.8], [5, -2.2], [7, 0.5], [4, 2], [-6, 1.6]], c, d, 1); else if (s === 'corner') poly(g, [[-4, -4], [4, -4], [4, -1.4], [-1.4, -1.4], [-1.4, 4], [-4, 4]], c, d, 1);
@@ -1390,6 +1648,7 @@ function plate(ctx, x, y, a, b) {
 // Above blocks and light: can glow, lamps on boxes, the kettle in flight, signs.
 function drawTop(ctx) {
   const room = G.room, run = G.run, c = carrier(room); if (!c || !run) return; const t = run.time, m = c.m, by = (q, d) => G.players.some(p => !p.downed && Math.hypot(p.x - q.x, p.y - q.y) < d);
+  for (const h of room.hazards) if (h.type === 'press') HZ.press.top(ctx, h);
   ctx.globalCompositeOperation = 'lighter'; const sp = sprite('canglow', 80, 80, 40, 40, g => glow(g, 0, 0, 40, '#ff7a35', 0.75));
   for (const q of c.list) if (q.k === 'can' && !q.b && inView(q.x, q.y)) { ctx.globalAlpha = q.f !== undefined ? 0.75 + 0.25 * Math.sin(t * 40) : 0.42 + 0.14 * Math.sin(t * 3 + q.x); stamp(ctx, sp, q.x, q.y - 12); if (q.f !== undefined) { ctx.globalAlpha = 1; const a = t * 30; for (let i = 0; i < 5; i++) stroke(ctx, i % 2 ? '#fff3c4' : HOT2, 1.6, [q.x, q.y - 27], [q.x + Math.cos(a + i * 1.26) * rand(5, 11), q.y - 27 + Math.sin(a + i * 1.26) * rand(5, 11)]); } }
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
@@ -1413,5 +1672,5 @@ function drawTop(ctx) {
   oval(ctx, k.x, k.y + 4, 11, 5, 'rgba(0,0,0,0.3)'); ctx.save(); ctx.translate(k.x, k.y - 26 + Math.sin(t * 3) * 3); ctx.rotate(Math.sin(t * 2.1) * 0.07 - (k.kick || 0) * 0.3 * (k.face || 1)); ctx.scale((k.face || 1) * 0.86, 0.86); drawKettle(ctx, t, { look: 1 }); ctx.restore();
 }
 
-G.rooms = { pick, hazards: HZ, layouts: COMBAT, special: SPECIAL, make, hazardPool: HAZARD_POOL, breakables: PROPS, moments: MOMENTS, update: pump, way };
+G.rooms = { places: 4, pick, hazards: HZ, layouts: COMBAT, special: SPECIAL, make, hazardPool: HAZARD_POOL, breakables: PROPS, moments: MOMENTS, update: pump, way };
 })();
