@@ -1116,7 +1116,7 @@ function fileInfo(n) {                                  // null: nothing there y
   const o = n === file ? save : readSave(n), d = peekRun(slotKey(n)) || peekRun(runKey(n));
   if (!d && !(o && o.loops > 0)) return null;
   const q = o || {}, f = q.feats && q.feats.done;
-  return { n, loops: q.loops || 0, wins: q.wins || 0, best: q.bestFloor || 0, unlocks: f && typeof f === 'object' ? Object.keys(f).length : 0, when: Math.max(q.when || 0, d ? d.when || 0 : 0), looks: q.looks || null, coop: q.players === 2, run: d ? d.run : null, players: d ? d.players : null };
+  return { n, loops: q.loops || 0, wins: q.wins || 0, best: q.bestFloor || 0, unlocks: f && typeof f === 'object' ? Object.keys(f).length : 0, when: Math.max(q.when || 0, d ? d.when || 0 : 0), looks: q.looks || null, coop: q.players === 2, run: d ? Object.assign(d.run, { floorNo: floorNo(d.run) }) : null, players: d ? d.players : null };
 }
 function readFiles() { S.slots = FILES.map(fileInfo); S.confirm = 0; S.menu = null; }
 function openFiles() { S.savesFrom = 'title'; S.saveMode = 'files'; readFiles(); S.screen = 'saves'; S.menuSel = file - 1; }
