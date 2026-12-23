@@ -1,0 +1,70 @@
+# LOOPBORN: project guide
+
+LOOPBORN (working title) is a top-down 2D twin-stick bullet-hell roguelite with a time loop, for one player
+or two on the same screen. It is plain browser JavaScript with Canvas 2D and no build step, and it also ships as a Windows .exe.
+
+**Read next:** `docs/STATUS.md` (what is done, what is left, known problems), then `src/CONTRACT.md` (how the files talk to each other).
+`README.md` has the controls and the .exe instructions.
+
+## Design decisions made by the project owner
+
+These are settled. Don't reopen them; build on them.
+
+- **Feel:** systems work like Returnal (time loop, dash, alt-fire, overheat timing, risky items, shops), but nothing is copied:
+  no Returnal names, enemies, bosses, maps, guns, text or art. "Very similar, not the same."
+- **Co-op:** optional, same screen only. No online play.
+- **Rooms:** big, with a scrolling camera. Never small rooms.
+- **Controls:** R2 fires. **Both** R1 and L2 are alt-fire. The right stick only overrides the aim; it never moves the camera.
+- **Aiming:** automatic, with manual override while the right stick is held or the mouse moves.
+- **Guns:** start with one, find the others. Each found gun rolls its own alt-fire. The guns are deliberately different from Returnal's.
+- **Melee:** yes. It also cuts bullets.
+- **Boxes:** one-high boxes are vaulted with a random animation (roll, hurdle or slide). Two-high and taller are solid cover. No bullet heights.
+- **Heroes:** sleek, human-sized **robots**, *not mechs*. Real animated characters with very smooth animation, never dots or blobs.
+  They must be **customizable** for each player.
+- **Items theme:** *Mods* are pure upside. *Glitched Mods* have a strong upside and a catch. *Faults* are temporary problems.
+  They are bought in the *Mod Shop*. All player-facing words come from `G.TERMS`.
+- **Co-op fairness:** a catch or a Fault only ever affects the player who carries it. Nothing bad may touch shared things
+  (enemy bullets, health drops, the echo wallet). `tools/coop-fairness.js` checks this.
+- **Story:** light and fun, with a clear goal the players are trying to reach. Not deep or heavy.
+- **Saving:** manual saves in slots. Loading or dying never deletes a save. (There is also a hidden crash backup.)
+- **Achievements** unlock new items and customization pieces.
+- **Delivery:** a Windows .exe. It must not crash.
+
+## Working style the owner wants
+
+- Act as the lead developer: use subagents for separate areas (characters, monsters, rooms, lighting, story and so on), and keep moving.
+- Show real in-game screenshots as soon as something is made. Say clearly when something in a picture is a stand-in.
+- Make sensible choices without stopping to ask about small things.
+
+## Running and checking
+
+```bash
+npm start                              # desktop window (after npm install)
+for f in src/*.js; do node --check $f; done
+node tools/playthrough.js 1 1          # a bot plays: <co-op 0|1> <runs>
+```
+
+Or open `index.html` in a browser. The tools need Playwright (preinstalled in Claude Code cloud sessions). Pictures go to `shots/`, which is not committed.
+
+| Tool | Checks |
+|---|---|
+| `playthrough.js <coop> <runs>` | Full loops by a bot: crashes, stalls, bad numbers |
+| `aim.js` | Auto-aim, manual override, fire and alt-fire buttons |
+| `saves.js`, `slots.js` | Automatic backup, damaged saves, the three manual slots |
+| `vault.js` | Vaulting low boxes, never crossing tall ones |
+| `coop-doors.js` | The partner is brought along through doors |
+| `coop-fairness.js` | No item's catch reaches the partner |
+| `guns.js`, `items.js` | Every gun, alt-fire and item |
+| `perf.js` | Drawing cost per part |
+| `screenshots.js [floors]`, `shop-shot.js` | Pictures of real play |
+
+In the browser console, `G._dbg` exposes the game's insides (`newRun`, `startFloor`, `enterRoom`, `step`, `render`, `players`, `run`, `S`, ...).
+
+## Rules for the code
+
+- Each file in `src/` owns one area (see `src/CONTRACT.md`). Every visual module is optional: `core.js` has a plain fallback, so a missing
+  or broken module must never stop the game.
+- Saved games store item and gun **ids**. Never rename ids (some, such as `gutvine`, no longer match the display name). Change `name` instead.
+- `p.overclockT`, `p.oh`, `p.meleeCd`, `p.altCd` and `p.dashT` are read by items. Don't rename them.
+- Everything is drawn and synthesised in code; there are no image or sound files. Keep it original.
+- Every push to a `claude/**` branch builds the .exe on GitHub (Actions → Build Windows exe → LOOPBORN-windows).

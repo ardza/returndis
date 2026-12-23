@@ -1,0 +1,6 @@
+const { chromium } = require('playwright');
+const SHOTS = require('path').join(__dirname, '../shots/'); require('fs').mkdirSync(SHOTS, { recursive: true });
+(async () => { const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1200, height: 800 }, deviceScaleFactor: 2 }); p.on('pageerror', e => console.log('PAGEERR', e.message)); p.on('console', m => m.type() === 'error' && !/ERR_FILE/.test(m.text()) && console.log('ERR', m.text().slice(0, 400)));
+ await p.goto('file://' + require('path').join(__dirname, '../index.html'), { waitUntil: 'load' }); await p.waitForTimeout(500); await p.evaluate(() => { window.requestAnimationFrame = () => 0; });
+ for (const f of (process.argv[2] || '0,1,2').split(',').map(Number)) { await p.evaluate(f => { const d = G._dbg; d.S.coop = f !== 2; d.newRun(); d.startFloor(f); const R = [...d.run.map.rooms.values()].filter(r => r.type === 'combat'); d.enterRoom(R[1], 's'); let c = 0; for (let i = 0; i < 330; i++) { for (const q of d.players) { q.inv = 0; q.hp = Math.max(q.hp, 60); } d.mouse.down = i > 60 && i % 200 < 150; d.keys.KeyW = i < 70; d.keys.KeyD = i > 90 && i < 140; for (const e of G.enemies) e.hp = Math.max(e.hp, 40); d.step(1 / 60); } if (G._dbg.S.screen !== 'play') return; d.render(); }, f); await p.screenshot({ path: SHOTS + `floor${f}.png` }); }
+ await b.close(); })();

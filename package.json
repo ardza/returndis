@@ -34,7 +34,6 @@
       "src/**",
       "!src/**/*.md",
       "desktop/**",
-      "!desktop/BUILDING.md",
       "assets/**"
     ],
     "win": {

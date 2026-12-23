@@ -1,6 +1,12 @@
 // LOOPBORN — enemies.js
 // Regular enemy types, per-floor spawn pools and the three floor bosses.
 // Registers into G.ENEMIES, G.POOLS and G.BOSSES (see src/CONTRACT.md).
+//
+// Art: creatures are drawn in the game's 3/4 view as light 3D skeletons
+// (joints in x, y, z; projected with sx = x, sy = y * 0.6 - z; parts depth
+// sorted) with shaded, outlined forms lit from the upper left. Animation state
+// lives in `e.an` and is advanced in update(); draw() only reads it.
+// e.x, e.y is always the ground collision centre; bullets spawn there.
 (() => {
   'use strict';
   const G = window.G;
@@ -10,8 +16,9 @@
 
   const TAU = Math.PI * 2;
   const MAX_BULLETS = 350; // soft cap: patterns skip volleys past this
+  const FIRE_RANGE = 620; // regular enemies hold fire beyond this distance
 
-  // Enemy palette: warm / pink / magenta / gold so it never reads as player fire (cyan/mint).
+  // Bullet / glow palette: warm, pink, magenta, gold, so it never reads as player fire (cyan/mint).
   const C = {
     pink: '#ff5c8a',
     orange: '#ff8a3d',
@@ -36,6 +43,7 @@
   const rnd = (a, b) => a + Math.random() * (b - a);
   const pick = (arr) => arr[(Math.random() * arr.length) | 0];
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+  const lerp = (a, b, k) => a + (b - a) * k;
 
   function aimAt(e, t) {
     t = t || G.target(e);
@@ -48,10 +56,21 @@
   function room(n) {
     return !G.ebul || G.ebul.length + n <= MAX_BULLETS;
   }
+  // Regular enemies only shoot when their target is roughly on screen.
+  function inRange(e) {
+    return distTo(e, G.target(e)) < FIRE_RANGE;
+  }
   function livePlayers() {
     const all = G.players || [];
     const up = all.filter((p) => !p.downed);
     return up.length ? up : all;
+  }
+  function playersCenter() {
+    const ps = livePlayers();
+    let x = 0, y = 0;
+    for (const p of ps) { x += p.x; y += p.y; }
+    const n = ps.length || 1;
+    return { x: x / n, y: y / n };
   }
   function nearestPlayerDist(x, y) {
     let d = Infinity;
@@ -70,26 +89,34 @@
       y: clamp(y, G.T + m, G.H - G.T - m),
     };
   }
-  // Random free interior point, optionally away from players.
-  function randPoint(margin, minPlayerDist) {
+  // Random free point inside a box around (cx, cy), preferably away from players.
+  function pointNear(cx, cy, rx, ry, margin, minPlayerDist) {
     minPlayerDist = minPlayerDist || 0;
+    let best = null, bestD = -1;
     for (let i = 0; i < 14; i++) {
-      const x = rnd(G.T + margin, G.W - G.T - margin);
-      const y = rnd(G.T + margin, G.H - G.T - margin);
-      if (G.inObstacle(x, y, margin)) continue;
-      if (minPlayerDist && i < 10 && nearestPlayerDist(x, y) < minPlayerDist) continue;
-      return { x, y };
+      const p = inside(cx + rnd(-rx, rx), cy + rnd(-ry, ry), margin);
+      if (G.inObstacle(p.x, p.y, margin)) continue;
+      const d = nearestPlayerDist(p.x, p.y);
+      if (d >= minPlayerDist) return p;
+      if (d > bestD) { bestD = d; best = p; }
     }
-    return { x: G.W / 2, y: G.H / 2 };
+    return best || inside(cx, cy, margin);
   }
 
   // ------------------------------------------------------------------
   // Movement helpers (all work through e.vx/e.vy; core integrates)
   // ------------------------------------------------------------------
+  // Roam between points near the target; close in quickly when far away.
   function wander(e, dt, speed, minPlayerDist) {
+    const t = G.target(e);
     e.wt = (e.wt || 0) - dt;
+    if (distTo(e, t) > 560) {
+      G.steer(e, t.x, t.y, speed * 1.8 + 40, dt);
+      e.wx = null;
+      return;
+    }
     if (e.wx == null || e.wt <= 0 || e.hitWall || Math.hypot(e.wx - e.x, e.wy - e.y) < 16) {
-      const p = randPoint(e.r + 20, minPlayerDist);
+      const p = pointNear(t.x, t.y, 380, 260, e.r + 20, minPlayerDist);
       e.wx = p.x;
       e.wy = p.y;
       e.wt = rnd(1.5, 3.5);
@@ -106,7 +133,7 @@
     dy /= d;
     const s = strafe || 0;
     const p = inside(t.x + dx * want - dy * s, t.y + dy * want + dx * s, e.r + 6);
-    G.steer(e, p.x, p.y, speed, dt);
+    G.steer(e, p.x, p.y, d > 600 ? speed * 1.8 + 30 : speed, dt);
   }
   function brake(e, dt, k) {
     const f = Math.exp(-(k || 6) * dt);
@@ -148,18 +175,458 @@
   }
 
   // ------------------------------------------------------------------
-  // Drawing helpers
+  // Animation rig
   // ------------------------------------------------------------------
-  // Additive glow sprite. Radius bucketed so the core sprite cache stays small.
-  function glow(ctx, col, x, y, r, scale, alpha) {
-    const R = Math.max(4, Math.round(r / 4) * 4);
-    const spr = G.glow(col, R);
-    const s = 3 * R * (scale || 1) * (r / R);
+  // an.face  smoothed body heading       an.look  smoothed eye direction
+  // an.mv    smoothed travel direction    an.spd   smoothed ground speed (px/s)
+  // an.gait  stride phase (distance / stride, so feet match ground speed)
+  // an.ant   anticipation 0..1 (eased toward an.antT, set by the AI before attacks)
+  // an.aux   second eased channel per creature (crouch, tuck, coil...)
+  // an.rec   recoil spring (kick() sets it; damped oscillation back to 0)
+  // an.sq    stretch from speed
+  // an.ch[]  spring-lagged 3D chains (tails, tendrils, vines, roots) in world coords
+  function A(e) {
+    if (!e.an) {
+      const f = e.face || 0;
+      e.an = {
+        face: f, look: f, mv: f, spd: 0, gait: 0, sq: 0, ant: 0, antT: 0, aux: 0, auxT: 0,
+        rec: 0, rv: 0, px: e.x, py: e.y, t: (e.seed || 0) * 1.7, ch: [],
+      };
+    }
+    return e.an;
+  }
+  function animate(e, dt, o) {
+    const an = A(e);
+    an.t += dt;
+    const dx = e.x - an.px;
+    const dy = e.y - an.py;
+    an.px = e.x;
+    an.py = e.y;
+    let d = Math.hypot(dx, dy);
+    if (d > 80) d = 0; // teleport: don't count as movement
+    const sp = dt > 0 ? d / dt : 0;
+    an.spd += (sp - an.spd) * Math.min(1, dt * 8);
+    if (d > 0.05) an.mv = lerpAng(an.mv, Math.atan2(dy, dx), Math.min(1, dt * 10));
+    an.gait += d / (o.stride || 30);
+    const ft = o.face != null ? o.face : aimAt(e);
+    an.face = lerpAng(an.face, ft, Math.min(1, dt * (o.turn || 6)));
+    an.look = lerpAng(an.look, aimAt(e), Math.min(1, dt * 12));
+    an.ant += (an.antT - an.ant) * Math.min(1, dt * (o.antRate || 9));
+    an.aux += (an.auxT - an.aux) * Math.min(1, dt * (o.auxRate || 9));
+    // semi-implicit damped spring for recoil (slight overshoot = jiggle)
+    an.rv += (-220 * an.rec - 15 * an.rv) * dt;
+    an.rec += an.rv * dt;
+    const st = clamp(an.spd / (o.sref || 500), 0, 0.3);
+    an.sq += (st - an.sq) * Math.min(1, dt * 10);
+  }
+  function kick(e, k) {
+    const an = A(e);
+    if (k > an.rec) {
+      an.rec = k;
+      an.rv = 0;
+    }
+  }
+  // Local body space (a = forward, b = right, z = up) -> world point (absolute x, y; z height).
+  function wpt(e, a, b, z) {
+    const f = e.an.face, c = Math.cos(f), s = Math.sin(f);
+    return { x: e.x + a * c - b * s, y: e.y + a * s + b * c, z };
+  }
+  // Follow-the-leader 3D chain with springy relaxation toward a rest direction.
+  // o: { n, seg (x e.r), stiff, wig (yaw), wigP (pitch), freq, curl (yaw/seg), curlP (pitch/seg), floor }
+  function chain(e, i, o, ax, ay, az, yaw, pitch, dt, ph, wigMul) {
+    const an = A(e);
+    const seg = o.seg * e.r;
+    const floor = o.floor == null ? 1 : o.floor;
+    let c = an.ch[i];
+    if (!c || c.length !== o.n + 1) {
+      c = an.ch[i] = [];
+      for (let k = 0; k <= o.n; k++) {
+        c.push({
+          x: ax + Math.cos(yaw) * Math.cos(pitch) * seg * k,
+          y: ay + Math.sin(yaw) * Math.cos(pitch) * seg * k,
+          z: Math.max(floor, az + Math.sin(pitch) * seg * k),
+        });
+      }
+    }
+    c[0].x = ax;
+    c[0].y = ay;
+    c[0].z = az;
+    const kk = Math.min(1, o.stiff * dt);
+    const wm = wigMul == null ? 1 : wigMul;
+    const fr = o.freq || 3;
+    for (let k = 1; k <= o.n; k++) {
+      const q = c[k - 1], p = c[k];
+      const yw = yaw + (o.curl || 0) * k + (o.wig || 0) * wm * Math.sin(an.t * fr - k * 0.7 + (ph || 0));
+      const pt = pitch + (o.curlP || 0) * k + (o.wigP || 0) * wm * Math.sin(an.t * fr * 0.8 - k * 0.6 + (ph || 0) + 1.3);
+      const cp = Math.cos(pt);
+      p.x += (q.x + Math.cos(yw) * cp * seg - p.x) * kk;
+      p.y += (q.y + Math.sin(yw) * cp * seg - p.y) * kk;
+      p.z += (q.z + Math.sin(pt) * seg - p.z) * kk;
+      const dx = p.x - q.x, dy = p.y - q.y, dz = p.z - q.z;
+      const d = Math.hypot(dx, dy, dz) || 1;
+      p.x = q.x + (dx / d) * seg;
+      p.y = q.y + (dy / d) * seg;
+      p.z = Math.max(floor, q.z + (dz / d) * seg);
+    }
+    return c;
+  }
+  function blink(e) {
+    const ph = (A(e).t + (e.seed || 0) * 0.73) % 4.3;
+    return ph < 0.16 ? Math.abs(ph / 0.08 - 1) : 1;
+  }
+  // Two-bone IK with the knee bending upward, in the vertical plane hip -> foot.
+  function ik(h, f, l1, l2) {
+    const hx = f.x - h.x, hy = f.y - h.y, hz = f.z - h.z;
+    const dh = Math.hypot(hx, hy) || 1e-3;
+    const d = Math.min(Math.hypot(dh, hz), (l1 + l2) * 0.999);
+    const a = Math.atan2(hz, dh) + Math.acos(clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1));
+    const ca = Math.cos(a) * l1;
+    return { x: h.x + (hx / dh) * ca, y: h.y + (hy / dh) * ca, z: h.z + Math.sin(a) * l1 };
+  }
+  function taper(n, w0, w1) {
+    const out = [];
+    for (let i = 0; i < n; i++) out.push(w0 + ((w1 - w0) * i) / Math.max(1, n - 1));
+    return out;
+  }
+
+  // ------------------------------------------------------------------
+  // 3/4-view renderer
+  // Parts are queued (ellipsoids, tubes, shaded polygons, eyes, custom),
+  // depth-sorted by y + 0.6 z, then painted back to front.
+  // ------------------------------------------------------------------
+  const VY = 0.6;
+  const LIGHT = (() => { const x = -0.45, y = -0.5, z = 0.74, l = Math.hypot(x, y, z); return [x / l, y / l, z / l]; })();
+  let FL = 0; // hit-flash amount for the creature being drawn (0..1)
+
+  function rgbOf(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function mixA(a, b, t) {
+    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  }
+  const rgbS = (c) => `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`;
+
+  // Material: base colour plus derived light, shadow, outline and 6 shade levels.
+  const MAT = {};
+  function mat(hex) {
+    let m = MAT[hex];
+    if (m) return m;
+    const c = rgbOf(hex), W = [255, 244, 236], K = [8, 5, 14];
+    const lite = mixA(c, W, 0.38), dark = mixA(K, c, 0.42), line = mixA(K, c, 0.16);
+    m = MAT[hex] = { base: hex, lite: rgbS(lite), dark: rgbS(dark), line: rgbS(line), flash: rgbS(mixA(c, W, 0.75)), lv: [], spr: null };
+    for (let i = 0; i < 6; i++) m.lv.push(rgbS(mixA(dark, mixA(c, W, 0.18), i / 5)));
+    return m;
+  }
+  // Shaded ball sprite (outlined), stretched into ellipsoids at draw time.
+  function ballSprite(m) {
+    if (m.spr) return m.spr;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 64;
+    const g = cv.getContext('2d');
+    const grd = g.createRadialGradient(32, 31, 0, 32, 32, 30);
+    grd.addColorStop(0, m.lite);
+    grd.addColorStop(0.5, m.base);
+    grd.addColorStop(0.92, m.dark);
+    grd.addColorStop(1, m.dark);
+    g.fillStyle = grd;
+    g.beginPath();
+    g.arc(32, 32, 30, 0, TAU);
+    g.fill();
+    g.strokeStyle = m.line;
+    g.lineWidth = 3;
+    g.stroke();
+    return (m.spr = cv);
+  }
+  let WHITE = null, SPEC = null;
+  function fxSprites() {
+    if (WHITE) return;
+    WHITE = document.createElement('canvas');
+    WHITE.width = WHITE.height = 64;
+    let g = WHITE.getContext('2d');
+    g.fillStyle = '#fff';
+    g.beginPath();
+    g.arc(32, 32, 31, 0, TAU);
+    g.fill();
+    SPEC = document.createElement('canvas');
+    SPEC.width = SPEC.height = 32;
+    g = SPEC.getContext('2d');
+    const grd = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+    grd.addColorStop(0, 'rgba(255,255,255,0.75)');
+    grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 32, 32);
+  }
+  // Soft additive halo (no white core), cached per colour.
+  const HALO = new Map();
+  function halo(ctx, col, x, y, R, alpha) {
+    let c = HALO.get(col);
+    if (!c) {
+      c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const g = c.getContext('2d');
+      const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      grd.addColorStop(0, G.hexA(col, 0.32));
+      grd.addColorStop(0.4, G.hexA(col, 0.14));
+      grd.addColorStop(1, G.hexA(col, 0));
+      g.fillStyle = grd;
+      g.fillRect(0, 0, 64, 64);
+      HALO.set(col, c);
+    }
+    const gco = ctx.globalCompositeOperation, ga = ctx.globalAlpha;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = ga * clamp(alpha == null ? 1 : alpha, 0, 1);
+    ctx.drawImage(c, x - R, y - R, 2 * R, 2 * R);
+    ctx.globalCompositeOperation = gco;
+    ctx.globalAlpha = ga;
+  }
+
+  // --- draw queue ---
+  const Q = [];
+  let RE = null, RC = 1, RS = 0;
+  function rig(ctx, e, face) {
+    RE = e;
+    RC = Math.cos(face);
+    RS = Math.sin(face);
+    Q.length = 0;
+    FL = clamp((e.flash || 0) / 0.07, 0, 1);
+    fxSprites();
+  }
+  // Local (forward, right, up) -> offset from the creature's ground centre.
+  function L(a, b, z) {
+    return { x: a * RC - b * RS, y: a * RS + b * RC, z };
+  }
+  // World chain point -> offset.
+  function off(p) {
+    return { x: p.x - RE.x, y: p.y - RE.y, z: p.z };
+  }
+  const SX = (p) => RE.x + p.x;
+  const SY = (p) => RE.y + p.y * VY - p.z;
+  const DEP = (p) => p.y + 0.6 * p.z;
+  function add3(p, v, k) {
+    return { x: p.x + v.x * k, y: p.y + v.y * k, z: p.z + v.z * k };
+  }
+
+  // Ellipsoid with semi-axes a (along yaw/pitch), b (sideways), c (up).
+  // o.glow: colour for an emissive part; o.bias: depth bias.
+  function ell(p, a, b, c, yaw, pitch, m, o) {
+    const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch || 0), sp = Math.sin(pitch || 0);
+    const u0 = a * cp * cy, u1 = a * cp * sy * VY - a * sp;
+    const v0 = -b * sy, v1 = b * cy * VY;
+    const w0 = -c * sp * cy, w1 = -c * sp * sy * VY - c * cp;
+    const sxx = u0 * u0 + v0 * v0 + w0 * w0;
+    const syy = u1 * u1 + v1 * v1 + w1 * w1;
+    const sxy = u0 * u1 + v0 * v1 + w0 * w1;
+    const tr = (sxx + syy) / 2, df = Math.sqrt(((sxx - syy) / 2) ** 2 + sxy * sxy);
+    Q.push({
+      k: 0, d: DEP(p) + ((o && o.bias) || 0), x: SX(p), y: SY(p),
+      rx: Math.sqrt(tr + df), ry: Math.sqrt(Math.max(tr - df, 0.25)), rot: 0.5 * Math.atan2(2 * sxy, sxx - syy),
+      m, glow: o && o.glow,
+    });
+  }
+  // Round tube through 3D offsets with per-point diameters.
+  function tube(pts, ws, m, bias) {
+    const sp = [];
+    let d = 0;
+    for (const p of pts) {
+      sp.push(SX(p), SY(p));
+      d += DEP(p);
+    }
+    Q.push({ k: 1, d: d / pts.length + (bias || 0), pts: sp, ws, m });
+  }
+  // Flat shaded polygon (petals, wings, jaws). Shade comes from its normal vs. the light.
+  function poly(pts, m, bias, lw) {
+    const a = pts[0], b = pts[(pts.length / 3) | 0], c = pts[((pts.length * 2) / 3) | 0];
+    const ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const nl = Math.hypot(nx, ny, nz) || 1;
+    nx /= nl; ny /= nl; nz /= nl;
+    if (ny + 0.6 * nz < 0) { nx = -nx; ny = -ny; nz = -nz; } // the face we see
+    const lit = clamp(0.25 + 0.75 * (nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2]), 0, 1);
+    const sp = [];
+    let d = 0;
+    for (const p of pts) {
+      sp.push(SX(p), SY(p));
+      d += DEP(p);
+    }
+    Q.push({ k: 2, d: d / pts.length + (bias || 0), pts: sp, fill: m.lv[Math.round(lit * 5)], m, lw: lw == null ? 1.8 : lw });
+  }
+  // Eye on a surface with outward normal n (offset vector); hidden when facing away.
+  function eye(p, r, n, col, open) {
+    const vis = n.y + 0.6 * n.z;
+    if (vis < -0.15) return;
+    Q.push({ k: 3, d: DEP(p) + r * 2, x: SX(p), y: SY(p), r, col, open: open == null ? 1 : open, fs: clamp(0.45 + vis, 0.45, 1) });
+  }
+  function custom(d, fn) {
+    Q.push({ k: 4, d, fn });
+  }
+
+  function paint(ctx) {
+    Q.sort((a, b) => a.d - b.d);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const ga = ctx.globalAlpha;
+    const lk = RE.an ? RE.an.look : 0;
+    for (const it of Q) {
+      if (it.k === 0) {
+        if (it.glow) halo(ctx, it.glow, it.x, it.y, Math.max(it.rx, it.ry) * 3.2, 0.9);
+        ctx.save();
+        ctx.translate(it.x, it.y);
+        ctx.rotate(it.rot);
+        ctx.drawImage(ballSprite(it.m), -it.rx, -it.ry, 2 * it.rx, 2 * it.ry);
+        if (FL > 0) {
+          ctx.globalAlpha = ga * 0.5 * FL;
+          ctx.drawImage(WHITE, -it.rx, -it.ry, 2 * it.rx, 2 * it.ry);
+        }
+        ctx.restore();
+        // specular highlight stays upper-left whatever the part's rotation
+        const c = Math.cos(it.rot), s = Math.sin(it.rot);
+        const ex = Math.sqrt(it.rx * it.rx * c * c + it.ry * it.ry * s * s);
+        const ey = Math.sqrt(it.rx * it.rx * s * s + it.ry * it.ry * c * c);
+        const hr = Math.min(ex, ey) * 0.55;
+        ctx.globalAlpha = ga * (it.glow ? 0.8 : 0.45);
+        ctx.drawImage(SPEC, it.x - ex * 0.36 - hr, it.y - ey * 0.42 - hr, 2 * hr, 2 * hr);
+        ctx.globalAlpha = ga;
+      } else if (it.k === 1) {
+        const P = it.pts, ws = it.ws, n = P.length / 2, m = it.m;
+        const seg = (style, wk, add, ox, oy) => {
+          ctx.strokeStyle = style;
+          for (let i = 0; i < n - 1; i++) {
+            const w = (ws[i] + ws[i + 1]) / 2;
+            ctx.lineWidth = w * wk + add;
+            ctx.beginPath();
+            ctx.moveTo(P[i * 2] + ox * w, P[i * 2 + 1] + oy * w);
+            ctx.lineTo(P[i * 2 + 2] + ox * w, P[i * 2 + 3] + oy * w);
+            ctx.stroke();
+          }
+        };
+        seg(m.line, 1, 3, 0, 0);
+        seg(m.base, 1, 0, 0, 0);
+        seg(m.dark, 0.36, 0, 0.16, 0.2);
+        seg(m.lite, 0.26, 0, -0.16, -0.2);
+        if (FL > 0) {
+          ctx.globalAlpha = ga * 0.5 * FL;
+          seg('#fff', 1, 0, 0, 0);
+          ctx.globalAlpha = ga;
+        }
+      } else if (it.k === 2) {
+        const P = it.pts;
+        ctx.beginPath();
+        ctx.moveTo(P[0], P[1]);
+        for (let i = 2; i < P.length; i += 2) ctx.lineTo(P[i], P[i + 1]);
+        ctx.closePath();
+        ctx.fillStyle = it.fill;
+        ctx.fill();
+        if (FL > 0) {
+          ctx.globalAlpha = ga * 0.5 * FL;
+          ctx.fillStyle = '#fff';
+          ctx.fill();
+          ctx.globalAlpha = ga;
+        }
+        if (it.lw) {
+          ctx.strokeStyle = it.m.line;
+          ctx.lineWidth = it.lw;
+          ctx.stroke();
+        }
+      } else if (it.k === 3) {
+        const r = it.r, op = it.open;
+        halo(ctx, it.col, it.x, it.y, r * 4, 0.55);
+        ctx.beginPath();
+        ctx.ellipse(it.x, it.y, r * it.fs, r * op, 0, 0, TAU);
+        ctx.fillStyle = mat(it.col).flash;
+        ctx.fill();
+        ctx.strokeStyle = '#120812';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        if (op > 0.25) {
+          const px = it.x + Math.cos(lk) * r * 0.4 * it.fs, py = it.y + Math.sin(lk) * r * 0.25 * op;
+          ctx.beginPath();
+          ctx.ellipse(px, py, r * 0.45 * it.fs, r * 0.55 * op, 0, 0, TAU);
+          ctx.fillStyle = '#16050f';
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(px - r * 0.16, py - r * 0.2, Math.max(0.8, r * 0.16), 0, TAU);
+          ctx.fillStyle = '#fff';
+          ctx.fill();
+        }
+      } else {
+        it.fn(ctx);
+      }
+    }
+    Q.length = 0;
+  }
+  // Soft ground shadow at the collision centre (shrinks with height).
+  function shadow(ctx, e, R, lift) {
+    const k = clamp(1 - (lift || 0) / 160, 0.5, 1);
+    ctx.fillStyle = `rgba(0,0,0,${(0.34 * k).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(e.x, e.y + 2, R * k, R * 0.5 * k, 0, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = `rgba(0,0,0,${(0.22 * k).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(e.x, e.y + 2, R * 0.6 * k, R * 0.3 * k, 0, 0, TAU);
+    ctx.fill();
+  }
+  // Dash warning lane on the ground: thin translucent wedge tapering to the landing
+  // point, with chevrons drifting along it. k = wind-up progress 0..1.
+  function drawLane(ctx, x1, y1, x2, y2, k, col, w, t) {
+    const dx = x2 - x1, dy = y2 - y1, d = Math.hypot(dx, dy) || 1;
+    const ux = dx / d, uy = dy / d, nx = -uy, ny = ux;
+    const pulse = 0.65 + 0.35 * Math.sin(t * 16);
+    const w0 = w * 0.5, w1 = 1.5 + w * 0.12;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = alpha == null ? 1 : alpha;
-    ctx.drawImage(spr, x - s, y - s, 2 * s, 2 * s);
+    ctx.beginPath();
+    ctx.moveTo(x1 + nx * w0, y1 + ny * w0);
+    ctx.lineTo(x2 + nx * w1, y2 + ny * w1);
+    ctx.lineTo(x2 - nx * w1, y2 - ny * w1);
+    ctx.lineTo(x1 - nx * w0, y1 - ny * w0);
+    ctx.closePath();
+    ctx.fillStyle = G.hexA(col, (0.05 + 0.11 * k) * pulse);
+    ctx.fill();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = G.hexA(col, (0.2 + 0.35 * k) * pulse);
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    ctx.lineWidth = 1.6;
+    for (let i = 0; i < 4; i++) {
+      const f = (t * 1.4 + i / 4) % 1;
+      const px = x1 + dx * f, py = y1 + dy * f;
+      const s = lerp(w0, w1, f) * 0.8 + 2;
+      ctx.strokeStyle = G.hexA(col, (0.15 + 0.45 * k) * (1 - f * 0.6));
+      ctx.beginPath();
+      ctx.moveTo(px - ux * s * 0.6 + nx * s, py - uy * s * 0.6 + ny * s);
+      ctx.lineTo(px, py);
+      ctx.lineTo(px - ux * s * 0.6 - nx * s, py - uy * s * 0.6 - ny * s);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = G.hexA(col, (0.25 + 0.4 * k) * pulse);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(x2, y2, 4 + w * 0.3 * (1.6 - k), (4 + w * 0.3 * (1.6 - k)) * 0.6, 0, 0, TAU);
+    ctx.stroke();
     ctx.restore();
+  }
+  // Leaf-shaped 3D polygon from base point along direction d (unit offset vector),
+  // widening along s (unit side vector), with a cup lift along n.
+  function leaf(base, d, s, n, len, w, cup) {
+    const P = (t, k) => ({
+      x: base.x + d.x * len * t + s.x * w * k + n.x * cup * Math.sin(t * Math.PI),
+      y: base.y + d.y * len * t + s.y * w * k + n.y * cup * Math.sin(t * Math.PI),
+      z: base.z + d.z * len * t + s.z * w * k + n.z * cup * Math.sin(t * Math.PI),
+    });
+    return [P(0, -0.35), P(0.35, -0.9), P(0.7, -0.75), P(1, 0), P(0.7, 0.75), P(0.35, 0.9), P(0, 0.35)];
+  }
+
+  // ------------------------------------------------------------------
+  // Legacy flat (top-down) helpers, still used by the floor 1/2 creatures
+  // until they are rebuilt in the 3/4 rig.
+  // ------------------------------------------------------------------
+  function glow(ctx, col, x, y, r, scale, alpha) {
+    halo(ctx, col, x, y, r * 2.4 * (scale || 1), alpha == null ? 0.9 : alpha);
   }
   function polyPath(ctx, n, r, rot) {
     ctx.beginPath();
@@ -184,95 +651,103 @@
     ctx.beginPath();
     ctx.arc(x, y, r, 0, TAU);
   }
-  // Neon fill + stroke of the current path. Solid white when flashing.
+  // Dark saturated fill + bright rim of the current path, with a tinted hit flash.
   function neon(ctx, flash, col, fillA, lw) {
     lw = lw || 2.5;
-    if (flash) {
-      ctx.fillStyle = C.white;
-      ctx.fill();
-      ctx.strokeStyle = C.white;
-      ctx.lineWidth = lw;
-      ctx.stroke();
-      return;
-    }
-    ctx.fillStyle = G.hexA(col, fillA == null ? 0.22 : fillA);
+    const m = mat(col);
+    ctx.fillStyle = m.dark;
     ctx.fill();
+    ctx.fillStyle = G.hexA(col, (fillA == null ? 0.22 : fillA) * 0.8);
+    ctx.fill();
+    if (flash) {
+      const ga = ctx.globalAlpha;
+      ctx.globalAlpha = ga * 0.5;
+      ctx.fillStyle = m.flash;
+      ctx.fill();
+      ctx.globalAlpha = ga;
+    }
     ctx.strokeStyle = col;
     ctx.lineWidth = lw;
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-    ctx.lineWidth = lw * 0.4;
-    ctx.stroke();
-  }
-  // Dash telegraph: dashed line that thickens as k goes 0 -> 1, plus a landing ring.
-  function drawTele(ctx, x1, y1, x2, y2, k, col, w, t) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    const a = (0.25 + 0.6 * k) * (0.8 + 0.2 * Math.sin(t * 30));
-    ctx.strokeStyle = G.hexA(col, clamp(a, 0, 1));
-    ctx.lineWidth = w * (0.2 + 0.8 * k);
-    ctx.lineCap = 'round';
-    ctx.setLineDash([14, 10]);
-    ctx.lineDashOffset = -k * 90;
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = G.hexA(col, clamp(a + 0.2, 0, 1));
-    circlePath(ctx, x2, y2, w * 0.5 + (1 - k) * w);
-    ctx.stroke();
-    ctx.restore();
   }
 
   // ==================================================================
-  // REGULAR ENEMIES
+  // FLOOR 0 — THE VERDANT WRECK  (3/4-view creatures)
   // ==================================================================
 
-  // --- Sporeling (floor 0/1): strafes at mid range, aimed 3-way fan. ---
+  // --- Sporeling: hovering frilled spore-pod. Strafes at mid range; frills open, then an aimed 3-way fan. ---
+  const SPORE_TEN = { n: 5, seg: 0.38, stiff: 6, wig: 0.35, wigP: 0.15, freq: 4, floor: 2 };
+  const SPORE_M = { body: '#a8466a', frill: '#d2638a', ten: '#7c3a63' };
   G.ENEMIES.sporeling = {
     name: 'Sporeling', hp: 30, r: 12, speed: 75, color: C.pink, bc: C.pink, echo: 2,
     init(e) {
       e.cd = rnd(0.9, 1.8);
       e.sd = e.seed % 2 < 1 ? 1 : -1;
-      e.face = 0;
-      e.pulse = 0;
+      A(e);
     },
     update(e, dt, rate) {
+      const an = A(e);
       keepRange(e, dt, 210, 75, 70 * e.sd);
       if (e.hitWall) e.sd = -e.sd;
-      e.face = lerpAng(e.face, aimAt(e), Math.min(1, dt * 6));
-      if (e.pulse > 0) e.pulse -= dt;
       e.cd -= dt;
+      an.antT = clamp(1 - e.cd / 0.45, 0, 1);
       if (e.cd <= 0) {
-        e.cd = rnd(1.7, 2.1) / rate;
-        const n = e.elite ? 5 : 3;
-        if (room(n)) G.fan(e.x, e.y, aimAt(e), n, 0.22, 170, 7, C.pink);
-        e.pulse = 0.25;
+        if (!inRange(e)) e.cd = 0.4;
+        else {
+          e.cd = rnd(1.7, 2.1) / rate;
+          const n = e.elite ? 5 : 3;
+          if (room(n)) G.fan(e.x, e.y, aimAt(e), n, 0.22, 170, 7, C.pink);
+          kick(e, 1);
+        }
+      }
+      animate(e, dt, { turn: 6, stride: e.r * 1.4 });
+      const z = G.ENEMIES.sporeling.hover(e);
+      for (let i = 0; i < 3; i++) {
+        const p = wpt(e, -0.2 * e.r, (i - 1) * 0.35 * e.r, z - 0.55 * e.r);
+        chain(e, i, SPORE_TEN, p.x, p.y, p.z, an.face + Math.PI + (i - 1) * 0.35, -1.0, dt, i * 1.3);
       }
     },
+    hover(e) {
+      const an = A(e);
+      return e.r * 1.6 + Math.sin(an.t * 2.4) * e.r * 0.18 + an.rec * e.r * 0.25;
+    },
     draw(ctx, e) {
-      const r = e.r, t = e.t || 0, f = e.flash > 0;
-      glow(ctx, C.pink, e.x, e.y, r, 1 + Math.max(0, e.pulse || 0) * 2);
-      ctx.save();
-      ctx.translate(e.x, e.y);
-      ctx.save();
-      ctx.rotate(t * 1.6);
-      for (let i = 0; i < 4; i++) {
-        ctx.rotate(TAU / 4);
-        ctx.beginPath();
-        ctx.ellipse(r * 0.62, 0, r * 0.55, r * 0.3, 0, 0, TAU);
-        neon(ctx, f, C.pink, 0.25, 2);
+      const an = A(e), r = e.r, z = G.ENEMIES.sporeling.hover(e);
+      const MB = mat(SPORE_M.body), MF = mat(SPORE_M.frill), MT = mat(SPORE_M.ten), MG = mat(C.pink);
+      shadow(ctx, e, r * 0.95, z);
+      rig(ctx, e, an.face);
+      // body (stretches with speed, jiggles on recoil)
+      ell(L(0, 0, z), r * 0.82 * (1 + an.sq * 0.5 - an.rec * 0.08), r * 0.78, r * 0.74 * (1 + an.rec * 0.12), an.face, 0, MB);
+      // speckles
+      for (let k = 0; k < 3; k++) ell(L(-0.35 * r, (k - 1) * 0.35 * r, z + 0.55 * r), r * 0.11, r * 0.11, r * 0.06, an.face, 0, MF, { bias: 1 });
+      // frill petals: fold up around the body at rest, flare open to fire, snap shut on the shot
+      const open = clamp(0.15 + 0.85 * an.ant - an.rec * 0.6, -0.2, 1.1);
+      const up = L(0, 0, 1);
+      for (let k = 0; k < 4; k++) {
+        const a = Math.PI / 4 + (k * Math.PI) / 2 + Math.sin(an.t * 3 + k) * 0.08;
+        const tilt = lerp(1.15, 0.12, open);
+        const d = L(Math.cos(a) * Math.cos(tilt), Math.sin(a) * Math.cos(tilt), Math.sin(tilt));
+        const s = L(-Math.sin(a), Math.cos(a), 0);
+        const base = L(Math.cos(a) * r * 0.55, Math.sin(a) * r * 0.55, z + r * 0.1);
+        poly(leaf(base, d, s, up, r * (0.7 + 0.45 * open), r * 0.3, r * 0.08), MF);
       }
-      ctx.restore();
-      circlePath(ctx, 0, 0, r * (0.36 + 0.05 * Math.sin(t * 6)));
-      neon(ctx, f, C.gold, 0.6, 2);
-      ctx.restore();
+      // tendrils
+      for (let i = 0; i < 3; i++) {
+        const c = an.ch[i];
+        if (c) tube(c.map(off), taper(c.length, r * 0.26, r * 0.06), MT);
+      }
+      // spore vent on top glows before firing
+      if (an.ant > 0.05) ell(L(0.2 * r, 0, z + 0.7 * r), r * 0.14 * (1 + an.ant), r * 0.14 * (1 + an.ant), r * 0.1, an.face, 0, mat(C.gold), { glow: C.gold, bias: 2 });
+      // big single eye
+      eye(L(0.72 * r, 0, z + 0.12 * r), r * 0.28, L(1, 0, 0.2), C.pink, blink(e));
+      paint(ctx);
+      e.artH = z + r;
     },
   };
 
-  // --- Thornspire (floor 0): slow turret, bursts of a rotating 2-arm spiral. ---
+  // --- Thornspire: bulb on four root legs; thorn arms whirl up and spray a spiral. ---
+  const SPIRE_ARM = { n: 5, seg: 0.3, stiff: 9, wig: 0.08, freq: 4, curl: 0, curlP: -0.1, floor: 4 };
+  const SPIRE_M = { bark: '#7a4c2e', root: '#5c4a2c', thorn: '#d9824a', knob: '#a8693e' };
   G.ENEMIES.thornspire = {
     name: 'Thornspire', hp: 46, r: 15, speed: 25, color: C.orange, bc: C.orange, echo: 3,
     init(e) {
@@ -282,19 +757,26 @@
       e.a = 0;
       e.fire = 0;
       e.rot = Math.random() * TAU;
+      A(e);
     },
     update(e, dt, rate) {
+      const an = A(e);
       wander(e, dt, 25);
       e.rot += dt * (e.state === 'burst' ? e.spin * 1.3 : 0.5 * Math.sign(e.spin));
       if (e.state === 'idle') {
         e.cd -= dt;
+        an.antT = clamp(1 - e.cd / 0.55, 0, 1);
         if (e.cd <= 0) {
-          e.state = 'burst';
-          e.bt = 1.6;
-          e.fire = 0;
-          e.a = aimAt(e);
+          if (!inRange(e)) e.cd = 0.4;
+          else {
+            e.state = 'burst';
+            e.bt = 1.6;
+            e.fire = 0;
+            e.a = aimAt(e);
+          }
         }
       } else {
+        an.antT = 1;
         e.a += e.spin * dt;
         e.fire -= dt;
         const arms = e.elite ? 3 : 2;
@@ -302,6 +784,7 @@
           e.fire += 0.12 / rate;
           if (!room(arms)) continue;
           for (let k = 0; k < arms; k++) G.eShot(e.x, e.y, e.a + (k * TAU) / arms, 140, 6, C.orange);
+          kick(e, 0.18);
         }
         e.bt -= dt;
         if (e.bt <= 0) {
@@ -309,66 +792,145 @@
           e.cd = 2.2 / rate;
         }
       }
+      animate(e, dt, { turn: 2, stride: e.r * 1.1 });
+      // arms rise and uncurl while firing, trailing behind the spin
+      const ext = an.ant;
+      SPIRE_ARM.curl = -(0.42 - 0.3 * ext) * Math.sign(e.spin);
+      SPIRE_ARM.seg = 0.27 + 0.1 * ext;
+      const top = e.r * (2.0 + 0.15 * ext);
+      for (let k = 0; k < 3; k++) {
+        const a = e.rot + (k * TAU) / 3;
+        chain(e, k, SPIRE_ARM, e.x + Math.cos(a) * e.r * 0.28, e.y + Math.sin(a) * e.r * 0.28, top, a, lerp(1.0, 0.15, ext), dt, k * 2);
+      }
     },
     draw(ctx, e) {
-      const r = e.r, f = e.flash > 0, hot = e.state === 'burst';
-      glow(ctx, C.orange, e.x, e.y, r, hot ? 1.5 : 1, hot ? 1 : 0.75);
-      ctx.save();
-      ctx.translate(e.x, e.y);
-      starPath(ctx, 4, r * 1.35, r * 0.55, e.rot);
-      neon(ctx, f, C.orange, 0.18, 2);
-      polyPath(ctx, 4, r * 0.8, -e.rot * 0.5 + Math.PI / 4);
-      neon(ctx, f, C.orange, 0.3, 2.5);
-      circlePath(ctx, 0, 0, r * 0.25);
-      neon(ctx, f, C.gold, hot ? 0.9 : 0.4, 2);
-      ctx.restore();
+      const an = A(e), r = e.r;
+      const MB = mat(SPIRE_M.bark), MR = mat(SPIRE_M.root), MT = mat(SPIRE_M.thorn), MK = mat(SPIRE_M.knob);
+      shadow(ctx, e, r * 1.3, 0);
+      rig(ctx, e, an.face);
+      const swell = 1 + 0.08 * an.ant - an.rec * 0.05;
+      // root legs with a slow creeping gait
+      const md = an.mv - an.face, mv = clamp(an.spd / 30, 0, 1);
+      for (let k = 0; k < 4; k++) {
+        const ha = Math.PI / 4 + (k * Math.PI) / 2;
+        const ph = an.gait * TAU + (k % 2) * Math.PI;
+        const st = Math.sin(ph) * r * 0.3 * mv;
+        const hip = L(Math.cos(ha) * r * 0.42, Math.sin(ha) * r * 0.42, r * 0.6);
+        const foot = L(Math.cos(ha) * r * 1.4 + Math.cos(md) * st, Math.sin(ha) * r * 1.4 + Math.sin(md) * st, Math.max(0, Math.cos(ph)) * r * 0.3 * mv);
+        tube([hip, ik(hip, foot, r * 0.7, r * 0.75), foot], [r * 0.32, r * 0.24, r * 0.14], MR);
+      }
+      // bulb + bark knobs
+      ell(L(0, 0, r * 1.05), r * 0.8 * swell, r * 0.8 * swell, r * 0.92 * swell, an.face, 0, MB);
+      for (let k = 0; k < 7; k++) {
+        const a = (k * TAU) / 7 + 0.3;
+        ell(L(Math.cos(a) * r * 0.74, Math.sin(a) * r * 0.74, r * (k % 2 ? 0.75 : 1.25)), r * 0.15, r * 0.15, r * 0.15, an.face, 0, MK);
+      }
+      // neck
+      ell(L(0, 0, r * 1.9), r * 0.36, r * 0.36, r * 0.3, an.face, 0, MB);
+      // whirling thorn arms
+      for (let k = 0; k < 3; k++) {
+        const c = an.ch[k];
+        if (!c) continue;
+        const pts = c.map(off);
+        tube(pts, taper(pts.length, r * 0.3, r * 0.08), MT);
+        for (const i of [2, 4]) {
+          const p = pts[i], q = pts[i - 1];
+          const dx = p.x - q.x, dy = p.y - q.y, dl = Math.hypot(dx, dy) || 1;
+          const sx = (-dy / dl) * Math.sign(e.spin), sy = (dx / dl) * Math.sign(e.spin);
+          poly([
+            { x: p.x - (dx / dl) * r * 0.12, y: p.y - (dy / dl) * r * 0.12, z: p.z },
+            { x: p.x + sx * r * 0.32, y: p.y + sy * r * 0.32, z: p.z + r * 0.08 },
+            { x: p.x + (dx / dl) * r * 0.12, y: p.y + (dy / dl) * r * 0.12, z: p.z },
+          ], MT, 1, 1.2);
+        }
+        if (an.ant > 0.4) ell(pts[pts.length - 1], r * 0.12, r * 0.12, r * 0.12, 0, 0, mat(C.gold), { glow: C.orange, bias: 1 });
+      }
+      // eye cluster on the bulb front
+      const op = blink(e);
+      for (const [b, z] of [[-0.32, 1.2], [0, 1.0], [0.32, 1.2]]) {
+        eye(L(r * 0.74, b * r, z * r), r * 0.13, L(1, b, 0.2), C.orange, op);
+      }
+      paint(ctx);
+      e.artH = r * 2.6;
     },
   };
 
-  // --- Bloomer (floor 0/1): wanders, swells, then pops a radial ring. ---
+  // --- Bloomer: floating bell creature. Swells, then pops a radial ring and jets upward. ---
+  const BLOOM_TEN = { n: 6, seg: 0.34, stiff: 5, wig: 0.3, wigP: 0.12, freq: 3.5, floor: 2 };
+  const BLOOM_M = { bell: '#c99a3e', lobe: '#e0b456', ten: '#b8703a' };
   G.ENEMIES.bloomer = {
     name: 'Bloomer', hp: 40, r: 14, speed: 45, color: C.gold, bc: C.gold, echo: 3,
     init(e) {
       e.cd = rnd(1.2, 2.2);
       e.off = Math.random() * TAU;
       e.charge = 0;
+      A(e);
     },
     update(e, dt, rate) {
+      const an = A(e);
       e.cd -= dt;
       e.charge = clamp(1 - e.cd / 0.45, 0, 1);
       if (e.charge > 0) brake(e, dt, 8);
       else wander(e, dt, 45);
+      an.antT = e.charge;
       if (e.cd <= 0) {
-        e.cd = 2.6 / rate;
-        const n = e.elite ? 14 : 10;
-        if (room(n * 2)) {
-          G.ring(e.x, e.y, n, e.off, 120, 8, C.gold);
-          if (e.elite) G.ring(e.x, e.y, n, e.off + Math.PI / n, 85, 7, C.orange);
+        if (!inRange(e)) e.cd = 0.5;
+        else {
+          e.cd = 2.6 / rate;
+          const n = e.elite ? 14 : 10;
+          if (room(n * 2)) {
+            G.ring(e.x, e.y, n, e.off, 120, 8, C.gold);
+            if (e.elite) G.ring(e.x, e.y, n, e.off + Math.PI / n, 85, 7, C.orange);
+          }
+          e.off += Math.PI / n; // alternate so consecutive rings interleave
+          G.particles(e.x, e.y, 8, C.gold, 140, 0.35, 2);
+          kick(e, 1.2);
         }
-        e.off += Math.PI / n; // alternate so consecutive rings interleave
-        G.particles(e.x, e.y, 8, C.gold, 140, 0.35, 2);
+      }
+      animate(e, dt, { face: an.mv, turn: 2.5, stride: e.r * 2 });
+      const z = G.ENEMIES.bloomer.hover(e), R = G.ENEMIES.bloomer.bell(e);
+      const n = e.elite ? 8 : 6;
+      for (let i = 0; i < n; i++) {
+        const a = (i * TAU) / n + 0.3;
+        const p = wpt(e, Math.cos(a) * R * 0.62, Math.sin(a) * R * 0.62, z - R * 0.2);
+        chain(e, i, BLOOM_TEN, p.x, p.y, p.z, an.face + a, -1.3 + an.rec * 0.5 + an.ant * 0.2, dt, i * 1.1, 1 + an.rec);
       }
     },
+    hover(e) {
+      const an = A(e);
+      return e.r * 2.2 + Math.sin(an.t * 1.6) * e.r * 0.22 + an.rec * e.r * 0.35;
+    },
+    bell(e) {
+      const an = A(e);
+      return e.r * (0.95 + 0.06 * Math.sin(an.t * 4) + 0.2 * an.ant - 0.22 * an.rec);
+    },
     draw(ctx, e) {
-      const r = e.r, t = e.t || 0, f = e.flash > 0, k = e.charge || 0;
-      glow(ctx, C.gold, e.x, e.y, r, 1 + k * 0.8);
-      ctx.save();
-      ctx.translate(e.x, e.y);
-      circlePath(ctx, 0, 0, r * (0.9 + k * 0.12));
-      neon(ctx, f, C.gold, 0.12, 2.5);
-      // orbiting seed dots
-      for (let i = 0; i < 5; i++) {
-        const a = t * 1.8 + (i * TAU) / 5;
-        circlePath(ctx, Math.cos(a) * r * 1.3, Math.sin(a) * r * 1.3, r * 0.18);
-        neon(ctx, f, C.orange, 0.7, 1.5);
+      const an = A(e), r = e.r, z = G.ENEMIES.bloomer.hover(e), R = G.ENEMIES.bloomer.bell(e);
+      const MB = mat(BLOOM_M.bell), ML = mat(BLOOM_M.lobe), MT = mat(BLOOM_M.ten), MG = mat(C.gold);
+      shadow(ctx, e, R * 0.95, z);
+      rig(ctx, e, an.face);
+      for (const c of an.ch) if (c) tube(c.map(off), taper(c.length, r * 0.2, r * 0.05), MT);
+      // dome bell with a scalloped skirt of lobes
+      ell(L(0, 0, z), R, R, R * 0.66, an.face, 0, MB);
+      for (let i = 0; i < 10; i++) {
+        const a = (i * TAU) / 10 + an.t * 0.15;
+        ell(L(Math.cos(a) * R * 0.95, Math.sin(a) * R * 0.95, z - R * 0.12), R * 0.22, R * 0.22, R * 0.17, an.face, 0, ML);
       }
-      circlePath(ctx, 0, 0, r * (0.35 + 0.25 * k));
-      neon(ctx, f, C.gold, 0.5 + 0.4 * k, 2);
-      ctx.restore();
+      // glowing organs on top swell with the charge
+      for (let i = 0; i < 4; i++) {
+        const a = (i * TAU) / 4 - an.t * 0.5;
+        const s = R * (0.13 + 0.08 * an.ant);
+        ell(L(Math.cos(a) * R * 0.34, Math.sin(a) * R * 0.34, z + R * 0.5), s, s, s * 0.8, an.face, 0, MG, { glow: an.ant > 0.2 ? C.gold : null, bias: 2 });
+      }
+      eye(L(R * 0.86, 0, z + R * 0.05), r * 0.17, L(1, 0, 0.3), C.gold, blink(e));
+      paint(ctx);
+      e.artH = z + R * 0.8;
     },
   };
 
-  // --- Lunger (floor 0/1): stalks, telegraphs a dash, ring burst on stop. ---
+  // --- Lunger: six-legged stalker with a scorpion tail. Crouches, dashes, snaps a ring burst. ---
+  const LUNG_TAIL = { n: 6, seg: 0.34, stiff: 8, wig: 0.22, freq: 6, curlP: 0.3, floor: 4 };
+  const LUNG_M = { shell: '#7a2d72', plate: '#a9449b', leg: '#5a2456', jaw: '#e0a24a' };
   G.ENEMIES.lunger = {
     name: 'Lunger', hp: 38, r: 13, speed: 60, color: C.magenta, bc: C.magenta, echo: 3,
     init(e) {
@@ -376,14 +938,21 @@
       e.st = rnd(1.1, 2.0);
       e.sd = e.seed % 2 < 1 ? 1 : -1;
       e.face = 0;
+      A(e);
     },
     update(e, dt, rate) {
+      const an = A(e);
+      an.antT = e.state === 'wind' ? 1 : 0;
+      an.auxT = e.state === 'dash' ? 1 : 0;
       if (e.state === 'stalk') {
         keepRange(e, dt, 170, 60, 40 * e.sd);
         if (e.hitWall) e.sd = -e.sd;
-        e.face = lerpAng(e.face, aimAt(e), Math.min(1, dt * 5));
+        e.face = an.face;
         e.st -= dt;
-        if (e.st <= 0) startWind(e, 0.65 / Math.min(rate, 1.3), 160, 340, 90);
+        if (e.st <= 0) {
+          if (!inRange(e)) e.st = 0.4;
+          else startWind(e, 0.65 / Math.min(rate, 1.3), 160, 340, 90);
+        }
       } else if (e.state === 'wind') {
         brake(e, dt, 10);
         e.st -= dt;
@@ -393,6 +962,7 @@
           const n = e.elite ? 12 : 8;
           if (room(n)) G.ring(e.x, e.y, n, Math.random() * TAU, 150, 7, C.magenta);
           G.particles(e.x, e.y, 10, C.magenta, 180, 0.4, 2);
+          kick(e, 1);
           e.state = 'recover';
           e.st = 0.6;
         }
@@ -404,30 +974,77 @@
           e.st = rnd(1.4, 2.2) / rate;
         }
       }
+      const locked = e.state === 'wind' || e.state === 'dash';
+      animate(e, dt, { face: locked ? e.face : undefined, turn: locked ? 14 : 5, stride: e.r * 1.6, sref: 520 });
+      const bz = G.ENEMIES.lunger.bodyZ(e);
+      const p = wpt(e, -1.0 * e.r, 0, bz + 0.15 * e.r);
+      chain(e, 0, LUNG_TAIL, p.x, p.y, p.z, an.face + Math.PI, 0.25 + an.ant * 0.3, dt, an.gait * 2, 0.5 + clamp(an.spd / 80, 0, 1));
+    },
+    bodyZ(e) {
+      const an = A(e);
+      return e.r * (0.8 - 0.3 * an.ant + 0.1 * an.aux + 0.04 * Math.sin(an.gait * TAU * 2));
     },
     draw(ctx, e) {
-      const r = e.r, t = e.t || 0, f = e.flash > 0;
-      if (e.state === 'wind') {
-        drawTele(ctx, e.x, e.y, e.tx, e.ty, 1 - e.st / e.wind, C.magenta, r * 1.6, t);
+      const an = A(e), r = e.r, bz = G.ENEMIES.lunger.bodyZ(e);
+      const MS = mat(LUNG_M.shell), MP = mat(LUNG_M.plate), ML = mat(LUNG_M.leg), MJ = mat(LUNG_M.jaw);
+      if (e.state === 'wind') drawLane(ctx, e.x, e.y, e.tx, e.ty, 1 - e.st / e.wind, C.magenta, r * 2, an.t);
+      shadow(ctx, e, r * 1.35, 0);
+      rig(ctx, e, an.face);
+      const crouch = an.ant, tuck = an.aux;
+      // six legs, tripod gait; crouch spreads them, dashing tucks them back
+      const md = an.mv - an.face, mv = clamp(an.spd / 60, 0, 1) * (1 - tuck);
+      const LEGS = [[0.32, 0.95, 0], [-0.05, 0.2, 1], [-0.42, -0.65, 0]];
+      for (const s of [-1, 1]) {
+        for (const [hx, fx0, ph0] of LEGS) {
+          const ph = an.gait * TAU + (ph0 ^ (s > 0 ? 1 : 0)) * Math.PI;
+          const st = Math.sin(ph) * r * 0.34 * mv;
+          const spread = 1 + 0.2 * crouch;
+          let fx = fx0 * r * spread + Math.cos(md) * st, fy = s * r * 1.1 * spread + Math.sin(md) * st;
+          fx = lerp(fx, hx * r - r * 0.6, tuck * 0.7);
+          fy = lerp(fy, s * r * 0.6, tuck * 0.7);
+          const hip = L(hx * r, s * r * 0.3, bz);
+          const foot = L(fx, fy, Math.max(0, Math.cos(ph)) * r * 0.32 * mv + tuck * r * 0.3);
+          tube([hip, ik(hip, foot, r * 0.62, r * 0.72), foot], [r * 0.2, r * 0.16, r * 0.08], ML);
+        }
       }
-      const hot = e.state === 'wind' || e.state === 'dash';
-      glow(ctx, C.magenta, e.x, e.y, r, hot ? 1.5 : 1);
-      ctx.save();
-      ctx.translate(e.x, e.y);
-      ctx.rotate(e.face || 0);
-      ctx.beginPath();
-      ctx.moveTo(r * 1.45, 0);
-      ctx.lineTo(-r * 0.8, r * 0.9);
-      ctx.lineTo(-r * 0.3, 0);
-      ctx.lineTo(-r * 0.8, -r * 0.9);
-      ctx.closePath();
-      const flick = e.state === 'wind' && Math.sin(t * 40) > 0;
-      neon(ctx, f || flick, C.magenta, hot ? 0.45 : 0.22, 2.5);
-      circlePath(ctx, r * 0.25, 0, r * 0.2);
-      neon(ctx, f, C.gold, 0.8, 1.5);
-      ctx.restore();
+      const stretch = 1 + an.sq * 0.8;
+      // abdomen, thorax, head
+      ell(L(-0.62 * r * stretch, 0, bz + 0.1 * r), r * 0.55, r * 0.44, r * 0.38, an.face, -0.12, MS);
+      ell(L(0, 0, bz), r * 0.5 * stretch, r * 0.4, r * 0.34, an.face, 0, MS);
+      // dorsal plates
+      for (let k = 0; k < 3; k++) ell(L(-r * (0.85 - k * 0.32) * stretch, 0, bz + r * (0.42 - k * 0.04)), r * 0.2, r * 0.3, r * 0.08, an.face, 0, MP, { bias: 1 });
+      const hz = bz + 0.12 * r - crouch * 0.1 * r;
+      ell(L(0.62 * r * stretch, 0, hz), r * 0.38, r * 0.33, r * 0.3, an.face, 0.1 - crouch * 0.25, MS);
+      // mandibles: open in the crouch, snap shut on stop
+      const open = clamp(0.15 + 0.85 * crouch - 0.9 * Math.max(0, an.rec), -0.1, 1);
+      for (const s of [-1, 1]) {
+        const a0 = s * (0.15 + 0.55 * open);
+        const base = L(0.9 * r * stretch, s * 0.14 * r, hz - 0.08 * r);
+        const d = L(Math.cos(a0), Math.sin(a0), 0), sd = L(-Math.sin(a0) * s, Math.cos(a0) * s, 0);
+        poly([
+          base,
+          add3(add3(base, d, r * 0.3), sd, r * 0.12),
+          add3(add3(base, d, r * 0.62), sd, -r * 0.08),
+          add3(add3(base, d, r * 0.32), sd, -r * 0.06),
+        ], MJ, 1, 1.4);
+      }
+      const ob = blink(e);
+      for (const s of [-1, 1]) eye(L(0.86 * r * stretch, s * 0.17 * r, hz + 0.18 * r), r * 0.1, L(0.8, s * 0.5, 0.4), C.magenta, ob);
+      // scorpion tail with a glowing stinger
+      const c = an.ch[0];
+      if (c) {
+        const pts = c.map(off);
+        tube(pts, taper(pts.length, r * 0.34, r * 0.12), MS);
+        ell(pts[pts.length - 1], r * 0.17, r * 0.17, r * 0.17, 0, 0, mat(C.magenta), { glow: an.ant > 0.2 ? C.magenta : null, bias: 1 });
+      }
+      paint(ctx);
+      e.artH = r * 2.4;
     },
   };
+
+  // ==================================================================
+  // FLOOR 1 / 2 creatures (flat art; to be rebuilt in the 3/4 rig next)
+  // ==================================================================
 
   // --- Prism Sentinel (floor 1/2): heavy; sweeping aimed stream, then big slow orbs. ---
   G.ENEMIES.prism = {
@@ -441,11 +1058,11 @@
     },
     update(e, dt, rate) {
       keepRange(e, dt, 260, 30, 0);
-      // Slow turning: circling the sentinel outpaces its stream.
       e.face = lerpAng(e.face, aimAt(e), Math.min(1, dt * 1.8));
       if (e.state === 'rest') {
         e.cd -= dt;
         if (e.cd > 0) return;
+        if (!inRange(e)) { e.cd = 0.4; return; }
         if (e.mode === 0) {
           e.state = 'stream';
           e.st = 1.4;
@@ -463,13 +1080,11 @@
         while (e.fire <= 0) {
           e.fire += 0.1 / rate;
           const a = e.face + Math.sin((e.t || 0) * 7) * 0.12;
-          const ox = e.x + Math.cos(a) * e.r;
-          const oy = e.y + Math.sin(a) * e.r;
           if (!room(3)) continue;
-          G.eShot(ox, oy, a, 220, 6, C.rose);
+          G.eShot(e.x, e.y, a, 220, 6, C.rose);
           if (e.elite) {
-            G.eShot(ox, oy, a + 0.2, 220, 6, C.rose);
-            G.eShot(ox, oy, a - 0.2, 220, 6, C.rose);
+            G.eShot(e.x, e.y, a + 0.2, 220, 6, C.rose);
+            G.eShot(e.x, e.y, a - 0.2, 220, 6, C.rose);
           }
         }
         if (e.st <= 0) {
@@ -486,15 +1101,8 @@
       ctx.translate(e.x, e.y);
       polyPath(ctx, 6, r, Math.PI / 6);
       neon(ctx, f, C.ember, 0.2, 3);
-      // vertex nodes
-      for (let i = 0; i < 6; i++) {
-        const a = Math.PI / 6 + (i * TAU) / 6;
-        circlePath(ctx, Math.cos(a) * r, Math.sin(a) * r, 2.5);
-        neon(ctx, f, C.gold, 0.9, 1);
-      }
       polyPath(ctx, 3, r * 0.62, t * 1.2);
       neon(ctx, f, C.rose, 0.25, 2);
-      // eye that tracks the stream direction
       const fa = e.face || 0;
       circlePath(ctx, Math.cos(fa) * r * 0.3, Math.sin(fa) * r * 0.3, r * 0.22);
       neon(ctx, f, C.pale, 0.9, 1.5);
@@ -502,7 +1110,7 @@
     },
   };
 
-  // --- Shardcaster (floor 1/2): blinks to a new spot, casts two curving pincer fans. ---
+  // --- Shardcaster (floor 1/2): blinks to a new spot near the target, casts two curving pincer fans. ---
   function shardCast(e, k) {
     const a = aimAt(e);
     const n = e.elite ? 6 : 4;
@@ -536,7 +1144,8 @@
         e.alpha = clamp(e.st / 0.35, 0, 1);
         if (e.st <= 0) {
           G.particles(e.x, e.y, 10, C.hot, 160, 0.35, 2);
-          const p = G.findSpawn(220);
+          const t = G.target(e);
+          const p = pointNear(t.x, t.y, 360, 240, e.r + 20, 220);
           e.x = p.x;
           e.y = p.y;
           e.vx = 0;
@@ -551,7 +1160,7 @@
         e.alpha = clamp(1 - e.st / 0.45, 0, 1);
         if (e.st <= 0) {
           e.alpha = 1;
-          shardCast(e, 1);
+          if (inRange(e)) shardCast(e, 1);
           e.state = 'cast';
           e.st = 0.45;
         }
@@ -559,7 +1168,7 @@
         brake(e, dt, 6);
         e.st -= dt;
         if (e.st <= 0) {
-          shardCast(e, 2);
+          if (inRange(e)) shardCast(e, 2);
           e.state = 'idle';
           e.cd = rnd(2.4, 3.0) / rate;
         }
@@ -575,14 +1184,6 @@
       neon(ctx, f, C.hot, 0.25, 2.5);
       polyPath(ctx, 4, r * 0.5, -e.rot * 1.4);
       neon(ctx, f, C.pale, 0.4, 1.5);
-      for (let i = 0; i < 3; i++) {
-        const a = e.rot * 1.7 + (i * TAU) / 3;
-        ctx.save();
-        ctx.translate(Math.cos(a) * r * 1.6, Math.sin(a) * r * 1.6);
-        polyPath(ctx, 4, r * 0.22, a);
-        neon(ctx, f, C.hot, 0.6, 1.2);
-        ctx.restore();
-      }
       ctx.restore();
     },
   };
@@ -600,10 +1201,10 @@
       if (e.drop > 0) e.drop -= dt;
       e.cd -= dt;
       if (e.cd <= 0) {
+        if (!inRange(e)) { e.cd = 0.4; return; }
         e.cd = 1.35 / rate;
         const n = e.elite ? 8 : 6;
         if (room(n + 1)) {
-          // Bullets sit dimmed as a cluster (the mine) then burst outward.
           G.ring(e.x, e.y, n, Math.random() * TAU, 130, 7, C.ember, { delay: 1.4, life: 4 });
           e.mines++;
           if (e.mines % 3 === 0) G.eShot(e.x, e.y, aimAt(e), 200, 7, C.amber);
@@ -613,9 +1214,6 @@
     },
     draw(ctx, e) {
       const r = e.r, t = e.t || 0, f = e.flash > 0;
-      const back = Math.atan2(-(e.vy || 0), -(e.vx || 0));
-      // ember trail behind the direction of travel
-      glow(ctx, C.ember, e.x + Math.cos(back) * r, e.y + Math.sin(back) * r, r, 0.8, 0.6);
       glow(ctx, C.amber, e.x, e.y, r, 1 + (e.drop > 0 ? 0.6 : 0));
       ctx.save();
       ctx.translate(e.x, e.y);
@@ -623,11 +1221,6 @@
       neon(ctx, f, C.ember, 0.3, 2.5);
       circlePath(ctx, 0, 0, r * 0.4);
       neon(ctx, f, C.amber, 0.8, 1.5);
-      for (let i = 0; i < 3; i++) {
-        const a = -t * 3 + (i * TAU) / 3;
-        circlePath(ctx, Math.cos(a) * r * 1.5, Math.sin(a) * r * 1.5, 2.2);
-        neon(ctx, f, C.amber, 0.9, 1);
-      }
       ctx.restore();
     },
   };
@@ -640,24 +1233,24 @@
       e.cd2 = -1;
       e.sd = e.seed % 2 < 1 ? 1 : -1;
       e.face = 0;
-      e.charge = 0;
     },
     update(e, dt, rate) {
       keepRange(e, dt, 290, 55, 60 * e.sd);
       if (e.hitWall) e.sd = -e.sd;
       e.face = lerpAng(e.face, aimAt(e), Math.min(1, dt * 4));
       e.cd -= dt;
-      e.charge = clamp(1 - e.cd / 0.5, 0, 1);
       if (e.cd <= 0) {
-        e.cd = 2.8 / rate;
-        e.cd2 = 1.1 / rate;
-        const n = e.elite ? 3 : 2;
-        const a = aimAt(e);
-        const spread = n === 2 ? 1.1 : 1.0;
-        if (room(n)) {
-          for (let i = 0; i < n; i++) {
-            const ang = a + (i - (n - 1) / 2) * spread;
-            G.eShot(e.x, e.y, ang, 120, 10, C.orchid, { home: 2.2, homeT: 1.4, life: 6, dmg: 14 });
+        if (!inRange(e)) e.cd = 0.4;
+        else {
+          e.cd = 2.8 / rate;
+          e.cd2 = 1.1 / rate;
+          const n = e.elite ? 3 : 2;
+          const a = aimAt(e);
+          const spread = n === 2 ? 1.1 : 1.0;
+          if (room(n)) {
+            for (let i = 0; i < n; i++) {
+              G.eShot(e.x, e.y, a + (i - (n - 1) / 2) * spread, 120, 10, C.orchid, { home: 2.2, homeT: 1.4, life: 6, dmg: 14 });
+            }
           }
         }
       }
@@ -667,30 +1260,18 @@
       }
     },
     draw(ctx, e) {
-      const r = e.r, t = e.t || 0, f = e.flash > 0, k = e.charge || 0;
-      glow(ctx, C.orchid, e.x, e.y, r, 1 + k * 0.6);
+      const r = e.r, f = e.flash > 0;
+      glow(ctx, C.orchid, e.x, e.y, r, 1);
       ctx.save();
       ctx.translate(e.x, e.y);
       ctx.rotate(e.face || 0);
-      // trailing tendrils
-      ctx.strokeStyle = f ? C.white : G.hexA(C.orchid, 0.75);
-      ctx.lineWidth = 2;
-      for (let i = -1; i <= 1; i++) {
-        ctx.beginPath();
-        ctx.moveTo(-r * 0.7, i * r * 0.35);
-        for (let j = 1; j <= 4; j++) {
-          ctx.lineTo(-r * (0.7 + j * 0.35), i * r * 0.35 + Math.sin(t * 6 + j + i * 2) * r * 0.25);
-        }
-        ctx.stroke();
-      }
-      // almond eye body
       ctx.beginPath();
       ctx.moveTo(-r, 0);
       ctx.quadraticCurveTo(0, -r * 1.2, r, 0);
       ctx.quadraticCurveTo(0, r * 1.2, -r, 0);
       ctx.closePath();
       neon(ctx, f, C.orchid, 0.22, 2.5);
-      circlePath(ctx, r * 0.15, 0, r * (0.3 + 0.12 * k));
+      circlePath(ctx, r * 0.15, 0, r * 0.3);
       neon(ctx, f, C.gold, 0.85, 1.5);
       ctx.restore();
     },
@@ -712,6 +1293,7 @@
       if (!e.on) {
         e.cd -= dt;
         if (e.cd <= 0) {
+          if (!inRange(e)) { e.cd = 0.4; return; }
           e.on = true;
           e.st = 2.0;
           e.fire = 0;
@@ -740,8 +1322,6 @@
       glow(ctx, C.amber, e.x, e.y, r, e.on ? 1.4 : 1);
       ctx.save();
       ctx.translate(e.x, e.y);
-      circlePath(ctx, 0, 0, r * 1.05);
-      neon(ctx, f, C.amber, 0.08, 1.5);
       polyPath(ctx, 3, r * 0.95, e.rot);
       neon(ctx, f, C.amber, 0.18, 2.5);
       polyPath(ctx, 3, r * 0.95, -e.rot + Math.PI);
@@ -752,7 +1332,7 @@
     },
   };
 
-  // --- Riptide (floor 2): chains three short telegraphed dashes, fan after each, ring at end. ---
+  // --- Riptide (floor 2): chains three short telegraphed dashes, fan after each, ring at the end. ---
   G.ENEMIES.riptide = {
     name: 'Riptide', hp: 70, r: 14, speed: 70, color: C.red, bc: C.red, echo: 5,
     init(e) {
@@ -769,8 +1349,11 @@
         e.face = lerpAng(e.face, aimAt(e), Math.min(1, dt * 5));
         e.st -= dt;
         if (e.st <= 0) {
-          e.k = 0;
-          startWind(e, 0.55, 140, 300, 60);
+          if (!inRange(e)) e.st = 0.4;
+          else {
+            e.k = 0;
+            startWind(e, 0.55, 140, 300, 60);
+          }
         }
       } else if (e.state === 'wind') {
         brake(e, dt, 10);
@@ -802,13 +1385,11 @@
     },
     draw(ctx, e) {
       const r = e.r, t = e.t || 0, f = e.flash > 0;
-      if (e.state === 'wind') drawTele(ctx, e.x, e.y, e.tx, e.ty, 1 - e.st / e.wind, C.red, r * 1.5, t);
-      const hot = e.state === 'wind' || e.state === 'dash';
-      glow(ctx, C.red, e.x, e.y, r, hot ? 1.5 : 1);
+      if (e.state === 'wind') drawLane(ctx, e.x, e.y, e.tx, e.ty, 1 - e.st / e.wind, C.red, r * 2, t);
+      glow(ctx, C.red, e.x, e.y, r, 1);
       ctx.save();
       ctx.translate(e.x, e.y);
       ctx.rotate(e.face || 0);
-      // double chevron with fins
       for (let i = 0; i < 2; i++) {
         const o = -i * r * 0.7;
         ctx.beginPath();
@@ -817,10 +1398,8 @@
         ctx.lineTo(o - r * 0.05, 0);
         ctx.lineTo(o - r * 0.4, -r * 0.95);
         ctx.closePath();
-        neon(ctx, f || (e.state === 'wind' && Math.sin(t * 40) > 0), i ? C.rose : C.red, 0.3, 2.2);
+        neon(ctx, f, i ? C.rose : C.red, 0.3, 2.2);
       }
-      circlePath(ctx, r * 0.35, 0, r * 0.18);
-      neon(ctx, f, C.pale, 0.9, 1.2);
       ctx.restore();
     },
   };
@@ -858,37 +1437,42 @@
     b.mx = null;
     b.mt = 0;
     b.face = Math.PI / 2;
+    A(b);
   }
 
-  // Pick a drift anchor in the upper/central area, away from players.
+  // Pick a drift anchor near the players (so the boss stays on screen),
+  // preferably above them, never on top of them.
   function pickAnchor(b) {
-    let best = null;
-    let bestD = -1;
-    for (let i = 0; i < 12; i++) {
-      const x = G.W * rnd(0.22, 0.78);
-      const y = G.H * rnd(0.2, 0.5);
-      if (G.inObstacle(x, y, b.r)) continue;
-      const d = nearestPlayerDist(x, y);
-      if (d > 220) {
-        best = { x, y };
+    const c = playersCenter();
+    const m = b.r + 24;
+    let best = null, bestD = -1;
+    for (let i = 0; i < 16; i++) {
+      const p = inside(c.x + rnd(-380, 380), c.y + (i < 10 ? rnd(-260, -40) : rnd(-260, 260)), m);
+      if (G.inObstacle(p.x, p.y, b.r)) continue;
+      const d = nearestPlayerDist(p.x, p.y);
+      if (d > 230) {
+        best = p;
         break;
       }
       if (d > bestD) {
         bestD = d;
-        best = { x, y };
+        best = p;
       }
     }
-    best = best || { x: G.W / 2, y: G.H * 0.33 };
+    best = best || inside(c.x, c.y - 240, m);
     b.mx = best.x;
     b.my = best.y;
     b.mt = rnd(2.4, 4);
   }
   function drift(b, dt, speed) {
     b.mt -= dt;
-    if (b.mx == null || b.mt <= 0 || Math.hypot(b.mx - b.x, b.my - b.y) < 20 || nearestPlayerDist(b.mx, b.my) < 150) {
+    const c = playersCenter();
+    if (b.mx == null || b.mt <= 0 || Math.hypot(b.mx - b.x, b.my - b.y) < 20 || nearestPlayerDist(b.mx, b.my) < 160 ||
+        Math.abs(b.mx - c.x) > 420 || Math.abs(b.my - c.y) > 300) {
       pickAnchor(b);
     }
-    G.steer(b, b.mx, b.my, speed, dt, 2.5);
+    const far = Math.hypot(b.mx - b.x, b.my - b.y) > 300;
+    G.steer(b, b.mx, b.my, far ? speed * 2.2 : speed, dt, 2.5);
   }
 
   function endAttack(b, pause) {
@@ -898,6 +1482,8 @@
     b.lock = false;
     b.moveMul = 1;
     b.tele = null;
+    b.dashAng = null;
+    A(b).auxT = 0;
   }
 
   function phaseShift(b, cfg) {
@@ -909,17 +1495,19 @@
     G.ring(b.x, b.y, 32, Math.PI / 32, 115, 8, cfg.phaseCol2[b.phase]);
     G.shake(12);
     G.sfx('phase');
-    G.text(b.x, b.y - b.r - 28, cfg.phaseText[b.phase], col);
+    G.text(b.x, b.y - (b.artH || b.r) - 20, cfg.phaseText[b.phase], col);
     G.particles(b.x, b.y, 50, col, 360, 0.9, 4);
     b.phaseFx = 1.2;
+    kick(b, 1.4);
   }
 
   function bossUpdate(b, dt, rate, cfg) {
     rate = rate || diffRate();
+    const an = A(b);
     b.rot += dt;
     if (b.phaseFx > 0) b.phaseFx -= dt;
     if (b.summonFx > 0) b.summonFx -= dt;
-    // position history for trails / afterimages
+    // position history for afterimages
     b.trailT += dt;
     if (b.trailT >= 0.03) {
       b.trailT = 0;
@@ -934,8 +1522,11 @@
       b.phase = ph;
       phaseShift(b, cfg);
     }
-    b.face = lerpAng(b.face, aimAt(b), Math.min(1, dt * 3));
     if (!b.lock) drift(b, dt, cfg.speed * b.moveMul);
+    // anticipation ramps up in the last half-second of each pause
+    an.antT = b.cur ? 0.55 : clamp(1 - b.pause / 0.55, 0, 1);
+    animate(b, dt, { face: cfg.face ? cfg.face(b) : undefined, turn: 3, stride: b.r * 1.5, sref: 700, antRate: 6, auxRate: 7 });
+    if (cfg.anim) cfg.anim(b, dt);
     if (b.pause > 0) {
       b.pause -= dt;
       return;
@@ -945,6 +1536,7 @@
       b.cur = list[b.ai % list.length];
       b.ai++;
       b.as = { t: 0 };
+      kick(b, 0.9);
     }
     b.as.t += dt;
     if (b.cur(b, dt, b.as, rate)) endAttack(b, cfg.pause / Math.sqrt(rate));
@@ -1004,6 +1596,7 @@
             G.fan(b.x, b.y, a + o.step / 2, o.n + 1, o.step, sp, o.r, o.col2 || o.col, Object.assign({}, o.opts, { delay: o.echo }));
           }
         }
+        kick(b, 0.35);
         s.k++;
       }
       return s.k >= o.count && s.f <= 0;
@@ -1028,6 +1621,7 @@
             G.eShot(b.x, b.y, s.off + (i * TAU) / o.n, o.speeds[odd], o.r, o.cols[odd]);
           }
         }
+        kick(b, 0.5);
         s.off += o.spin;
         s.k++;
       }
@@ -1052,6 +1646,7 @@
           G.ring(b.x, b.y, o.n, s.off, o.speed, o.r, o.cols[0], { av: o.av, life });
           G.ring(b.x, b.y, o.n, s.off, o.speed, o.r, o.cols[1], { av: -o.av, life });
         }
+        kick(b, 0.4);
         s.off += Math.PI / o.n;
         s.k++;
       }
@@ -1059,64 +1654,75 @@
     };
   }
 
-  // Bullet walls sweeping in from one edge, each with a gap that drifts a little
-  // between walls so it is always reachable. Bullets spawn just inside the wall and
-  // wait 0.5s (dimmed) before moving, as a telegraph.
+  // Bullet walls sweeping in toward the players from one side, each with a gap that
+  // drifts a little between walls so it is always reachable. Walls spawn ~520 px
+  // (horizontal) / ~360 px (vertical) from the players, span the visible area, and
+  // wait 0.5 s (dimmed) before moving, as a telegraph.
   // Options: count, gap, speed, r, col, spacing, gapW, sides.
   function wall(o) {
     return (b, dt, s, rate) => {
-      const T = G.T, W = G.W, H = G.H;
-      const m = o.r + 4;
+      const T = G.T, m = o.r + 4;
       if (s.k == null) {
         s.k = 0;
         s.f = 0.05;
-        s.side = pick(o.sides);
-        const horiz = s.side === 'top' || s.side === 'bottom';
-        s.span = horiz ? W : H;
-        s.g = rnd(T + o.gapW, s.span - T - o.gapW);
+        const c = playersCenter();
+        // prefer sides with room to approach from
+        const roomFor = { top: c.y - T, bottom: G.H - T - c.y, left: c.x - T, right: G.W - T - c.x };
+        const good = o.sides.filter((sd) => roomFor[sd] > 240);
+        s.side = pick(good.length ? good : o.sides);
+        s.horiz = s.side === 'top' || s.side === 'bottom';
+        if (s.horiz) {
+          s.lo = Math.max(T + m, c.x - 560);
+          s.hi = Math.min(G.W - T - m, c.x + 560);
+          s.fixed = clamp(c.y + (s.side === 'top' ? -360 : 360), T + m, G.H - T - m);
+          s.ang = s.side === 'top' ? Math.PI / 2 : -Math.PI / 2;
+          s.travel = s.side === 'top' ? G.H - T - s.fixed : s.fixed - T;
+        } else {
+          s.lo = Math.max(T + m, c.y - 380);
+          s.hi = Math.min(G.H - T - m, c.y + 380);
+          s.fixed = clamp(c.x + (s.side === 'left' ? -520 : 520), T + m, G.W - T - m);
+          s.ang = s.side === 'left' ? 0 : Math.PI;
+          s.travel = s.side === 'left' ? G.W - T - s.fixed : s.fixed - T;
+        }
+        s.travel = Math.min(s.travel, 1200);
+        s.g = s.hi - s.lo > o.gapW * 3 ? rnd(s.lo + o.gapW, s.hi - o.gapW) : (s.lo + s.hi) / 2;
       }
       s.f -= dt;
       if (s.f <= 0 && s.k < o.count) {
         s.f += o.gap / rate;
-        const horiz = s.side === 'top' || s.side === 'bottom';
         if (s.k > 0) {
-          // drift the gap by 60-170px, bouncing off the ends
+          // drift the gap by 60-170 px, bouncing off the ends
           let g = s.g + (Math.random() < 0.5 ? -1 : 1) * rnd(60, 170);
-          if (g < T + o.gapW || g > s.span - T - o.gapW) g = s.g - (g - s.g);
-          s.g = clamp(g, T + o.gapW, s.span - T - o.gapW);
+          if (g < s.lo + o.gapW || g > s.hi - o.gapW) g = s.g - (g - s.g);
+          s.g = clamp(g, Math.min(s.lo + o.gapW, s.hi), Math.max(s.hi - o.gapW, s.lo));
         }
-        const life = (horiz ? H : W) / o.speed + 0.8;
-        const opts = { delay: 0.5, life };
-        let ang, fixed;
-        if (s.side === 'top') { ang = Math.PI / 2; fixed = T + m; }
-        else if (s.side === 'bottom') { ang = -Math.PI / 2; fixed = H - T - m; }
-        else if (s.side === 'left') { ang = 0; fixed = T + m; }
-        else { ang = Math.PI; fixed = W - T - m; }
-        const n = Math.ceil(s.span / o.spacing);
+        const opts = { delay: 0.5, life: s.travel / o.speed + 0.8 };
+        const n = Math.ceil((s.hi - s.lo) / o.spacing) + 1;
         if (room(n)) {
-          for (let v = T + m; v <= s.span - T - m; v += o.spacing) {
+          for (let v = s.lo; v <= s.hi; v += o.spacing) {
             if (Math.abs(v - s.g) < o.gapW / 2) continue;
-            const x = horiz ? v : fixed;
-            const y = horiz ? fixed : v;
+            const x = s.horiz ? v : s.fixed;
+            const y = s.horiz ? s.fixed : v;
             if (nearestPlayerDist(x, y) < 34) continue; // never spawn on top of a player
-            G.eShot(x, y, ang, o.speed, o.r, o.col, opts);
+            G.eShot(x, y, s.ang, o.speed, o.r, o.col, opts);
           }
         }
+        kick(b, 0.4);
         s.k++;
       }
       return s.k >= o.count && s.f <= 0;
     };
   }
 
-  // Telegraphed dash across the room past a player; ring burst (and optional fan /
-  // delayed "echo" ring) on stop. Options: count, wind, speed, rest, ring {n, speed, r, col},
-  // fan {n, step, speed, r, col}, echo (delay s).
+  // Telegraphed dash past a player; ring burst (and optional fan / delayed "echo"
+  // ring) on stop. Options: count, wind, speed, rest, ring {n, speed, r, col},
+  // fan {n, step, speed, r, col}, echo (delay s), echoCol.
   function bossWind(b, s, o) {
     const p = pick(livePlayers());
     const a = Math.atan2(p.y - b.y, p.x - b.x);
-    const len = clamp(Math.hypot(p.x - b.x, p.y - b.y) + 140, 220, 900);
+    const len = clamp(Math.hypot(p.x - b.x, p.y - b.y) + 140, 220, 760);
     let t = inside(b.x + Math.cos(a) * len, b.y + Math.sin(a) * len, b.r + 6);
-    if (Math.hypot(t.x - b.x, t.y - b.y) < 90) t = inside(G.W - b.x, G.H - b.y, b.r + 6); // cornered: cross the room
+    if (Math.hypot(t.x - b.x, t.y - b.y) < 90) t = inside(2 * p.x - b.x, 2 * p.y - b.y, b.r + 6); // cornered: cross over
     const dx = t.x - b.x, dy = t.y - b.y, d = Math.hypot(dx, dy) || 1;
     s.tx = t.x;
     s.ty = t.y;
@@ -1125,17 +1731,20 @@
     s.ph = 'wind';
     s.pt = 0;
     s.wind = s.k === 0 ? o.wind : o.wind * 0.75;
-    b.tele = { x: t.x, y: t.y, k: 0, col: o.ring.col, w: b.r * 1.4 };
+    b.dashAng = Math.atan2(dy, dx);
+    b.tele = { x: t.x, y: t.y, k: 0, col: o.ring.col, w: b.r * 2 };
   }
   function dash(o) {
     return (b, dt, s, rate) => {
       b.lock = true;
+      const an = A(b);
       if (s.ph == null) {
         s.k = 0;
         bossWind(b, s, o);
       }
       s.pt += dt;
       if (s.ph === 'wind') {
+        an.auxT = 1; // coil
         brake(b, dt, 8);
         b.tele.k = Math.min(1, s.pt / s.wind);
         if (s.pt >= s.wind) {
@@ -1143,6 +1752,7 @@
           s.pt = 0;
         }
       } else if (s.ph === 'go') {
+        an.auxT = 0;
         b.vx = s.dx * o.speed;
         b.vy = s.dy * o.speed;
         const ahead = (s.tx - b.x) * s.dx + (s.ty - b.y) * s.dy;
@@ -1151,14 +1761,15 @@
           b.vy = 0;
           b.tele = null;
           const R = o.ring;
-          const off = Math.random() * TAU;
+          const off0 = Math.random() * TAU;
           if (room(R.n * 2 + 8)) {
-            G.ring(b.x, b.y, R.n, off, R.speed, R.r, R.col);
-            if (o.echo) G.ring(b.x, b.y, R.n, off + Math.PI / R.n, R.speed * 0.8, R.r, o.echoCol || R.col, { delay: o.echo });
+            G.ring(b.x, b.y, R.n, off0, R.speed, R.r, R.col);
+            if (o.echo) G.ring(b.x, b.y, R.n, off0 + Math.PI / R.n, R.speed * 0.8, R.r, o.echoCol || R.col, { delay: o.echo });
             if (o.fan) G.fan(b.x, b.y, aimAt(b), o.fan.n, o.fan.step, o.fan.speed, o.fan.r, o.fan.col);
           }
           G.shake(6);
           G.particles(b.x, b.y, 24, R.col, 260, 0.5, 3);
+          kick(b, 1.2);
           s.ph = 'rest';
           s.pt = 0;
           s.k++;
@@ -1166,7 +1777,10 @@
       } else {
         brake(b, dt, 10);
         if (s.pt >= (o.rest || 0.35)) {
-          if (s.k >= o.count) return true;
+          if (s.k >= o.count) {
+            b.dashAng = null;
+            return true;
+          }
           bossWind(b, s, o);
         }
       }
@@ -1192,10 +1806,11 @@
           for (let i = 0; i < o.n; i++) {
             const ang = a + (i - (o.n - 1) / 2) * (o.spread || 0.9);
             G.eShot(b.x, b.y, ang, o.speed, o.r, o.col, {
-              home: o.home || 1.8, homeT: o.homeT || 1.6, life: 6, dmg: o.dmg || 16,
+              home: o.home || 1.8, homeT: o.homeT || 1.6, life: 7, dmg: o.dmg || 16,
             });
           }
         }
+        kick(b, 0.5);
         s.k++;
       }
       return s.k >= o.count && s.f <= 0;
@@ -1212,17 +1827,18 @@
         const k = Math.min(o.n, (o.cap || 4) - extra);
         if (k > 0) {
           for (let i = 0; i < k; i++) {
-            const p = G.findSpawn(180);
+            const p = pointNear(b.x, b.y, 260, 200, 30, 170);
             G.spawnEnemy(o.types[i % o.types.length], p.x, p.y, { elite: false });
           }
           b.summonFx = 1;
           G.particles(b.x, b.y, 30, o.col, 240, 0.7, 3);
           if (room(16)) G.ring(b.x, b.y, 16, Math.random() * TAU, 100, 8, o.col);
         } else if (room(48)) {
-          const off = Math.random() * TAU;
-          G.ring(b.x, b.y, 24, off, 170, 8, o.col);
-          G.ring(b.x, b.y, 24, off + Math.PI / 24, 115, 8, o.col);
+          const off0 = Math.random() * TAU;
+          G.ring(b.x, b.y, 24, off0, 170, 8, o.col);
+          G.ring(b.x, b.y, 24, off0 + Math.PI / 24, 115, 8, o.col);
         }
+        kick(b, 1);
       }
       return s.t >= 1.0;
     };
@@ -1251,6 +1867,7 @@
             G.eShot(x, y, a + Math.PI, o.speed, o.r, o.col, { delay: o.delay, life: (o.rad * 2) / o.speed + 0.4 });
           }
         }
+        kick(b, 0.6);
         s.k++;
       }
       return s.k >= o.count && s.f <= 0;
@@ -1275,23 +1892,46 @@
 
   // Shared boss draw bits.
   function drawBossTele(ctx, b) {
-    if (b.tele) drawTele(ctx, b.x, b.y, b.tele.x, b.tele.y, b.tele.k, b.tele.col, b.tele.w, b.rot || 0);
+    if (b.tele) drawLane(ctx, b.x, b.y, b.tele.x, b.tele.y, b.tele.k, b.tele.col, b.tele.w, A(b).t);
   }
+  // Expanding ground ring on phase change.
   function drawPhaseFx(ctx, b, col) {
     if (!(b.phaseFx > 0)) return;
     const k = 1 - b.phaseFx / 1.2;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.strokeStyle = G.hexA(col, clamp(1 - k, 0, 1));
-    ctx.lineWidth = 6 * (1 - k) + 1;
-    circlePath(ctx, b.x, b.y, b.r * (1 + k * 4));
+    ctx.lineWidth = 5 * (1 - k) + 1;
+    ctx.beginPath();
+    ctx.ellipse(b.x, b.y, b.r * (1 + k * 4), b.r * (1 + k * 4) * 0.6, 0, 0, TAU);
+    ctx.stroke();
+    ctx.restore();
+  }
+  function drawSummonFx(ctx, b, col) {
+    if (!(b.summonFx > 0)) return;
+    ctx.save();
+    ctx.globalAlpha = b.summonFx;
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(b.x, b.y, b.r * (2.6 - b.summonFx), b.r * (2.6 - b.summonFx) * 0.6, 0, 0, TAU);
     ctx.stroke();
     ctx.restore();
   }
 
   // ==================================================================
   // BOSS 0 — THE THORNMOTHER (floor 0)
+  // A towering carnivorous bloom on a living trunk: writhing roots, thorned
+  // whip-vines, and a crown of petals around a toothed maw ringed with eyes.
+  // The bloom turns to face its prey, opens before each attack and flinches
+  // shut on the release.
   // ==================================================================
+  const THORN_ROOT = { n: 6, seg: 0.3, stiff: 3, wig: 0.18, freq: 1.4, curlP: 0.02, floor: 3 };
+  const THORN_VINE = { n: 8, seg: 0.3, stiff: 2.6, wig: 0.25, wigP: 0.2, freq: 1.5, curlP: -0.16, floor: 6 };
+  const THORN_COL = [
+    { trunk: '#3f5e3a', root: '#4a5233', vine: '#3c7a4c', petal: '#c4467c', inner: '#e0739c', disc: '#5a1e3e', calyx: '#2f6a46', glow: C.magenta, eye: C.gold },
+    { trunk: '#4e4430', root: '#5a4128', vine: '#6b5a2a', petal: '#d0582e', inner: '#ee8a4a', disc: '#5c1d1d', calyx: '#5a4a24', glow: C.red, eye: C.gold },
+  ];
   const THORN = {
     thresholds: [0.5],
     speed: 70,
@@ -1299,6 +1939,27 @@
     phaseCol: [C.pink, C.ember],
     phaseCol2: [C.gold, C.gold],
     phaseText: ['', 'THE ROOTS AWAKEN'],
+    // Trunk lean (local forward offset) toward the prey in anticipation.
+    lean(b) {
+      const an = A(b);
+      return b.r * (0.12 * Math.sin(an.t * 0.9) + 0.35 * an.ant - 0.2 * an.rec + 0.3 * an.aux);
+    },
+    anim(b, dt) {
+      const an = b.an, r = b.r;
+      // roots drag along the ground behind it
+      for (let k = 0; k < 6; k++) {
+        const a = (k * TAU) / 6 + 0.4;
+        const p = wpt(b, Math.cos(a) * r * 0.45, Math.sin(a) * r * 0.45, r * 0.25);
+        chain(b, k, THORN_ROOT, p.x, p.y, p.z, an.face + a, -0.35, dt, k * 1.7);
+      }
+      // whip-vines rising from the trunk
+      const ln = THORN.lean(b);
+      for (let k = 0; k < 4; k++) {
+        const a = (k * TAU) / 4 + Math.PI / 4 + 0.25 * Math.sin(an.t * 0.7 + k);
+        const p = wpt(b, ln * 0.55 + Math.cos(a) * r * 0.3, Math.sin(a) * r * 0.3, r * 1.45);
+        chain(b, 6 + k, THORN_VINE, p.x, p.y, p.z, an.face + a, 0.85 + 0.25 * an.ant, dt, k * 1.3, 1 + b.phase * 0.6);
+      }
+    },
     phases: [
       [
         spiral({ arms: 3, iv: 0.11, spin: 1.5, speed: 150, r: 7, col: C.pink, dur: 3.0 }),
@@ -1326,77 +1987,130 @@
     init(b) { bossInit(b); },
     update(b, dt, rate) { bossUpdate(b, dt, rate, THORN); },
     draw(ctx, b) {
-      const r = b.r, t = b.rot || 0, f = b.flash > 0, ph = b.phase || 0;
-      const thorn = ph ? C.ember : C.leaf;
-      const core = ph ? C.red : C.magenta;
-      const petal = ph ? C.orange : C.pink;
+      const an = A(b), r = b.r, ph = Math.min(b.phase || 0, 1), P = THORN_COL[ph];
+      const MT = mat(P.trunk), MR = mat(P.root), MV = mat(P.vine), MP = mat(P.petal), MI = mat(P.inner), MD = mat(P.disc), MC = mat(P.calyx);
       drawBossTele(ctx, b);
-      glow(ctx, core, b.x, b.y, r, 1.3 + 0.15 * Math.sin(t * 3));
-      ctx.save();
-      ctx.translate(b.x, b.y);
-      // swaying root tendrils
-      ctx.strokeStyle = f ? C.white : G.hexA(thorn, 0.7);
-      ctx.lineWidth = 3;
-      ctx.lineCap = 'round';
-      for (let i = 0; i < 7; i++) {
-        const base = (i * TAU) / 7 + t * 0.15;
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(base) * r * 0.9, Math.sin(base) * r * 0.9);
-        for (let j = 1; j <= 6; j++) {
-          const rr = r * (0.9 + j * 0.17);
-          const a = base + Math.sin(t * 2 + i + j * 0.8) * 0.16;
-          ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      shadow(ctx, b, r * 1.7, 0);
+      halo(ctx, P.glow, b.x, b.y - r * 2.6, r * 2.6, 0.35 + 0.35 * an.ant);
+      rig(ctx, b, an.face);
+      const ln = THORN.lean(b);
+      // roots
+      for (let k = 0; k < 6; k++) {
+        const c = an.ch[k];
+        if (c) tube(c.map(off), taper(c.length, r * 0.3, r * 0.07), MR);
+      }
+      // trunk: a swaying segmented stalk
+      const sw = Math.sin(an.t * 1.1) * r * 0.08;
+      const TR = [L(0, 0, r * 0.15), L(ln * 0.15, sw * 0.3, r * 0.8), L(ln * 0.45, sw * 0.7, r * 1.45), L(ln * 0.8, sw, r * 2.05)];
+      tube(TR, [r * 0.72, r * 0.6, r * 0.5, r * 0.42], MT);
+      // bark knots
+      for (const [a, z] of [[0.8, 0.6], [2.6, 1.0], [4.4, 0.75], [1.7, 1.5]]) {
+        ell(L(Math.cos(a) * r * 0.3 + ln * z * 0.2, Math.sin(a) * r * 0.3, r * z), r * 0.1, r * 0.1, r * 0.1, an.face, 0, MR);
+      }
+      // two broad leaves drooping from the trunk
+      for (const s of [-1, 1]) {
+        const base = L(ln * 0.3, s * r * 0.22, r * 1.1);
+        const d = L(0.2, s * 0.85, -0.35 + 0.1 * Math.sin(an.t * 1.3 + s));
+        const sd = L(1, 0, 0.1);
+        poly(leaf(base, d, sd, L(0, 0, 1), r * 1.05, r * 0.32, r * 0.12), MV);
+      }
+      // thorned whip-vines with glowing seed pods
+      for (let k = 0; k < 4; k++) {
+        const c = an.ch[6 + k];
+        if (!c) continue;
+        const pts = c.map(off);
+        tube(pts, taper(pts.length, r * 0.2, r * 0.06), MV);
+        for (let i = 2; i < pts.length - 1; i += 2) {
+          const p = pts[i], q = pts[i - 1];
+          const dx = p.x - q.x, dy = p.y - q.y, dl = Math.hypot(dx, dy) || 1, sd = i % 4 ? 1 : -1;
+          poly([
+            { x: p.x, y: p.y, z: p.z + r * 0.06 },
+            { x: p.x + (-dy / dl) * sd * r * 0.22, y: p.y + (dx / dl) * sd * r * 0.22, z: p.z + r * 0.12 },
+            { x: p.x + (dx / dl) * r * 0.1, y: p.y + (dy / dl) * r * 0.1, z: p.z },
+          ], MI, 0.5, 1.1);
         }
-        ctx.stroke();
+        const tip = pts[pts.length - 1];
+        ell(tip, r * 0.13, r * 0.13, r * 0.15, 0, 0, MP, { glow: an.ant > 0.4 ? P.glow : null, bias: 1 });
       }
-      // thorn crown
-      starPath(ctx, 12, r * 1.3, r * 0.92, t * 0.35);
-      neon(ctx, f, thorn, 0.12, 3);
-      // petals (counter-rotating)
-      ctx.save();
-      ctx.rotate(-t * 0.6);
-      for (let i = 0; i < 6; i++) {
-        ctx.rotate(TAU / 6);
-        ctx.beginPath();
-        ctx.ellipse(r * 0.5, 0, r * 0.48, r * 0.22, 0, 0, TAU);
-        neon(ctx, f, petal, 0.3, 2);
+      // ---- the bloom ----
+      const tilt = 0.55 + 0.15 * an.ant;
+      const ct = Math.cos(tilt), st = Math.sin(tilt);
+      const n = L(ct, 0, st); // facing normal (toward the prey, tipped up)
+      const u = L(0, 1, 0); // bloom-plane right
+      const v = L(-st, 0, ct); // bloom-plane up
+      const Cn = L(ln + r * 0.1, sw, r * 2.45);
+      const open = clamp(0.3 + 0.7 * an.ant - 0.4 * an.rec, -0.1, 1.15);
+      const spin = b.rot * 0.1;
+      // calyx (back of the bloom)
+      ell(add3(Cn, n, -r * 0.22), r * 0.3, r * 0.58, r * 0.58, an.face, tilt, MC);
+      // outer petals: fold forward when closed, spread when open
+      const petal = (th, len, w, m, bias) => {
+        const dirP = { x: Math.cos(th) * u.x + Math.sin(th) * v.x, y: Math.cos(th) * u.y + Math.sin(th) * v.y, z: Math.cos(th) * u.z + Math.sin(th) * v.z };
+        const sideP = { x: -Math.sin(th) * u.x + Math.cos(th) * v.x, y: -Math.sin(th) * u.y + Math.cos(th) * v.y, z: -Math.sin(th) * u.z + Math.cos(th) * v.z };
+        const fold = lerp(1.05, -0.2, open);
+        const d = { x: dirP.x * Math.cos(fold) + n.x * Math.sin(fold), y: dirP.y * Math.cos(fold) + n.y * Math.sin(fold), z: dirP.z * Math.cos(fold) + n.z * Math.sin(fold) };
+        const base = add3(Cn, dirP, r * 0.36);
+        poly(leaf(base, d, sideP, n, len, w, r * 0.1), m, bias);
+      };
+      for (let k = 0; k < 8; k++) petal(spin + (k * TAU) / 8 + 0.05 * Math.sin(an.t * 1.4 + k), r * (0.85 + 0.3 * open), r * 0.38, MP, 0);
+      for (let k = 0; k < 8; k++) petal(spin + ((k + 0.5) * TAU) / 8, r * (0.5 + 0.2 * open), r * 0.24, MI, r * 0.1);
+      // disc
+      ell(add3(Cn, n, r * 0.05), r * 0.12, r * 0.55, r * 0.55, an.face, tilt, MD, { bias: r * 0.2 });
+      // maw + eyes, only when the bloom faces the camera
+      const vis = n.y + 0.6 * n.z;
+      if (vis > -0.1) {
+        const mc = add3(Cn, n, r * 0.12);
+        const mr = r * clamp(0.2 + 0.12 * an.ant - 0.08 * an.rec, 0.1, 0.34);
+        const ring = [], teeth = [];
+        for (let i = 0; i < 16; i++) {
+          const a = (i * TAU) / 16;
+          const p = { x: mc.x + (Math.cos(a) * u.x + Math.sin(a) * v.x) * mr, y: mc.y + (Math.cos(a) * u.y + Math.sin(a) * v.y) * mr, z: mc.z + (Math.cos(a) * u.z + Math.sin(a) * v.z) * mr };
+          ring.push(SX(p), SY(p));
+          if (i % 2 === 0) {
+            const q = { x: mc.x + (Math.cos(a + 0.2) * u.x + Math.sin(a + 0.2) * v.x) * mr * 0.45, y: mc.y + (Math.cos(a + 0.2) * u.y + Math.sin(a + 0.2) * v.y) * mr * 0.45, z: mc.z + (Math.cos(a + 0.2) * u.z + Math.sin(a + 0.2) * v.z) * mr * 0.45 };
+            teeth.push(SX(p), SY(p), SX(q), SY(q));
+          }
+        }
+        const mx = SX(mc), my = SY(mc), glowCol = P.glow, MDd = MD, inner = mat(P.inner);
+        custom(DEP(mc) + r * 0.4, (g) => {
+          halo(g, glowCol, mx, my, mr * 2.4, 0.5 + 0.5 * an.ant);
+          g.beginPath();
+          g.moveTo(ring[0], ring[1]);
+          for (let i = 2; i < ring.length; i += 2) g.lineTo(ring[i], ring[i + 1]);
+          g.closePath();
+          g.fillStyle = '#12030a';
+          g.fill();
+          g.strokeStyle = MDd.line;
+          g.lineWidth = 2.5;
+          g.stroke();
+          // teeth: triangles from the rim toward the throat
+          g.fillStyle = inner.flash;
+          g.beginPath();
+          for (let i = 0; i < teeth.length; i += 4) {
+            const j = (i + 4) % teeth.length;
+            g.moveTo(teeth[i], teeth[i + 1]);
+            g.lineTo(teeth[i + 2], teeth[i + 3]);
+            g.lineTo(teeth[j], teeth[j + 1]);
+          }
+          g.fill();
+          halo(g, glowCol, mx, my, mr * 1.1, 0.9);
+        });
+        const ob = blink(b);
+        for (let k = 0; k < 6; k++) {
+          const a = (k * TAU) / 6 + 0.26;
+          const p = add3(add3(add3(Cn, n, r * 0.12), u, Math.cos(a) * r * 0.4), v, Math.sin(a) * r * 0.4);
+          eye(p, r * 0.07, n, P.eye, (k % 2 ? ob : 1) * (1 - 0.35 * an.ant));
+        }
       }
-      ctx.restore();
-      // pulsing core + pupil that watches the target
-      circlePath(ctx, 0, 0, r * (0.36 + 0.05 * Math.sin(t * 5)));
-      neon(ctx, f, core, 0.75, 2.5);
-      const fa = b.face || 0;
-      circlePath(ctx, Math.cos(fa) * r * 0.13, Math.sin(fa) * r * 0.13, r * 0.13);
-      neon(ctx, f, C.pale, 0.95, 1.5);
-      ctx.restore();
-      // orbiting seed pods
-      const pods = ph ? 8 : 5;
-      for (let i = 0; i < pods; i++) {
-        const a = t * 0.9 + (i * TAU) / pods;
-        const x = b.x + Math.cos(a) * r * 1.7;
-        const y = b.y + Math.sin(a) * r * 1.7;
-        glow(ctx, petal, x, y, 6, 1, 0.8);
-        ctx.save();
-        ctx.translate(x, y);
-        polyPath(ctx, 5, 6, -a * 2);
-        neon(ctx, f, petal, 0.5, 1.5);
-        ctx.restore();
-      }
-      if (b.summonFx > 0) {
-        ctx.save();
-        ctx.globalAlpha = b.summonFx;
-        ctx.strokeStyle = thorn;
-        ctx.lineWidth = 2;
-        circlePath(ctx, b.x, b.y, r * (2.4 - b.summonFx));
-        ctx.stroke();
-        ctx.restore();
-      }
-      drawPhaseFx(ctx, b, core);
+      paint(ctx);
+      drawSummonFx(ctx, b, P.glow);
+      drawPhaseFx(ctx, b, P.glow);
+      b.artH = r * 3.6;
     },
   };
 
   // ==================================================================
-  // BOSS 1 — GLASS LEVIATHAN (floor 1)
+  // BOSS 1 — GLASS LEVIATHAN (floor 1)   (flat art; 3/4 rebuild pending)
   // ==================================================================
   const LEVI = {
     thresholds: [0.5],
@@ -1428,20 +2142,6 @@
       ],
     ],
   };
-
-  // Facet shape of the head (pointing +x).
-  function leviHead(ctx, r) {
-    ctx.beginPath();
-    ctx.moveTo(r * 1.4, 0);
-    ctx.lineTo(r * 0.5, -r * 0.8);
-    ctx.lineTo(-r * 0.7, -r * 0.72);
-    ctx.lineTo(-r * 1.0, 0);
-    ctx.lineTo(-r * 0.7, r * 0.72);
-    ctx.lineTo(r * 0.5, r * 0.8);
-    ctx.closePath();
-  }
-  const LEVI_PTS = [[1.4, 0], [0.5, -0.8], [-0.7, -0.72], [-1.0, 0], [-0.7, 0.72], [0.5, 0.8]];
-
   G.BOSSES[1] = {
     name: 'GLASS LEVIATHAN', title: 'Tyrant of the Glass Expanse', hp: 2200, r: 46,
     color: C.glass, bc: C.magenta,
@@ -1452,96 +2152,41 @@
       const shell = ph ? C.ember : C.glass;
       const inner = ph ? C.pale : C.magenta;
       drawBossTele(ctx, b);
-      // trailing glass segments along the recent path
       const tr = b.trail || [];
-      let px = b.x, py = b.y;
       for (let i = 1; i <= 7; i++) {
         const idx = tr.length - 1 - i * 6;
         if (idx < 0) break;
         const p = tr[idx];
         const sr = r * (0.55 - i * 0.05);
         ctx.save();
-        ctx.strokeStyle = f ? C.white : G.hexA(shell, 0.45);
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(px, py);
-        ctx.lineTo(p.x, p.y);
-        ctx.stroke();
-        ctx.restore();
-        glow(ctx, inner, p.x, p.y, sr, 0.9, 0.5);
-        ctx.save();
         ctx.translate(p.x, p.y);
         polyPath(ctx, 6, sr, t * (i % 2 ? 1 : -1) + i);
         neon(ctx, f, shell, 0.15, 2);
         ctx.restore();
-        px = p.x;
-        py = p.y;
       }
-      // head
-      glow(ctx, inner, b.x, b.y, r, 1.25 + 0.12 * Math.sin(t * 4));
+      glow(ctx, inner, b.x, b.y, r, 1.1);
       ctx.save();
       ctx.translate(b.x, b.y);
-      ctx.rotate(b.face || 0);
-      leviHead(ctx, r);
+      ctx.rotate(A(b).face || 0);
+      ctx.beginPath();
+      ctx.moveTo(r * 1.4, 0);
+      ctx.lineTo(r * 0.5, -r * 0.8);
+      ctx.lineTo(-r * 0.7, -r * 0.72);
+      ctx.lineTo(-r * 1.0, 0);
+      ctx.lineTo(-r * 0.7, r * 0.72);
+      ctx.lineTo(r * 0.5, r * 0.8);
+      ctx.closePath();
       neon(ctx, f, shell, 0.16, 3.5);
-      // glass facets
-      ctx.strokeStyle = f ? C.white : G.hexA(shell, 0.35);
-      ctx.lineWidth = 1.5;
-      for (const [vx, vy] of LEVI_PTS) {
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(vx * r, vy * r);
-        ctx.stroke();
-      }
-      // fractures once shattered
-      if (ph) {
-        ctx.strokeStyle = f ? C.white : G.hexA(C.pale, 0.8);
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(r * 0.9, -r * 0.2);
-        ctx.lineTo(r * 0.4, r * 0.1);
-        ctx.lineTo(r * 0.1, -r * 0.35);
-        ctx.lineTo(-r * 0.5, -r * 0.1);
-        ctx.moveTo(-r * 0.2, r * 0.6);
-        ctx.lineTo(-r * 0.1, r * 0.2);
-        ctx.lineTo(-r * 0.6, r * 0.3);
-        ctx.stroke();
-      }
-      // rotating inner prism
       polyPath(ctx, 3, r * 0.5, t * 1.6);
       neon(ctx, f, inner, 0.35, 2.5);
-      circlePath(ctx, 0, 0, r * (0.18 + 0.04 * Math.sin(t * 7)));
-      neon(ctx, f, C.pale, 0.95, 1.5);
-      // eyes
-      for (const s of [-1, 1]) {
-        circlePath(ctx, r * 0.75, s * r * 0.32, r * 0.09);
-        neon(ctx, f, C.magenta, 0.95, 1.2);
-      }
       ctx.restore();
-      // orbiting shards
-      const n = ph ? 5 : 3;
-      for (let i = 0; i < n; i++) {
-        const a = -t * 1.2 + (i * TAU) / n;
-        const x = b.x + Math.cos(a) * r * 1.75;
-        const y = b.y + Math.sin(a) * r * 1.75;
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.rotate(a);
-        ctx.beginPath();
-        ctx.moveTo(10, 0);
-        ctx.lineTo(0, 5);
-        ctx.lineTo(-10, 0);
-        ctx.lineTo(0, -5);
-        ctx.closePath();
-        neon(ctx, f, shell, 0.5, 1.5);
-        ctx.restore();
-      }
+      drawSummonFx(ctx, b, C.magenta);
       drawPhaseFx(ctx, b, inner);
     },
   };
 
   // ==================================================================
-  // BOSS 2 — THE RECURRENT (floor 2)
+  // BOSS 2 — THE RECURRENT (floor 2)   (flat art; 3/4 rebuild pending)
   // ==================================================================
   const RECUR = {
     thresholds: [0.66, 0.33],
@@ -1585,96 +2230,39 @@
       ],
     ],
   };
-
   const RECUR_COLS = [
     [C.violet, C.magenta],
     [C.magenta, C.gold],
     [C.gold, C.pale],
   ];
-
   G.BOSSES[2] = {
     name: 'THE RECURRENT', title: 'That Which Was Always Here', hp: 3000, r: 48,
     color: C.violet, bc: C.magenta,
     init(b) { bossInit(b); },
     update(b, dt, rate) { bossUpdate(b, dt, rate, RECUR); },
     draw(ctx, b) {
-      const r = b.r, t = b.rot || 0, f = b.flash > 0, ph = b.phase || 0;
-      const [c1, c2] = RECUR_COLS[Math.min(ph, 2)];
+      const r = b.r, t = b.rot || 0, f = b.flash > 0, ph = Math.min(b.phase || 0, 2);
+      const [c1, c2] = RECUR_COLS[ph];
       drawBossTele(ctx, b);
-      // afterimages from where it has been
-      const tr = b.trail || [];
-      for (let i = 1; i <= 3; i++) {
-        const idx = tr.length - 1 - i * 10;
-        if (idx < 0) break;
-        const p = tr[idx];
-        ctx.save();
-        ctx.globalAlpha = 0.28 - i * 0.07;
-        ctx.translate(p.x, p.y);
-        polyPath(ctx, 12, r * 1.1, t * 0.3 - i * 0.2);
-        ctx.strokeStyle = c1;
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        ctx.restore();
-      }
-      glow(ctx, c2, b.x, b.y, r, 1.3 + 0.18 * Math.sin(t * 2.5));
+      glow(ctx, c2, b.x, b.y, r, 1.1);
       ctx.save();
       ctx.translate(b.x, b.y);
-      // outer dial with tick marks
       polyPath(ctx, 12, r * 1.1, t * 0.3);
       neon(ctx, f, c1, 0.1, 3);
-      ctx.strokeStyle = f ? C.white : G.hexA(c1, 0.8);
-      ctx.lineWidth = 2;
-      for (let i = 0; i < 12; i++) {
-        const a = t * 0.3 + (i * TAU) / 12;
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * r * 1.1, Math.sin(a) * r * 1.1);
-        ctx.lineTo(Math.cos(a) * r * (i % 3 ? 1.22 : 1.35), Math.sin(a) * r * (i % 3 ? 1.22 : 1.35));
-        ctx.stroke();
-      }
-      // middle star, counter-rotating
       starPath(ctx, 7, r * 0.85, r * 0.5, -t * 0.5);
       neon(ctx, f, c2, 0.16, 2.5);
-      // inner triangle, fast
       polyPath(ctx, 3, r * 0.45, t * 1.2);
       neon(ctx, f, c1, 0.25, 2);
-      // clock hands
-      ctx.strokeStyle = f ? C.white : C.pale;
-      ctx.lineCap = 'round';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(Math.cos(t * 2) * r * 0.9, Math.sin(t * 2) * r * 0.9);
-      ctx.stroke();
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(Math.cos(t * 0.25 - 1) * r * 0.6, Math.sin(t * 0.25 - 1) * r * 0.6);
-      ctx.stroke();
-      // core
-      circlePath(ctx, 0, 0, r * (0.17 + 0.05 * Math.sin(t * 6)));
+      circlePath(ctx, 0, 0, r * 0.17);
       neon(ctx, f, C.pale, 0.95, 2);
       ctx.restore();
-      // orbiting satellites (more each phase)
       const n = 3 + ph * 2;
       for (let i = 0; i < n; i++) {
         const a = t * (0.7 + ph * 0.2) + (i * TAU) / n;
-        const x = b.x + Math.cos(a) * r * 1.75;
-        const y = b.y + Math.sin(a) * r * 1.75;
-        glow(ctx, c2, x, y, 7, 1, 0.7);
-        circlePath(ctx, x, y, 7);
+        circlePath(ctx, b.x + Math.cos(a) * r * 1.75, b.y + Math.sin(a) * r * 1.75, 7);
         neon(ctx, f, c2, 0.15, 2);
-        circlePath(ctx, x + Math.cos(-a * 3) * 4, y + Math.sin(-a * 3) * 4, 2);
-        neon(ctx, f, C.pale, 1, 1);
       }
-      if (b.summonFx > 0) {
-        ctx.save();
-        ctx.globalAlpha = b.summonFx;
-        ctx.strokeStyle = c2;
-        ctx.lineWidth = 2;
-        circlePath(ctx, b.x, b.y, r * (2.4 - b.summonFx));
-        ctx.stroke();
-        ctx.restore();
-      }
+      drawSummonFx(ctx, b, c2);
       drawPhaseFx(ctx, b, c2);
     },
   };

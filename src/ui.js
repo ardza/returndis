@@ -315,41 +315,75 @@
   const ROOMCOL = { start: C.p1, combat: C.dim, treasure: C.gold, graft: C.graft, shop: C.gold, malign: C.danger, boss: C.danger };
 
   // ---------------------------------------------------------------- HUD: player panel
-  const PW = 284, PH = 142;
+  const PW = 230, PH = 105, PH0 = 86; // PH0: height when no mods are owned yet
+  const panelH = (p) => (p && p.mods && p.mods.length ? PH : PH0);
+  function modsRow(ctx, mods, x, y, w, t, col) {
+    const s = 13, gap = 2.5, max = 10;
+    let mx = x;
+    for (const m of mods.slice(0, max)) {
+      if (!m) continue;
+      const glitched = !!m.glitched;
+      let ok = false;
+      if (canIcon()) { try { G.art.modIcon(ctx, mx, y, s, m.id, { glitched, t, kind: glitched ? 'graft' : 'relic' }); ok = true; } catch (e) { ok = false; } }
+      if (!ok) {
+        chamfer(ctx, mx + 1, y + 1, s - 2, s - 2, 3);
+        ctx.fillStyle = glitched ? A(GLITCH_V, 0.5) : A(col, 0.35);
+        ctx.fill();
+      }
+      mx += s + gap;
+    }
+    if (mods.length > max) txt(ctx, '+' + (mods.length - max), mx + 1, y + s - 2.5, 11, C.text, 'left', 700, 0.5);
+  }
   function playerPanel(ctx, p, x, y, t, idx) {
     const col = p.color || (idx ? C.p2 : C.p1);
-    const w = PW, h = PH, L = x + 12, R = x + w - 12;
+    const mods = Array.isArray(p.mods) ? p.mods : [];
+    const w = PW, h = panelH(p), L = x + 10, R = x + w - 10;
     const hp = Math.max(0, num(p.hp)), maxHp = Math.max(1, num(p.maxHp, 100));
     const hf = hp / maxHp;
     ctx.save();
-    panel(ctx, x, y, w, h, col);
+    panel(ctx, x, y, w, h, col, { c: 9 });
 
-    // header
-    chamfer(ctx, L, y + 9, 28, 16, 4);
+    // header: chip, integrity numbers, flow chevrons on the right
+    chamfer(ctx, L, y + 7, 24, 14, 4);
     ctx.fillStyle = col;
     ctx.fill();
-    txt(ctx, p.label || 'P' + (idx + 1), L + 14, y + 17.5, 12, C.ink, 'center', 700, 1, 'middle');
-    txt(ctx, 'INTEGRITY', L + 36, y + 22, 11, C.dim, 'left', 700, 2);
-    const maxS = '/ ' + Math.round(maxHp);
-    const mw = tw(ctx, maxS, 12, 600);
-    txt(ctx, maxS, R, y + 22, 12, C.dim, 'right', 600);
+    txt(ctx, p.label || 'P' + (idx + 1), L + 12, y + 14.5, 11, C.ink, 'center', 700, 1, 'middle');
     const low = hf < 0.3;
     const hpCol = low ? C.danger : col;
-    txt(ctx, String(Math.ceil(hp)), R - mw - 4, y + 23, 18, low ? C.danger : C.white, 'right', 700);
+    const hs = String(Math.ceil(hp));
+    txt(ctx, hs, L + 30, y + 20, 16, low ? C.danger : C.white, 'left', 700);
+    txt(ctx, '/ ' + Math.round(maxHp), L + 33 + tw(ctx, hs, 16, 700), y + 19.5, 11, C.dim, 'left', 600);
+    const flow = clamp(Math.floor(num(p.flow)), 0, 5);
+    const fx0 = R - 5 * 11 + 1, fy = y + 8;
+    for (let i = 0; i < 5; i++) {
+      const cx = fx0 + i * 11;
+      if (i < flow) {
+        if (flow === 5) glowAt(ctx, col, cx + 5, fy + 5, 5, 0.35 + 0.15 * Math.sin(t * 6 + i));
+        chevron(ctx, cx, fy, 10, 10, true, col);
+      } else chevron(ctx, cx, fy, 10, 10, false, col);
+    }
+    if (flow < 5) {
+      const px = fx0 + flow * 11;
+      ctx.fillStyle = 'rgba(255,255,255,0.1)';
+      ctx.fillRect(px, fy + 12, 9, 2);
+      ctx.fillStyle = col;
+      ctx.fillRect(px, fy + 12, 9 * clamp(num(p.flowProg)), 2);
+    }
+    txt(ctx, flow ? 'FLOW ' + ROM[flow] : 'FLOW', fx0 - 6, y + 18, 11, flow ? col : C.faint, 'right', 700, 1.5);
 
     // integrity bar
-    let bx = L, bw = w - 24;
-    const by = y + 30, bh = 11;
+    let bx = L, bw = w - 20;
+    const by = y + 26, bh = 9;
     if (p.shield) {
-      const sx = L + 7, sy = by + 6;
-      glowAt(ctx, '#bff9ff', sx, sy, 7, 0.6 + 0.2 * Math.sin(t * 5));
-      hexPath(ctx, sx, sy, 7.5);
+      const sx = L + 6, sy = by + 4.5;
+      glowAt(ctx, '#bff9ff', sx, sy, 6, 0.6 + 0.2 * Math.sin(t * 5));
+      hexPath(ctx, sx, sy, 6.5);
       ctx.fillStyle = 'rgba(200,250,255,0.25)';
       ctx.fill();
       ctx.strokeStyle = '#d8fdff';
       ctx.lineWidth = 1.5;
       ctx.stroke();
-      bx += 20; bw -= 20;
+      bx += 17; bw -= 17;
     }
     if (low) {
       const pulse = 0.5 + 0.5 * Math.sin(t * 8);
@@ -361,82 +395,56 @@
       ctx.restore();
     }
     meter(ctx, bx, by, bw, bh, hf, hpCol, { glow: true, edge: p.shield ? 'rgba(216,253,255,0.9)' : A(hpCol, 0.4) });
-    // ticks every 10 integrity
     ctx.fillStyle = 'rgba(3,6,11,0.55)';
     const ticks = Math.floor(maxHp / 10);
     if (ticks < 40) for (let i = 1; i <= ticks; i++) {
       const tx = bx + (bw * (i * 10)) / maxHp;
-      if (tx < bx + bw - 1) ctx.fillRect(Math.round(tx), by + (i % 5 ? 6 : 0), 1, i % 5 ? bh - 6 : bh);
+      if (tx < bx + bw - 1) ctx.fillRect(Math.round(tx), by + (i % 5 ? 5 : 0), 1, i % 5 ? bh - 5 : bh);
     }
-    // growth sliver (progress toward the next +max integrity)
     const gf = clamp(num(p.growth));
     ctx.fillStyle = 'rgba(255,255,255,0.06)';
-    ctx.fillRect(bx, by + bh + 3, bw, 2);
+    ctx.fillRect(bx, by + bh + 2, bw, 2);
     if (gf > 0) {
       ctx.fillStyle = A(mix(col, '#ffffff', 0.6), 0.9);
-      ctx.fillRect(bx, by + bh + 3, bw * gf, 2);
+      ctx.fillRect(bx, by + bh + 2, bw * gf, 2);
     }
 
-    // flow
-    const fy = y + 54;
-    const flow = clamp(Math.floor(num(p.flow)), 0, 5);
-    for (let i = 0; i < 5; i++) {
-      const cx = L + i * 14;
-      if (i < flow) {
-        if (flow === 5) glowAt(ctx, col, cx + 6, fy + 6, 6, 0.35 + 0.15 * Math.sin(t * 6 + i));
-        chevron(ctx, cx, fy, 12, 12, true, col);
-      } else chevron(ctx, cx, fy, 12, 12, false, col);
-    }
-    if (flow < 5) {
-      const px = L + flow * 14;
-      ctx.fillStyle = 'rgba(255,255,255,0.1)';
-      ctx.fillRect(px, fy + 15, 11, 2);
-      ctx.fillStyle = col;
-      ctx.fillRect(px, fy + 15, 11 * clamp(num(p.flowProg)), 2);
-    }
-    const fl = flow ? 'FLOW ' + ROM[flow] : 'FLOW';
-    txt(ctx, fl, L + 78, fy + 11, 12, flow ? col : C.dim, 'left', 700, 2);
-    txt(ctx, FLOWN[flow], L + 78 + tw(ctx, fl, 12, 700, 2) + 6, fy + 11, 11, flow ? C.text : C.faint, 'left', 600, 1.5);
-
-    // weapon
+    // weapon: name, Mk badge, one pip per trait, heat readout
     const wp = p.weapon || {};
-    const wy = y + 88;
+    const wy = y + 52;
     const grade = clamp(Math.round(num(wp.grade, 1)), 1, 4);
     const gs = 'Mk ' + ROM[grade];
-    const gw = tw(ctx, gs, 12, 700);
-    const nm = fit(ctx, wp.name || 'Unarmed', 140, 15, 700);
-    txt(ctx, nm, L, wy, 15, C.white, 'left', 700);
-    const nmW = tw(ctx, nm, 15, 700);
-    chamfer(ctx, L + nmW + 6, wy - 11, gw + 8, 14, 3);
+    const gw = tw(ctx, gs, 11, 700);
+    const nm = fit(ctx, wp.name || 'Unarmed', 104, 14, 700);
+    txt(ctx, nm, L, wy, 14, C.white, 'left', 700);
+    const nmW = tw(ctx, nm, 14, 700);
+    chamfer(ctx, L + nmW + 5, wy - 10, gw + 7, 13, 3);
     ctx.fillStyle = A(C.gold, 0.16);
     ctx.fill();
     ctx.strokeStyle = A(C.gold, 0.6);
+    ctx.lineWidth = 1;
     ctx.stroke();
-    txt(ctx, gs, L + nmW + 10, wy, 12, C.gold, 'left', 700);
+    txt(ctx, gs, L + nmW + 8.5, wy, 11, C.gold, 'left', 700);
+    const nTraits = (wp.traits || []).filter(Boolean).length;
+    for (let i = 0; i < Math.min(4, nTraits); i++) {
+      const dx = L + nmW + gw + 18 + i * 7, dy = wy - 4;
+      ctx.beginPath(); ctx.moveTo(dx, dy - 3); ctx.lineTo(dx + 3, dy); ctx.lineTo(dx, dy + 3); ctx.lineTo(dx - 3, dy); ctx.closePath();
+      ctx.fillStyle = A(col, 0.85); ctx.fill();
+    }
     const heat = clamp(num(p.heat));
     const oc = num(p.overclockT);
     const oh = p.overheat;
     if (oh) {
       const blink = Math.sin(t * 14) > -0.2;
-      txt(ctx, 'OVERHEAT', R, wy, 12, blink ? C.danger : A(C.danger, 0.5), 'right', 700, 2);
+      txt(ctx, 'OVERHEAT', R, wy, 11, blink ? C.danger : A(C.danger, 0.5), 'right', 700, 1.5);
     } else if (oc > 0) {
-      txt(ctx, 'OVERCLOCK ' + oc.toFixed(1) + 's', R, wy, 12, C.gold, 'right', 700, 1.5);
+      txt(ctx, 'OC ' + oc.toFixed(1) + 's', R, wy, 11, C.gold, 'right', 700, 1.5);
     } else {
-      txt(ctx, 'HEAT ' + Math.round(heat * 100) + '%', R, wy, 11, heat > 0.75 ? C.heat : C.dim, 'right', 600, 1.5);
+      txt(ctx, 'HEAT ' + Math.round(heat * 100) + '%', R, wy, 11, heat > 0.75 ? C.heat : C.dim, 'right', 600, 1);
     }
-    // traits / overheat hint
-    const ty = wy + 14;
+    const hy = wy + 4;
     if (oh) {
-      txt(ctx, fit(ctx, 'Fire inside the bright window to Overclock', w - 24, 11, 600), L, ty, 11, C.gold, 'left', 600);
-    } else {
-      const traits = (wp.traits || []).map((s) => (s && s.name) || s).filter(Boolean);
-      const ts = traits.length ? traits.join('  ·  ') : 'No traits';
-      txt(ctx, fit(ctx, ts, w - 24, 11, 600), L, ty, 11, traits.length ? C.dim : C.faint, 'left', 600);
-    }
-    // heat / overheat bar
-    const hy = ty + 5;
-    if (oh) {
-      const hw = w - 24, hh = 7;
+      const hw = w - 20, hh = 5;
       ctx.fillStyle = A(C.danger, 0.22);
       ctx.fillRect(L, hy, hw, hh);
       ctx.save();
@@ -454,72 +462,78 @@
       const mp = L + hw * clamp(num(oh.prog));
       const inWin = num(oh.prog) >= a && num(oh.prog) <= b;
       ctx.fillStyle = inWin ? C.gold : '#ffffff';
-      ctx.fillRect(mp - 1, hy - 4, 2, hh + 8);
-      ctx.beginPath(); ctx.moveTo(mp - 4, hy - 5); ctx.lineTo(mp + 4, hy - 5); ctx.lineTo(mp, hy - 1); ctx.fill();
+      ctx.fillRect(mp - 1, hy - 3, 2, hh + 6);
       ctx.strokeStyle = A(C.danger, 0.7); ctx.lineWidth = 1;
       ctx.strokeRect(L - 0.5, hy - 0.5, hw + 1, hh + 1);
     } else {
       const hc = oc > 0 ? C.gold : heat < 0.5 ? mix(col, C.heat, heat * 2) : mix(C.heat, C.danger, (heat - 0.5) * 2);
-      meter(ctx, L, hy, w - 24, 4, oc > 0 ? 1 : heat, hc, { seg: 10, edge: 'rgba(255,255,255,0.12)' });
+      meter(ctx, L, hy, w - 20, 3, oc > 0 ? 1 : heat, hc, { seg: 10, edge: 'rgba(255,255,255,0.12)' });
     }
 
-    // abilities row
-    const ay = y + 126;
+    // abilities: alt radial + name, dash, melee, consumable
+    const ay = y + 73;
     const altF = clamp(num(p.altFrac, 1));
-    const ax = L + 10;
-    ctx.beginPath(); ctx.arc(ax, ay, 9.5, 0, Math.PI * 2);
+    const ax = L + 8;
+    ctx.beginPath(); ctx.arc(ax, ay, 8, 0, Math.PI * 2);
     ctx.fillStyle = altF >= 1 ? A(col, 0.25) : 'rgba(255,255,255,0.05)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.14)'; ctx.lineWidth = 2.5; ctx.stroke();
-    ctx.beginPath(); ctx.arc(ax, ay, 9.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * altF);
+    ctx.strokeStyle = 'rgba(255,255,255,0.14)'; ctx.lineWidth = 2.2; ctx.stroke();
+    ctx.beginPath(); ctx.arc(ax, ay, 8, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * altF);
     ctx.strokeStyle = altF >= 1 ? col : A(col, 0.75); ctx.stroke();
-    if (altF >= 1) glowAt(ctx, col, ax, ay, 5, 0.4 + 0.2 * Math.sin(t * 4));
+    if (altF >= 1) glowAt(ctx, col, ax, ay, 4, 0.4 + 0.2 * Math.sin(t * 4));
     ctx.fillStyle = altF >= 1 ? C.white : C.dim;
-    ctx.beginPath(); ctx.moveTo(ax - 3, ay - 4); ctx.lineTo(ax + 4, ay); ctx.lineTo(ax - 3, ay + 4); ctx.closePath(); ctx.fill();
-    txt(ctx, 'ALT', L + 24, ay - 3, 11, C.faint, 'left', 700, 1.5);
-    txt(ctx, fit(ctx, p.altName || '—', 88, 12, 700), L + 24, ay + 9, 12, altF >= 1 ? C.text : C.dim, 'left', 700);
+    ctx.beginPath(); ctx.moveTo(ax - 2.5, ay - 3.5); ctx.lineTo(ax + 3.5, ay); ctx.lineTo(ax - 2.5, ay + 3.5); ctx.closePath(); ctx.fill();
+    txt(ctx, fit(ctx, p.altName || '—', 76, 12, 700), L + 21, ay + 4, 12, altF >= 1 ? C.text : C.dim, 'left', 700);
 
-    abilityChip(ctx, L + 118, ay - 11, 22, clamp(num(p.dashFrac, 1)), col, 'dash');
-    abilityChip(ctx, L + 144, ay - 11, 22, clamp(num(p.meleeFrac, 1)), col, 'melee');
+    abilityChip(ctx, L + 101, ay - 10, 20, clamp(num(p.dashFrac, 1)), col, 'dash');
+    abilityChip(ctx, L + 124, ay - 10, 20, clamp(num(p.meleeFrac, 1)), col, 'melee');
 
-    // consumable slot
-    const cx = L + 172, cw = R - cx, cy = ay - 11;
-    chamfer(ctx, cx, cy, cw, 22, 5);
+    const cx = L + 148, cw = R - cx, cy = ay - 10;
+    chamfer(ctx, cx, cy, cw, 20, 5);
     ctx.fillStyle = 'rgba(255,255,255,0.04)';
     ctx.fill();
     const cons = p.consumable;
-    ctx.strokeStyle = cons ? A(cons.color || C.gold, 0.7) : 'rgba(255,255,255,0.14)';
+    ctx.strokeStyle = cons ? A(cons.color || C.gold, 0.7) : 'rgba(255,255,255,0.12)';
     ctx.lineWidth = 1;
     ctx.stroke();
     if (cons) {
       const cc = cons.color || C.gold;
-      glowAt(ctx, cc, cx + 10, cy + 11, 4, 0.5);
-      ctx.beginPath(); ctx.moveTo(cx + 10, cy + 5); ctx.lineTo(cx + 15, cy + 11); ctx.lineTo(cx + 10, cy + 17); ctx.lineTo(cx + 5, cy + 11); ctx.closePath();
-      ctx.fillStyle = cc; ctx.fill();
-      txt(ctx, fit(ctx, cons.name, cw - 24, 11, 700), cx + 20, cy + 15, 11, C.text, 'left', 700);
-    } else {
-      txt(ctx, 'NO ITEM', cx + cw / 2, cy + 15, 11, C.faint, 'center', 600, 1.5);
+      const ref = cons.id ? { kind: 'consumable', id: cons.id } : findByName(cons.name);
+      if (!(ref && icon(ctx, cx + 2, cy + 2, 16, ref, t))) {
+        glowAt(ctx, cc, cx + 10, cy + 10, 4, 0.5);
+        ctx.beginPath(); ctx.moveTo(cx + 10, cy + 4); ctx.lineTo(cx + 15, cy + 10); ctx.lineTo(cx + 10, cy + 16); ctx.lineTo(cx + 5, cy + 10); ctx.closePath();
+        ctx.fillStyle = cc; ctx.fill();
+      }
+      txt(ctx, fit(ctx, cons.name, cw - 23, 11, 700), cx + 20, cy + 14, 11, C.text, 'left', 700);
+    }
+
+    // owned mods (clean, then glitched), max 10 then +N
+    if (mods.length) {
+      ctx.fillStyle = A(col, 0.12);
+      ctx.fillRect(L, y + 86, w - 20, 1);
+      modsRow(ctx, mods, L, y + 89, w - 20, t, col);
     }
 
     // downed overlay
     if (p.downed) {
       ctx.save();
-      chamfer(ctx, x + 1, y + 30, w - 2, h - 31, 9);
+      chamfer(ctx, x + 1, y + 24, w - 2, h - 25, 8);
       ctx.fillStyle = 'rgba(14,3,8,0.985)';
       ctx.fill();
       ctx.clip();
       ctx.strokeStyle = A(C.danger, 0.08);
       ctx.lineWidth = 6;
-      for (let sx = -40 + ((t * 12) % 16); sx < w + 40; sx += 16) { ctx.beginPath(); ctx.moveTo(x + sx, y + h); ctx.lineTo(x + sx + 40, y + 30); ctx.stroke(); }
+      for (let sx = -40 + ((t * 12) % 16); sx < w + 40; sx += 16) { ctx.beginPath(); ctx.moveTo(x + sx, y + h); ctx.lineTo(x + sx + 40, y + 24); ctx.stroke(); }
       ctx.restore();
       const pulse = 0.65 + 0.35 * Math.sin(t * 6);
+      const my = y + 24 + (h - 24) / 2;
       ctx.save();
       ctx.shadowColor = C.danger; ctx.shadowBlur = 12 * pulse;
-      txt(ctx, 'SIGNAL DOWN', x + w / 2, y + 70, 24, A(C.danger, 0.6 + 0.4 * pulse), 'center', 700, 5);
+      txt(ctx, 'SIGNAL DOWN', x + w / 2, my - 8, 20, A(C.danger, 0.6 + 0.4 * pulse), 'center', 700, 4);
       ctx.restore();
       const rf = clamp(num(p.reviveFrac));
-      meter(ctx, x + 30, y + 84, w - 60, 7, rf, C.white, { glow: true, edge: 'rgba(255,255,255,0.3)' });
-      txt(ctx, rf > 0 ? 'RECONNECTING  ' + Math.round(rf * 100) + '%' : 'Stand near your partner to revive', x + w / 2, y + 112, 12, C.text, 'center', 600, 1.5);
+      meter(ctx, x + 24, my + 1, w - 48, 6, rf, C.white, { glow: true, edge: 'rgba(255,255,255,0.3)' });
+      txt(ctx, rf > 0 ? 'RECONNECTING  ' + Math.round(rf * 100) + '%' : 'Stand near your partner to revive', x + w / 2, my + 22, 11, C.text, 'center', 600, 1);
     }
     ctx.restore();
   }
@@ -561,17 +575,17 @@
     let gx0 = Infinity, gx1 = -Infinity, gy0 = Infinity, gy1 = -Infinity;
     for (const r of vis) { gx0 = Math.min(gx0, r.gx); gx1 = Math.max(gx1, r.gx); gy0 = Math.min(gy0, r.gy); gy1 = Math.max(gy1, r.gy); }
     const cols = gx1 - gx0 + 1, rows = gy1 - gy0 + 1;
-    let px = 28, py = 21;
-    const maxW = 150, maxH = 118;
+    let px = 24, py = 18;
+    const maxW = 128, maxH = 100;
     const sc = Math.min(1, maxW / (cols * px), maxH / (rows * py));
     px *= sc; py *= sc;
     const cw = px * 0.72, ch = py * 0.68;
-    const pad = 10, head = 18;
-    const w = Math.max(96, cols * px + pad * 2), h = head + pad - 2 + (rows - 1) * py + ch + pad;
+    const pad = 8, head = 16;
+    const w = Math.max(84, cols * px + pad * 2), h = head + pad - 2 + (rows - 1) * py + ch + pad;
     const x = VW() - 12 - w;
     const y = coop ? VH() - 12 - h : 12;
     panel(ctx, x, y, w, h, C.p1, { c: 8, tick: 0.6 });
-    txt(ctx, 'SECTOR MAP', x + 10, y + 15, 11, C.dim, 'left', 700, 2);
+    txt(ctx, 'SECTOR MAP', x + 8, y + 13, 11, C.dim, 'left', 700, 2);
     const ox = x + (w - cols * px) / 2 + (px - cw) / 2, oy = y + head + pad - 2;
     const key = (gx, gy) => gx + ',' + gy;
     const byPos = {};
@@ -640,24 +654,25 @@
     if (players[1]) playerPanel(ctx, players[1], VW() - 12 - PW, 12, t, 1);
 
     // status strip (top centre)
-    const sw = 300, sx = (VW() - sw) / 2, sy = 12;
-    panel(ctx, sx, sy, sw, 50, C.p1, { c: 8, tick: 0.55 });
+    const sw = 255, sx = (VW() - sw) / 2, sy = 12;
+    panel(ctx, sx, sy, sw, 43, C.p1, { c: 7, tick: 0.55 });
     const fn = 'F' + (num(v.floorIdx) + 1) + '  ' + (v.floorName || '').toUpperCase();
-    txt(ctx, fit(ctx, fn, sw - 100, 13, 700, 1.5), sx + 12, sy + 20, 13, C.white, 'left', 700, 1.5);
-    txt(ctx, 'LOOP', sx + sw - 42, sy + 19, 11, C.dim, 'right', 700, 2);
-    txt(ctx, String(num(v.loop)).padStart(2, '0'), sx + sw - 12, sy + 20, 16, C.p1, 'right', 700);
+    txt(ctx, fit(ctx, fn, sw - 84, 12, 700, 1.2), sx + 10, sy + 17, 12, C.white, 'left', 700, 1.2);
+    txt(ctx, 'LOOP', sx + sw - 34, sy + 16.5, 11, C.dim, 'right', 700, 1.5);
+    txt(ctx, String(num(v.loop)).padStart(2, '0'), sx + sw - 10, sy + 17.5, 14, C.p1, 'right', 700);
     ctx.fillStyle = 'rgba(127,247,255,0.12)';
-    ctx.fillRect(sx + 10, sy + 27, sw - 20, 1);
-    const ry = sy + 40;
-    echoGlyph(ctx, sx + 20, ry - 4, 6);
-    txt(ctx, String(Math.floor(num(v.echoes))), sx + 31, ry + 1, 15, C.gold, 'left', 700);
-    txt(ctx, 'ECHOES', sx + 31 + tw(ctx, String(Math.floor(num(v.echoes))), 15, 700) + 5, ry, 11, C.faint, 'left', 700, 1);
-    vestGlyph(ctx, sx + 140, ry - 4, 6);
-    txt(ctx, String(Math.floor(num(v.vestige))), sx + 151, ry + 1, 15, C.vest, 'left', 700);
-    txt(ctx, 'VESTIGE', sx + 151 + tw(ctx, String(Math.floor(num(v.vestige))), 15, 700) + 5, ry, 11, C.faint, 'left', 700, 1);
+    ctx.fillRect(sx + 8, sy + 23, sw - 16, 1);
+    const ry = sy + 36;
+    const es = String(Math.floor(num(v.echoes))), vs = String(Math.floor(num(v.vestige)));
+    echoGlyph(ctx, sx + 16, ry - 4, 5);
+    txt(ctx, es, sx + 25, ry + 0.5, 13, C.gold, 'left', 700);
+    txt(ctx, TERM('money', 'echoes').toUpperCase(), sx + 28 + tw(ctx, es, 13, 700), ry, 11, C.faint, 'left', 700, 0.5);
+    vestGlyph(ctx, sx + 118, ry - 4, 5);
+    txt(ctx, vs, sx + 127, ry + 0.5, 13, C.vest, 'left', 700);
+    txt(ctx, TERM('meta', 'vestige').toUpperCase(), sx + 130 + tw(ctx, vs, 13, 700), ry, 11, C.faint, 'left', 700, 0.5);
     const rc = Math.floor(num(v.recon));
-    reconGlyph(ctx, sx + sw - 38, ry - 4, 6, rc ? '#ff9fd8' : '#6b5a66');
-    txt(ctx, '×' + rc, sx + sw - 12, ry + 1, 15, rc ? '#ffc6e8' : C.faint, 'right', 700);
+    reconGlyph(ctx, sx + sw - 32, ry - 4, 5, rc ? '#ff9fd8' : '#6b5a66');
+    txt(ctx, '×' + rc, sx + sw - 10, ry + 0.5, 13, rc ? '#ffc6e8' : C.faint, 'right', 700);
 
     // toast
     if (v.toast && v.toast.text && num(v.toast.a, 1) > 0) {
@@ -665,15 +680,15 @@
       ctx.globalAlpha = clamp(num(v.toast.a, 1));
       const tt = String(v.toast.text);
       const w2 = Math.min(520, tw(ctx, tt, 15, 700, 1) + 44);
-      panel(ctx, (VW() - w2) / 2, 72, w2, 30, C.gold, { c: 7, tick: 0.7, edge: 0.4 });
-      txt(ctx, fit(ctx, tt, w2 - 30, 15, 700, 1), VW() / 2, 92, 15, '#fff3d0', 'center', 700, 1);
+      panel(ctx, (VW() - w2) / 2, 64, w2, 30, C.gold, { c: 7, tick: 0.7, edge: 0.4 });
+      txt(ctx, fit(ctx, tt, w2 - 30, 15, 700, 1), VW() / 2, 84, 15, '#fff3d0', 'center', 700, 1);
       ctx.restore();
     }
 
     // faults (left, under P1)
     const faults = v.faults || [];
     if (faults.length) {
-      let fy = 12 + PH + 10;
+      let fy = 12 + panelH(players[0]) + 10;
       const fw = 214;
       txt(ctx, 'ACTIVE FAULTS', 14, fy + 10, 11, C.danger, 'left', 700, 2);
       fy += 16;

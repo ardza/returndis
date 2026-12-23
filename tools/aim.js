@@ -1,0 +1,30 @@
+const { chromium } = require('playwright');
+(async () => {
+  const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 960, height: 640 } });
+  p.on('console', m => m.type() === 'error' && !/ERR_FILE/.test(m.text()) && console.log('ERR', m.text().slice(0, 500))); p.on('pageerror', e => console.log('PAGEERR', e.stack));
+  await p.goto('file://' + require('path').join(__dirname, '../index.html'), { waitUntil: 'domcontentloaded' }); await p.waitForTimeout(400);
+  const out = await p.evaluate(() => {
+    window.requestAnimationFrame = () => 0; const o = {}, d = G._dbg;
+    const pad = { index: 0, connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })), mapping: 'standard', id: 'fake' }; let on = false;
+    navigator.getGamepads = () => on ? [pad] : [];
+    const setup = coop => { d.S.coop = coop; d.newRun(); const r = [...d.run.map.rooms.values()].find(r => r.type === 'combat'); d.enterRoom(r, 's'); for (let i = 0; i < 100; i++) d.step(1 / 60); };
+    const ang = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+    // 1. auto-aim shots actually hit, holding fire and nothing else, across many fights
+    let shots = 0, dmg = 0, locked = 0, frames = 0, err = 0; const od = G.damageEnemy; G.damageEnemy = (e, x, q, ...r) => { dmg++; return od(e, x, q, ...r); };
+    for (let k = 0; k < 12; k++) { setup(false); const q = d.players[0]; for (let i = 0; i < 480; i++) { q.hp = q.maxHp; d.mouse.down = true; const n = G.pbul.length; d.step(1 / 60); if (G.pbul.length > n) shots++; if (G.enemies.some(e => !e.dead && e.spawnT <= 0)) { frames++; if (q.tgt) { locked++; err += ang(q.aim, Math.atan2(q.tgt.y - q.y, q.tgt.x - q.x)); } } } d.mouse.down = false; }
+    o.shots = shots; o.hits = dmg; o.kills = d.run.kills; o.lockedPct = Math.round(locked / frames * 100); o.meanAimErrDeg = +(err / locked * 57.3).toFixed(1);
+    // 2. right stick override, then release
+    on = true; setup(false); const q = d.players[0]; for (let i = 0; i < 30; i++) d.step(1 / 60);
+    const hasT = !!q.tgt, away = q.tgt ? Math.atan2(q.tgt.y - q.y, q.tgt.x - q.x) + Math.PI : 1; pad.axes[2] = Math.cos(away); pad.axes[3] = Math.sin(away);
+    for (let i = 0; i < 12; i++) d.step(1 / 60); o.override = { hadTarget: hasT, manual: q.manual, errDeg: +(ang(q.aim, away) * 57.3).toFixed(1) };
+    const n0 = G.pbul.length; for (let i = 0; i < 30; i++) d.step(1 / 60); o.stickAloneFires = G.pbul.length > n0;
+    pad.buttons[7] = { pressed: true, value: 1 }; for (let i = 0; i < 20; i++) d.step(1 / 60); o.r2Fires = G.pbul.length > 0; pad.buttons[7] = { pressed: false, value: 0 };
+    q.altCd = 0; pad.buttons[5] = { pressed: true, value: 1 }; d.step(1 / 60); o.r1Alt = q.altCd > 0; pad.buttons[5] = { pressed: false, value: 0 };
+    for (let i = 0; i < 5; i++) d.step(1 / 60); q.altCd = 0; pad.buttons[6] = { pressed: true, value: 1 }; d.step(1 / 60); o.l2Alt = q.altCd > 0; pad.buttons[6] = { pressed: false, value: 0 };
+    pad.axes[2] = pad.axes[3] = 0; for (let i = 0; i < 30; i++) d.step(1 / 60); o.afterRelease = { manual: q.manual, target: !!q.tgt };
+    // 3. mouse override in co-op: P1 mouse, P2 pad stays auto
+    setup(true); d.mouse.x = 900; d.mouse.y = 600; d.mouse.mv = 50; d.mouse.moved = true; for (let i = 0; i < 6; i++) d.step(1 / 60); o.mouse = { p1: d.players[0].manual, p2: d.players[1].manual }; for (let i = 0; i < 70; i++) d.step(1 / 60); o.mouseLater = { p1: d.players[0].manual, tgts: d.players.map(x => !!x.tgt) };
+    o.errs = d.errs.size; return o;
+  });
+  console.log(JSON.stringify(out, null, 1)); await b.close();
+})();

@@ -1,0 +1,18 @@
+const { chromium } = require('playwright');
+const SHOTS = require('path').join(__dirname, '../shots/'); require('fs').mkdirSync(SHOTS, { recursive: true });
+(async () => {
+  const b = await chromium.launch(); const c = await b.newContext({ viewport: { width: 960, height: 640 } }); let p;
+  const open = async () => { p = await c.newPage(); p.on('pageerror', e => console.log('PAGEERR', e.stack)); p.on('console', m => m.type() === 'error' && !/ERR_FILE/.test(m.text()) && console.log('ERR', m.text().slice(0, 400))); await p.goto('file://' + require('path').join(__dirname, '../index.html'), { waitUntil: 'domcontentloaded' }); await p.waitForTimeout(400); };
+  const pick = async (id, n) => { await p.waitForTimeout(80); const ok = await p.evaluate(([id, n]) => { const S = G._dbg.S, i = S.menu.items.findIndex(x => x.id === id && (!n || x.n === n)); if (i < 0) return JSON.stringify(S.menu.items.map(x => x.id)); S.menuSel = i; return true; }, [id, n]); if (ok !== true) console.log('no item', id, ok); await p.keyboard.press('Enter'); await p.waitForTimeout(80); };
+  const st = () => p.evaluate(() => { const d = G._dbg; return JSON.stringify({ s: d.S.screen, fl: d.run && d.run.floor, e: d.run && d.run.echoes, hp: d.players.map(q => q.hp), v: G.save.vestige }); });
+  await open(); await p.evaluate(() => { G.save.vestige = 0; const d = G._dbg; d.newRun(); d.run.echoes = 11; d.run.vestige = 30; });
+  await p.keyboard.press('Escape'); await pick('save'); await p.screenshot({ path: SHOTS + 'saves.png' }); await pick('slot', 1); console.log('saved', await p.evaluate(() => JSON.stringify(G._dbg.S.menu.items.map(x => x.label + ' | ' + x.sub))));
+  await p.keyboard.press('Escape'); await p.waitForTimeout(80); await p.keyboard.press('Escape'); await p.waitForTimeout(80); await p.evaluate(() => { const d = G._dbg; d.startFloor(1); d.run.echoes = 99; });
+  await p.keyboard.press('Escape'); await pick('save'); await pick('slot', 2); await pick('slot', 1); console.log('overwrite asks:', await p.evaluate(() => G._dbg.S.menu.items[0].label)); await p.keyboard.press('Escape'); await p.waitForTimeout(80); await p.keyboard.press('Escape'); await p.waitForTimeout(80);
+  await p.evaluate(() => G._dbg.die()); console.log('died', await st()); await p.waitForTimeout(1500); await p.keyboard.press('Enter'); await p.waitForTimeout(150); await pick('load'); await pick('slot', 1); console.log('slot1 after death', await st());
+  await p.evaluate(() => G._dbg.die()); console.log('die again, no extra vestige', await st()); await p.close();
+  await open(); await p.evaluate(() => G._dbg.toTerminal()); await pick('load'); await p.screenshot({ path: SHOTS + 'load.png' }); await pick('slot', 2); console.log('slot2 after restart', await st());
+  // leash: P2 idle or boxed in, P1 walks to a door using keys only
+  const w = await p.evaluate(() => { window.requestAnimationFrame = () => 0; const d = G._dbg, out = []; for (let k = 0; k < 12; k++) { d.S.coop = true; d.newRun(); const r = [...d.run.map.rooms.values()].find(r => r.type === 'combat' && r.doors.n) || d.room; d.enterRoom(r, null); G.enemies.length = 0; d.clearRoom(false); d.step(1/60); const [a, q] = d.players; r.obstacles.length = 0; a.x = r.w / 2; a.y = r.h - 100; q.x = r.w / 2 + 40 + k * 8; q.y = r.h - 60; if (k % 2) r.obstacles.push({ x: q.x - 150, y: q.y - 60, w: 300, h: 40, level: 3, seed: 1 }); let t = 0; while (d.room === r && t < 900) { a.x += (r.w / 2 - a.x) * .1; d.keys.KeyW = true; d.step(1 / 60); t++; } d.keys.KeyW = false; out.push(d.room !== r ? +(t / 60).toFixed(1) : 'STUCK'); } return out; });
+  console.log('co-op walk to door, seconds:', JSON.stringify(w)); await b.close();
+})();

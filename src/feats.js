@@ -1,0 +1,596 @@
+/*
+ * LOOPBORN — feats.js
+ *
+ * Achievements and the item unlocks they give.
+ *
+ *   G.feats.event(name, info)      core reports what happened (kill, room_clear, boss_down, ...)
+ *   G.feats.locked(kind, id)       true while an item is locked. kinds: relic graft weapon alt consumable look
+ *   G.feats.hint(kind, id)         one line saying how to unlock it ('' when it is not locked)
+ *   G.feats.update(dt)             pop-up timing, throttled saving
+ *   G.feats.draw(ctx, t)           the unlock pop-up (screen coordinates)
+ *   G.feats.screen                 { open, update, draw, done } the ACHIEVEMENTS screen
+ *   G.feats.summary()              { done, total } for menu labels
+ *
+ * Progress lives in G.save.feats and is re-read on every call:
+ *   { v, n: {stat: number}, sets: {stat: [ids]}, by: {gun: kills}, done: {feat: when}, own: {'look:helmet:5': 1} }
+ * Items are always looked up by id at draw time, so renaming one never needs a change here.
+ */
+(() => {
+  'use strict';
+  const G = window.G;
+
+  // ================================================================ the achievements
+  // stat = which counter it watches, goal = value needed. give = what it unlocks, as 'kind:id' (looks: 'look:helmet:3').
+  // Co-op achievements only ever give looks, so solo players miss no gameplay item. Hidden ones too.
+  const STARTER = 'carbine';
+  const nameIn = (table, id, fallback) => { const d = G[table] && G[table][id]; return (d && d.name) || fallback; };
+  const title = (s) => String(s).toLowerCase().replace(/(^|[\s-])(\S)/g, (m, a, b) => a + b.toUpperCase());
+  const boss = (i, fallback) => title(nameIn('BOSSES', i, fallback));
+
+  const CATS = [
+    ['combat', 'Combat', '#ff7b54'], ['bosses', 'Bosses', '#ff4f7b'], ['movement', 'Movement', '#5dffb0'], ['weapons', 'Weapons', '#7fd0ff'],
+    ['explore', 'Explore', '#a9b8ff'], ['glitched', 'Glitched', '#c8ff3c'], ['money', 'Money', '#ffd36b'], ['mastery', 'Mastery', '#7ff7ff'],
+    ['coop', 'Co-op', '#9dff7a'], ['hidden', 'Hidden', '#ff9de2'],
+  ];
+  const LIST = [
+    // ---- combat
+    { id: 'self_test', cat: 'combat', icon: 'bot', name: 'Power-On Self Test', desc: 'Defeat 10 enemies.', stat: 'kills', goal: 10, give: ['consumable:swarm_jar'] },
+    { id: 'scrap_value', cat: 'combat', icon: 'gear', name: 'Scrap Value', desc: 'Defeat 100 enemies.', stat: 'kills', goal: 100, give: ['relic:orbit_drone'] },
+    { id: 'walking_disaster', cat: 'combat', icon: 'burst', name: 'Walking Disaster', desc: 'Defeat 500 enemies.', stat: 'kills', goal: 500, give: ['look:helmet:7', 'look:accent:6'] },
+    { id: 'cutting_edge', cat: 'combat', icon: 'blade', name: 'Cutting Edge', desc: 'Defeat 15 enemies with your blade.', stat: 'melee', goal: 15, give: ['relic:kinetic_edge'] },
+    { id: 'bullet_barber', cat: 'combat', icon: 'slice', name: 'Bullet Barber', desc: 'Cut down 60 bullets with your blade.', stat: 'cut', goal: 60, give: ['alt:bulwark'] },
+    { id: 'big_game', cat: 'combat', icon: 'crosshair', name: 'Big Game', desc: 'Defeat 10 elite enemies.', stat: 'elites', goal: 10, give: ['graft:berserk_kernel'] },
+    { id: 'not_a_scratch', cat: 'combat', icon: 'shield', name: 'Not a Scratch', desc: 'Clear a combat room without being hit.', stat: 'clean', goal: 1, give: ['alt:fold_step'] },
+    { id: 'hard_to_hit', cat: 'combat', icon: 'shields', name: 'Hard to Hit', desc: 'Clear 3 combat rooms in a row without being hit.', stat: 'cleanRow', goal: 3, give: ['graft:ghost_frame'] },
+    { id: 'speed_cleaning', cat: 'combat', icon: 'timer', name: 'Speed Cleaning', desc: 'Clear a combat room in under 20 seconds.', stat: 'quick', goal: 1, give: ['relic:alt_recycler'] },
+    // ---- bosses
+    { id: 'weed_killer', cat: 'bosses', icon: 'thorn', name: 'Weed Killer', desc: () => `Defeat ${boss(0, 'the floor 1 boss')} on floor 1.`, stat: 'boss0', goal: 1, give: ['weapon:longbow'] },
+    { id: 'handle_with_care', cat: 'bosses', icon: 'shard', name: 'Handle With Care', desc: () => `Defeat ${boss(1, 'the floor 2 boss')} on floor 2.`, stat: 'boss1', goal: 1, give: ['weapon:hailstorm'] },
+    { id: 'short_meeting', cat: 'bosses', icon: 'timer', name: 'Short Meeting', desc: 'Defeat a boss in under 45 seconds.', stat: 'bossFast', goal: 1, give: ['look:blade:3', 'look:suitColor:6'] },
+    { id: 'flawless', cat: 'bosses', icon: 'crown', name: 'Flawless Victory', desc: 'Defeat a boss without being hit.', stat: 'bossClean', goal: 1, give: ['look:helmet:6', 'look:suitColor:9'] },
+    // ---- movement
+    { id: 'up_and_over', cat: 'movement', icon: 'vault', name: 'Up and Over', desc: 'Vault over low cover 5 times.', stat: 'vaults', goal: 5, give: ['relic:dash_blade'] },
+    { id: 'style_points', cat: 'movement', icon: 'star', name: 'Style Points', desc: 'Pull off all 3 vaults: roll, hurdle and slide.', stat: 'styles', goal: 3, give: ['look:pack:3', 'look:accent:3'] },
+    { id: 'in_the_zone', cat: 'movement', icon: 'flow', name: 'In the Zone', desc: 'Reach maximum Flow.', stat: 'flowMax', goal: 1, give: ['relic:overflow_halo'] },
+    // ---- weapons
+    { id: 'perfect_vent', cat: 'weapons', icon: 'heat', name: 'Perfect Vent', desc: 'Overclock: when overheated, press fire in the bright window.', stat: 'overclock', goal: 1, give: ['relic:overclock_sync'] },
+    { id: 'red_line', cat: 'weapons', icon: 'gauge', name: 'Red Line', desc: 'Overclock 10 times.', stat: 'overclock', goal: 10, give: ['relic:heat_vent'] },
+    { id: 'window_shopping', cat: 'weapons', icon: 'guns', name: 'Try Before You Buy', desc: 'Defeat enemies with 3 different guns.', stat: 'guns', goal: 3, give: ['weapon:pulsar'] },
+    { id: 'favourite_toy', cat: 'weapons', icon: 'heart', name: 'Favourite Toy', desc: () => `Defeat 60 enemies with one gun other than the ${nameIn('WEAPONS', STARTER, 'starter')}.`, stat: 'gunBest', goal: 60, give: ['weapon:lumen'] },
+    { id: 'top_shelf', cat: 'weapons', icon: 'chevrons', name: 'Top Shelf', desc: 'Pick up a gun of grade Mk III or better.', stat: 'grade', goal: 3, give: ['alt:sunder_beam'] },
+    { id: 'old_faithful', cat: 'weapons', icon: 'gun', name: 'Old Faithful', desc: () => `Defeat 100 enemies with the ${nameIn('WEAPONS', STARTER, 'starter gun')}.`, stat: 'gunStart', goal: 100, give: ['look:suit:3', 'look:suitColor:4'] },
+    // ---- exploration
+    { id: 'here_we_go_again', cat: 'explore', icon: 'loop', name: 'Here We Go Again', desc: 'Start your second loop.', stat: 'loops', goal: 2, give: ['relic:panic_bloom'] },
+    { id: 'cartographer', cat: 'explore', icon: 'map', name: 'Cartographer', desc: 'Clear 20 combat rooms.', stat: 'rooms', goal: 20, give: ['alt:tesla_snare'] },
+    { id: 'no_stone_unturned', cat: 'explore', icon: 'flag', name: 'No Stone Unturned', desc: 'Clear every combat room on a floor.', stat: 'sweep', goal: 1, give: ['look:pack:4', 'look:suitColor:5'] },
+    { id: 'message_received', cat: 'explore', icon: 'log', name: 'Message Received', desc: 'Find a recorded log.', stat: 'logs', goal: 1, give: ['consumable:lodestone'] },
+    { id: 'archivist', cat: 'explore', icon: 'logs', name: 'Archivist', desc: 'Find 10 recorded logs.', stat: 'logs', goal: 10, give: ['look:helmet:4', 'look:accent:4'] },
+    // ---- glitched mods
+    { id: 'works_on_my_machine', cat: 'glitched', icon: 'chip', name: 'Works on My Machine', desc: 'Install a glitched mod.', stat: 'glitched', goal: 1, give: ['graft:blink_drive'] },
+    { id: 'unstable_build', cat: 'glitched', icon: 'chips', name: 'Unstable Build', desc: 'Carry 3 glitched mods at once.', stat: 'glitched', goal: 3, give: ['graft:rogue_daemon'] },
+    { id: 'fully_corrupted', cat: 'glitched', icon: 'glitch', name: 'Fully Corrupted', desc: 'Carry 5 glitched mods at once.', stat: 'glitched', goal: 5, give: ['look:suit:5', 'look:accent:7'] },
+    { id: 'bug_fix', cat: 'glitched', icon: 'wrench', name: 'Bug Fix', desc: 'Purge a suit fault by finishing its task.', stat: 'faultsCleared', goal: 1, give: ['look:helmet:3', 'look:suitColor:7'] },
+    // ---- money
+    { id: 'first_purchase', cat: 'money', icon: 'cart', name: 'Valued Customer', desc: 'Buy something from a shop.', stat: 'buys', goal: 1, give: ['relic:echo_lure'] },
+    { id: 'nest_egg', cat: 'money', icon: 'coins', name: 'Nest Egg', desc: 'Hold 200 echoes at once.', stat: 'hold', goal: 200, give: ['graft:echo_furnace'] },
+    { id: 'big_spender', cat: 'money', icon: 'coin', name: 'Big Spender', desc: 'Spend 600 echoes in total.', stat: 'spent', goal: 600, give: ['look:blade:4', 'look:accent:5'] },
+    // ---- mastery
+    { id: 'fully_loaded', cat: 'mastery', icon: 'stack', name: 'Fully Loaded', desc: 'Carry 6 mods at once.', stat: 'mods', goal: 6, give: ['look:pack:5', 'look:suit:4'] },
+    { id: 'loopbreaker', cat: 'mastery', icon: 'loopbreak', name: 'Loopbreaker', desc: 'Escape: beat all three floors in one loop.', stat: 'depth', goal: 1, give: ['look:helmet:5', 'look:blade:5'] },
+    { id: 'deeper_still', cat: 'mastery', icon: 'depth', name: 'Deeper Still', desc: 'Escape again at depth 2.', stat: 'depth', goal: 2, give: ['look:suit:6', 'look:blade:6'] },
+    { id: 'time_trial', cat: 'mastery', icon: 'timer', name: 'Time Trial', desc: 'Escape in under 25 minutes.', stat: 'winFast', goal: 1, give: ['look:pack:6', 'look:suitColor:8'] },
+    { id: 'held_together', cat: 'mastery', icon: 'glitch', name: 'Held Together by Bugs', desc: 'Escape while carrying 3 or more glitched mods.', stat: 'winGlitched', goal: 1, give: ['look:suit:7', 'look:blade:7'] },
+    // ---- co-op (looks only)
+    { id: 'better_together', cat: 'coop', icon: 'duo', name: 'Better Together', desc: 'Clear 5 combat rooms with a partner.', stat: 'coopRooms', goal: 5, give: ['look:pack:7'] },
+    { id: 'jump_start', cat: 'coop', icon: 'plus', name: 'Jump Start', desc: 'Revive a fallen partner.', stat: 'revives', goal: 1, give: ['look:accent:8'] },
+    { id: 'fair_share', cat: 'coop', icon: 'scales', name: 'Fair Share', desc: 'Both players defeat 25 enemies in the same loop.', stat: 'coopShare', goal: 25, give: ['look:suitColor:10'] },
+    // ---- hidden (looks only)
+    { id: 'photo_finish', cat: 'hidden', icon: 'heart', name: 'Photo Finish', desc: 'Clear a combat room with 10 integrity or less.', stat: 'photo', goal: 1, hidden: true, give: ['look:accent:9'] },
+    { id: 'clean_sweep', cat: 'hidden', icon: 'slice', name: 'Clean Sweep', desc: 'Cut down 8 bullets with one swing.', stat: 'cutOnce', goal: 8, hidden: true, give: ['look:suitColor:11'] },
+  ];
+  const byId = {}, byStat = {}, catOf = {};
+  for (const [id, name, col] of CATS) catOf[id] = { id, name, col };
+  for (const f of LIST) { byId[f.id] = f; (byStat[f.stat] = byStat[f.stat] || []).push(f); }
+  const descOf = (f) => (typeof f.desc === 'function' ? f.desc() : f.desc);
+
+  // ================================================================ saved progress
+  const isObj = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
+  const num = (v, d = 0) => (typeof v === 'number' && isFinite(v) ? v : d);
+  function sv() {
+    const save = G.save || (G.save = {});
+    let s = save.feats;
+    if (!isObj(s)) { s = save.feats = {}; }
+    for (const k of ['n', 'sets', 'by', 'done', 'own']) if (!isObj(s[k])) s[k] = {};
+    if (!s.v) { s.v = 1; adopt(save, s); }
+    return s;
+  }
+  // First run with achievements on an older save: count what the player already did, quietly.
+  function adopt(save, s) {
+    const n = s.n, best = num(save.bestFloor), wins = num(save.wins);
+    n.kills = num(save.kills); n.loops = num(save.loops); n.logs = num(save.logsFound); n.depth = wins;
+    if (best >= 2 || wins) n.boss0 = 1;
+    if (best >= 3 || wins) n.boss1 = 1;
+    if (isObj(save.prof)) for (const [id, k] of Object.entries(save.prof)) if (num(k) > 0) { s.by[id] = k; note(s, 'guns', id); }
+    n.gunStart = num(s.by[STARTER]);
+    for (const [id, k] of Object.entries(s.by)) if (id !== STARTER) n.gunBest = Math.max(num(n.gunBest), k);
+    if (num(save.loops) > 0) for (const L of Array.isArray(save.looks) ? save.looks : []) if (isObj(L)) for (const [k, i] of Object.entries(L)) s.own['look:' + k + ':' + i] = 1; // never take away what they wear
+    for (const f of LIST) if (num(n[f.stat]) >= f.goal) s.done[f.id] = Date.now();
+    dirty = true;
+  }
+  function note(s, stat, id) {
+    const list = Array.isArray(s.sets[stat]) ? s.sets[stat] : (s.sets[stat] = []);
+    if (list.includes(id)) return;
+    list.push(id); s.n[stat] = list.length; dirty = true;
+  }
+  let dirty = false, lastWrite = 0;
+  const clock = () => performance.now() / 1000;
+  function flush(force) {
+    if (!dirty || (!force && clock() - lastWrite < 5)) return;
+    dirty = false; lastWrite = clock();
+    if (G.writeSave) G.writeSave();
+  }
+
+  // ================================================================ rewards
+  // Checked against the real tables on first use, so a reward whose item was removed is simply skipped.
+  const MIN_OPEN = { relic: 14, graft: 7, weapon: 5, alt: 5, consumable: 3 };
+  const OPEN_LOOKS = { suitColor: 4 };                      // player 2 starts in suit colour 3
+  const TABLE = { relic: 'RELICS', graft: 'GRAFTS', weapon: 'WEAPONS', alt: 'ALTS', consumable: 'CONSUMABLES' };
+  let rewards = null;                                       // { byKey: 'relic:x' -> feat, of: feat id -> [{kind, id, key}] }
+  function build() {
+    const r = { byKey: {}, of: {} }, count = {}, looks = G.art && G.art.LOOKS;
+    for (const f of LIST) {
+      r.of[f.id] = [];
+      for (const key of f.give || []) {
+        const cut = key.indexOf(':'), kind = key.slice(0, cut), id = key.slice(cut + 1);
+        if (r.byKey[key]) continue;
+        if (kind === 'look') {
+          const [part, i] = id.split(':'), opts = looks && looks[part];
+          if (!opts || !opts[+i] || +i < (OPEN_LOOKS[part] || 2)) continue;
+        } else {
+          const all = G[TABLE[kind]];
+          if (!all || !all[id] || (kind === 'weapon' && id === STARTER)) continue;
+          if (Object.keys(all).length - (count[kind] || 0) - 1 < MIN_OPEN[kind]) continue;    // keep the first-run pool varied
+          count[kind] = (count[kind] || 0) + 1;
+        }
+        r.byKey[key] = f; r.of[f.id].push({ kind, id, key });
+      }
+    }
+    return r;
+  }
+  const rw = () => rewards || (rewards = build());
+  const fresh = {};                                         // items unlocked in this room join the drops from the next one
+  function owner(kind, id) {                                // the unearned achievement holding this item, or null
+    const key = kind + ':' + id, f = rw().byKey[key];
+    if (!f) return null;
+    const s = sv();
+    return s.done[f.id] || s.own[key] ? null : f;
+  }
+  function locked(kind, id) {
+    if (owner(kind, id)) return true;
+    const m = fresh[kind + ':' + id];
+    if (!m) return false;
+    if (m.run === G.run && m.room === G.room && G.S && G.S.screen === 'play') return true;
+    delete fresh[kind + ':' + id]; return false;
+  }
+  function hint(kind, id) {
+    const f = owner(kind, id); if (!f) return '';
+    if (f.hidden) return 'Unlocked by a hidden achievement';
+    const p = progress(f);
+    return descOf(f).replace(/\.$/, '') + (f.goal > 1 ? ` (${p}/${f.goal})` : '');
+  }
+  const progress = (f) => { const s = sv(); return s.done[f.id] ? f.goal : Math.min(f.goal, Math.floor(num(s.n[f.stat]))); };
+
+  const KIND = {
+    relic: () => (G.TERMS && G.TERMS.relic) || 'Mod', graft: () => (G.TERMS && G.TERMS.graft) || 'Glitched Mod', weapon: () => 'Gun', alt: () => 'Alt-fire', consumable: () => 'Consumable',
+    helmet: () => 'Helmet', suit: () => 'Suit', pack: () => 'Back piece', blade: () => 'Blade', suitColor: () => 'Suit colour', accent: () => 'Accent colour',
+  };
+  function info(r) {                                        // display name, type and swatch of one reward, by id
+    if (r.kind === 'look') {
+      const [part, i] = r.id.split(':'), o = ((G.art && G.art.LOOKS && G.art.LOOKS[part]) || [])[+i];
+      return { name: String((o && o.name) || o || '?'), type: KIND[part] ? KIND[part]() : title(part), hex: (o && o.hex) || null, part };
+    }
+    return { name: nameIn(TABLE[r.kind], r.id, '?'), type: KIND[r.kind](), hex: null, part: r.kind };
+  }
+
+  // ================================================================ events
+  const co = () => !!((G.run && G.run.coop) || (G.players && G.players.length > 1));
+  function mem() {                                          // per-loop scratch, kept on the run so save slots carry it
+    if (!G.run) return { row: 0, k: [0, 0] };
+    const m = isObj(G.run.feats) ? G.run.feats : (G.run.feats = {});
+    if (!Array.isArray(m.k)) m.k = [0, 0];
+    m.row = num(m.row); return m;
+  }
+  function raise(s, stat, v) { if (num(v) > num(s.n[stat])) { s.n[stat] = num(v); dirty = true; test(s, stat); } }
+  const add = (s, stat, k = 1) => raise(s, stat, num(s.n[stat]) + Math.max(0, num(k)));
+  function collect(s, stat, id) { if (id == null || id === '') return; note(s, stat, String(id)); test(s, stat); }
+  function test(s, stat) { for (const f of byStat[stat] || []) if (!s.done[f.id] && num(s.n[stat]) >= f.goal) earn(s, f); }
+  function earn(s, f) {
+    s.done[f.id] = Date.now(); unseen[f.id] = true; dirty = true;
+    for (const r of rw().of[f.id]) if (r.kind !== 'look' && G.run) fresh[r.key] = { run: G.run, room: G.room };
+    queue.push(f); flush(true);
+  }
+  const ON = {
+    kill(s, i) {
+      add(s, 'kills'); if (i.elite) add(s, 'elites'); if (i.melee) add(s, 'melee');
+      const w = i.weapon;
+      if (w) {
+        collect(s, 'guns', w); s.by[w] = num(s.by[w]) + 1;
+        raise(s, w === STARTER ? 'gunStart' : 'gunBest', s.by[w]);
+      }
+      if (co()) { const m = mem(), p = i.player ? 1 : 0; m.k[p] = num(m.k[p]) + 1; raise(s, 'coopShare', Math.min(num(m.k[0]), num(m.k[1]))); }
+    },
+    room_clear(s, i) {
+      if (i.type !== 'combat') return;
+      const m = mem();
+      add(s, 'rooms');
+      if (i.noHit) { add(s, 'clean'); m.row++; raise(s, 'cleanRow', m.row); } else m.row = 0;
+      if (num(i.time, 999) < 20) add(s, 'quick');
+      if (co()) add(s, 'coopRooms');
+      if ((G.players || []).some((p) => !p.downed && p.hp > 0 && p.hp <= 10)) add(s, 'photo');
+      const rooms = G.run && G.run.map && G.run.map.rooms ? [...G.run.map.rooms.values()].filter((r) => r.type === 'combat') : [];
+      if (rooms.length && rooms.every((r) => r.cleared)) add(s, 'sweep');
+    },
+    boss_down(s, i) {
+      if (i.floor === 0 || i.floor === 1) add(s, 'boss' + i.floor);
+      if (i.noHit) add(s, 'bossClean');
+      if (num(i.time, 999) < 45) add(s, 'bossFast');
+    },
+    loop_start(s) { raise(s, 'loops', Math.max(num(s.n.loops) + 1, num(G.save && G.save.loops))); },
+    win(s, i) {
+      raise(s, 'depth', Math.max(1, num(i.depth, 1)));
+      if (num(i.time, 1e9) < 1500) add(s, 'winFast');
+      if ((G.players || []).some((p) => (p.grafts || []).length >= 3)) add(s, 'winGlitched');
+    },
+    overclock(s) { add(s, 'overclock'); },
+    vault(s, i) { add(s, 'vaults'); collect(s, 'styles', i.style); },
+    flow(s, i) { if (num(i.level) >= 5) add(s, 'flowMax'); },
+    glitched(s, i) { raise(s, 'glitched', i.count); },
+    mods(s, i) { raise(s, 'mods', i.count); },
+    fault_cleared(s) { add(s, 'faultsCleared'); },
+    buy(s, i) { add(s, 'buys'); add(s, 'spent', i.price); },
+    revive(s) { add(s, 'revives'); },
+    log_found(s, i) { raise(s, 'logs', Math.max(num(i.total), num(s.n.logs) + (i.total == null ? 1 : 0))); },
+    weapon(s, i) { raise(s, 'grade', i.grade); },
+    bullet_cut(s, i) { add(s, 'cut', num(i.n, 1)); raise(s, 'cutOnce', i.n); },
+  };
+  function guard(fn, fallback) {                            // nothing here may ever break the game
+    return (...a) => { try { return fn(...a); } catch (e) { if (!guard.said) { guard.said = true; console.warn('feats:', e); } return fallback; } };
+  }
+  const event = guard((name, i) => { if (Object.prototype.hasOwnProperty.call(ON, name)) { ON[name](sv(), i || {}); flush(); } });
+
+  // ================================================================ drawing helpers (same look as ui.js)
+  const FONT = '"Rajdhani", "Segoe UI", system-ui, sans-serif';
+  const GOLD = '#ffd36b', WHITE = '#eef6ff', TEXT = '#d6e4f0', DIM = '#8ea3b8', FAINT = '#5b6c80', INK = '#03060b', CYAN = '#7ff7ff';
+  const TAU = Math.PI * 2;
+  const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
+  const ease = (x) => 1 - Math.pow(1 - clamp(x), 3);
+  function rgb(hex) { const n = parseInt(String(hex).replace('#', '').slice(0, 6), 16) || 0; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+  const cache = {};
+  const A = (hex, a) => { const c = cache[hex] || (cache[hex] = rgb(hex)); return `rgba(${c[0]},${c[1]},${c[2]},${a})`; };
+  function font(ctx, size, weight, ls) { ctx.font = `${weight} ${size}px ${FONT}`; if ('letterSpacing' in ctx) ctx.letterSpacing = (ls || 0) + 'px'; }
+  function txt(ctx, s, x, y, size, col, align = 'left', weight = 600, ls = 0) {
+    font(ctx, size, weight, ls); ctx.fillStyle = col; ctx.textAlign = align; ctx.textBaseline = 'alphabetic';
+    ctx.fillText(s, x, y); if (ls) font(ctx, size, weight, 0);
+  }
+  function tw(ctx, s, size, weight = 600, ls = 0) { font(ctx, size, weight, ls); const w = ctx.measureText(s).width; if (ls) font(ctx, size, weight, 0); return w; }
+  function fit(ctx, s, maxW, size, weight = 600, ls = 0) {
+    if (tw(ctx, s, size, weight, ls) <= maxW) return s;
+    while (s.length > 1 && tw(ctx, s + '…', size, weight, ls) > maxW) s = s.slice(0, -1);
+    return s.trimEnd() + '…';
+  }
+  function wrap(ctx, s, maxW, size, weight) {
+    const out = []; let line = '';
+    for (const w of String(s).split(' ')) { const t = line ? line + ' ' + w : w; if (line && tw(ctx, t, size, weight) > maxW) { out.push(line); line = w; } else line = t; }
+    if (line) out.push(line); return out;
+  }
+  function chamfer(ctx, x, y, w, h, c) {
+    ctx.beginPath(); ctx.moveTo(x + c, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + h - c); ctx.lineTo(x + w - c, y + h); ctx.lineTo(x, y + h); ctx.lineTo(x, y + c); ctx.closePath();
+  }
+  function ticks(ctx, x, y, w, h, c, col, L = 18) {
+    ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.moveTo(x, y + c + L * 0.5); ctx.lineTo(x, y + c); ctx.lineTo(x + c, y); ctx.lineTo(x + c + L, y);
+    ctx.moveTo(x + w, y + h - c - L * 0.5); ctx.lineTo(x + w, y + h - c); ctx.lineTo(x + w - c, y + h); ctx.lineTo(x + w - c - L, y + h); ctx.stroke();
+  }
+  function hex(ctx, x, y, r) { ctx.beginPath(); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 - Math.PI / 2; ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); } ctx.closePath(); }
+  function glow(ctx, col, x, y, r, a) {
+    const s = G.glow && G.glow(col, r); if (!s) return;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha *= a; ctx.drawImage(s, x - 3 * r, y - 3 * r, 6 * r, 6 * r); ctx.restore();
+  }
+
+  // ---- pictograms, drawn in a ±12 box with stroke and fill already set
+  const L = (c, ...p) => { c.beginPath(); for (let i = 0; i < p.length; i += 2) c.lineTo(p[i], p[i + 1]); c.stroke(); };
+  const P = (c, ...p) => { c.beginPath(); for (let i = 0; i < p.length; i += 2) c.lineTo(p[i], p[i + 1]); c.closePath(); };
+  const O = (c, x, y, r, a0 = 0, a1 = TAU) => { c.beginPath(); c.arc(x, y, r, a0, a1); };
+  const dot = (c, x, y, r) => { O(c, x, y, r); c.fill(); };
+  const soft = (c, k, fn) => { const a = c.globalAlpha; c.globalAlpha = a * k; fn(); c.globalAlpha = a; };
+  const shieldPath = (c) => { c.beginPath(); c.moveTo(0, -11); c.lineTo(9, -7); c.lineTo(9, 1); c.quadraticCurveTo(8, 8, 0, 12); c.quadraticCurveTo(-8, 8, -9, 1); c.lineTo(-9, -7); c.closePath(); };
+  const starPath = (c, r, r2, n) => { c.beginPath(); for (let i = 0; i < n * 2; i++) { const a = i * Math.PI / n - Math.PI / 2, q = i % 2 ? r2 : r; c.lineTo(Math.cos(a) * q, Math.sin(a) * q); } c.closePath(); };
+  const heartPath = (c) => { c.beginPath(); c.moveTo(0, 10); c.bezierCurveTo(-16, -1, -10, -13, 0, -5); c.bezierCurveTo(10, -13, 16, -1, 0, 10); c.closePath(); };
+  const page = (c, x, y) => { P(c, x - 6, y - 9, x + 3, y - 9, x + 7, y - 5, x + 7, y + 9, x - 6, y + 9); };
+  const gunShape = (c, y) => { P(c, -11, y - 3, 6, y - 3, 6, y - 1.5, 12, y - 1.5, 12, y + 1.5, 2, y + 1.5, 0, y + 4, -4, y + 4, -5, y + 9, -9, y + 9, -8, y + 2, -11, y + 2); };
+  const chipShape = (c, x, y, r) => {
+    c.beginPath(); c.rect(x - r, y - r, r * 2, r * 2);
+    for (const k of [-0.5, 0.5]) { c.moveTo(x + k * r, y - r); c.lineTo(x + k * r, y - r - 3); c.moveTo(x + k * r, y + r); c.lineTo(x + k * r, y + r + 3); c.moveTo(x - r, y + k * r); c.lineTo(x - r - 3, y + k * r); c.moveTo(x + r, y + k * r); c.lineTo(x + r + 3, y + k * r); }
+  };
+  const ICON = {
+    bot(c) { P(c, -8, -5, -5, -9, 5, -9, 8, -5, 8, 5, 4, 9, -4, 9, -8, 5); c.stroke(); c.fillRect(-5, -3, 10, 3.5); L(c, 0, -9, 0, -12); L(c, -3, 5, 3, 5); },
+    gear(c) { O(c, 0, 0, 7); c.stroke(); for (let i = 0; i < 8; i++) { const a = i * TAU / 8; L(c, Math.cos(a) * 7.5, Math.sin(a) * 7.5, Math.cos(a) * 11, Math.sin(a) * 11); } dot(c, 0, 0, 2.5); },
+    burst(c) { starPath(c, 12, 5, 8); c.stroke(); dot(c, 0, 0, 3); },
+    blade(c) { P(c, 10, -11, 11, -7, -3, 6, -6, 3); c.fill(); L(c, -8, 1, -1, 8); L(c, -5, 5, -10, 10); },
+    slice(c) { L(c, -11, 8, 11, -8); soft(c, 0.75, () => { O(c, -5, -6, 3.2); c.fill(); O(c, 6, 5, 3.2); c.fill(); }); soft(c, 0.4, () => { L(c, -11, 2, 3, -8); L(c, -3, 10, 11, 0); }); },
+    crosshair(c) { O(c, 0, 0, 8); c.stroke(); for (const [x, y] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) L(c, x * 5, y * 5, x * 12, y * 12); dot(c, 0, 0, 1.8); },
+    shield(c) { shieldPath(c); c.stroke(); L(c, -4, 0, -1, 4, 5, -4); },
+    shields(c) { c.save(); c.translate(-3.5, 0); c.scale(0.8, 0.8); soft(c, 0.45, () => { shieldPath(c); c.stroke(); }); c.translate(8.5, 0); shieldPath(c); soft(c, 0.3, () => c.fill()); c.stroke(); c.restore(); },
+    timer(c) { O(c, 0, 1.5, 9); c.stroke(); L(c, 0, 1.5, 0, -4); L(c, 0, 1.5, 4, 3.5); L(c, -3, -11, 3, -11); L(c, 0, -11, 0, -8); },
+    thorn(c) { for (let i = 0; i < 6; i++) { c.save(); c.rotate(i * TAU / 6); P(c, -2.6, -5, 0, -12, 2.6, -5); c.fill(); c.restore(); } O(c, 0, 0, 5); c.stroke(); dot(c, 0, 0, 2); },
+    shard(c) { P(c, 0, -12, 7, -3, 3, 12, -4, 11, -8, -1); c.stroke(); L(c, 0, -12, -1, 0, 3, 12); L(c, -8, -1, -1, 0, 7, -3); },
+    crown(c) { P(c, -10, 7, -11, -6, -5, 0, 0, -9, 5, 0, 11, -6, 10, 7); c.stroke(); L(c, -9, 10.5, 9, 10.5); dot(c, 0, 3, 1.6); },
+    vault(c) { soft(c, 0.45, () => c.fillRect(-5, 3, 10, 8)); c.strokeRect(-5, 3, 10, 8); c.beginPath(); c.arc(0, 4, 11, Math.PI * 1.05, Math.PI * 1.85); c.stroke(); P(c, 12, 1, 5, -1, 11, -6); c.fill(); },
+    star(c) { starPath(c, 12, 5, 5); soft(c, 0.3, () => c.fill()); c.stroke(); },
+    flow(c) { for (let i = 0; i < 3; i++) soft(c, 0.4 + i * 0.3, () => L(c, -10 + i * 7, -8, -4 + i * 7, 0, -10 + i * 7, 8)); },
+    heat(c) { c.beginPath(); c.moveTo(0, -12); c.quadraticCurveTo(9, -3, 8, 4); c.quadraticCurveTo(7, 11, 0, 11); c.quadraticCurveTo(-7, 11, -8, 4); c.quadraticCurveTo(-7, -1, -3, -4); c.quadraticCurveTo(-1, -7, 0, -12); c.closePath(); c.stroke(); dot(c, 0, 5, 3); },
+    gauge(c) { O(c, 0, 3, 10, Math.PI * 0.95, Math.PI * 2.05); c.stroke(); L(c, 0, 3, 6, -4); dot(c, 0, 3, 2); soft(c, 0.6, () => { L(c, -6, 3, -7.5, 3); L(c, 0, -5, 0, -4); }); L(c, -6, 9, 6, 9); },
+    gun(c) { gunShape(c, 0); c.fill(); },
+    guns(c) { c.save(); c.scale(0.82, 0.82); gunShape(c, -9); c.fill(); soft(c, 0.55, () => { gunShape(c, 4); c.fill(); }); c.restore(); },
+    heart(c) { heartPath(c); soft(c, 0.3, () => c.fill()); c.stroke(); },
+    chevrons(c) { for (let i = 0; i < 3; i++) L(c, -9, 0 - i * 5 + 8, 0, -6 - i * 5 + 8, 9, 0 - i * 5 + 8); },
+    loop(c) { O(c, 0, 0, 9, -0.6, Math.PI * 1.55); c.stroke(); P(c, 3, -13, 3, -4, 9, -9); c.fill(); },
+    loopbreak(c) { O(c, 0, 0, 9, -0.2, Math.PI * 1.25); c.stroke(); L(c, 1, -1, 11, -11); L(c, 4.5, -11, 11, -11, 11, -4.5); },
+    map(c) { for (const [x, y, f] of [[-7, -5, 1], [1, -5, 0], [1, 4, 1], [9, 4, 0]]) { c.beginPath(); c.rect(x - 3, y - 3, 6, 6); f ? c.fill() : c.stroke(); } L(c, -4, -5, -2, -5); L(c, 1, -2, 1, 1); L(c, 4, 4, 6, 4); },
+    flag(c) { L(c, -7, -11, -7, 12); P(c, -7, -10, 9, -5.5, -7, 0); soft(c, 0.85, () => c.fill()); },
+    log(c) { page(c, 0, 0); c.stroke(); L(c, -2.5, -2, 3.5, -2); L(c, -2.5, 2, 3.5, 2); },
+    logs(c) { soft(c, 0.45, () => { page(c, -4, -2); c.stroke(); }); c.save(); page(c, 3, 2); c.stroke(); L(c, 0, 0, 6, 0); L(c, 0, 4, 6, 4); c.restore(); },
+    chip(c) { chipShape(c, 0, 0, 7); c.stroke(); L(c, -4, 2, -1.5, -3, 1.5, 3, 4, -2); },
+    chips(c) { soft(c, 0.5, () => { chipShape(c, -3.5, -3.5, 5); c.stroke(); }); c.save(); c.fillStyle = 'rgba(6,10,16,0.9)'; c.fillRect(-1, -1, 10, 10); c.restore(); chipShape(c, 4, 4, 5); c.stroke(); dot(c, 4, 4, 1.8); },
+    glitch(c) { for (const [y, x, w] of [[-10, -6, 12], [-6, -9, 10], [-2, -3, 12], [2, -10, 14], [6, -5, 9]]) c.fillRect(x, y, w, 3); soft(c, 0.45, () => { c.fillRect(7, -6, 5, 3); c.fillRect(8, 2, 4, 3); c.fillRect(-12, 6, 4, 3); }); },
+    wrench(c) { c.save(); c.rotate(Math.PI / 4); c.fillRect(-2, -3, 4, 14); O(c, 0, -6, 5.5, -0.9, Math.PI + 0.9); c.lineWidth *= 1.8; c.stroke(); c.restore(); },
+    cart(c) { L(c, -12, -8, -8, -8, -5, 4, 7, 4, 10, -5, -7, -5); dot(c, -3, 8.5, 2); dot(c, 6, 8.5, 2); },
+    coin(c) { O(c, 0, 0, 10.5); c.stroke(); P(c, 0, -6, 4.3, 0, 0, 6, -4.3, 0); c.fill(); },
+    coins(c) { for (const [x, y] of [[-5, 5], [5, 5], [0, -5]]) { P(c, x, y - 6, x + 4.3, y, x, y + 6, x - 4.3, y); soft(c, 0.35, () => c.fill()); c.stroke(); } },
+    stack(c) { for (let i = 0; i < 3; i++) { P(c, 0, -10 + i * 5, 10, -4.5 + i * 5, 0, 1 + i * 5, -10, -4.5 + i * 5); if (!i) c.fill(); else { L(c, -10, -4.5 + i * 5, 0, 1 + i * 5, 10, -4.5 + i * 5); } } },
+    depth(c) { for (let i = 0; i < 3; i++) soft(c, 1 - i * 0.28, () => { c.beginPath(); c.ellipse(0, 7 - i * 7, 10 - i * 1.5, 3.6, 0, 0, TAU); i ? c.stroke() : c.fill(); }); },
+    duo(c) { for (const x of [-5.5, 5.5]) { O(c, x, -5, 3.6); c.stroke(); c.beginPath(); c.arc(x, 9, 6, Math.PI, TAU); c.closePath(); soft(c, x < 0 ? 0.35 : 0.9, () => c.fill()); c.stroke(); } },
+    plus(c) { P(c, -3.5, -11, 3.5, -11, 3.5, -3.5, 11, -3.5, 11, 3.5, 3.5, 3.5, 3.5, 11, -3.5, 11, -3.5, 3.5, -11, 3.5, -11, -3.5, -3.5, -3.5); soft(c, 0.35, () => c.fill()); c.stroke(); },
+    scales(c) { L(c, 0, -11, 0, 10); L(c, -5, 10.5, 5, 10.5); L(c, -9, -7, 9, -7); for (const x of [-9, 9]) { L(c, x - 3.5, 2, x, -6, x + 3.5, 2); c.beginPath(); c.arc(x, 2, 3.5, 0, Math.PI); c.fill(); } },
+    lock(c) { c.beginPath(); c.rect(-7, -1, 14, 11); soft(c, 0.85, () => c.fill()); c.beginPath(); c.arc(0, -2, 5, Math.PI, TAU); c.stroke(); },
+    // reward types
+    alt(c) { O(c, 0, 0, 10); c.stroke(); P(c, 2, -8, -5, 1.5, -0.5, 1.5, -2, 8, 5, -1.5, 0.5, -1.5); c.fill(); },
+    helmet(c) { c.beginPath(); c.moveTo(-9, 8); c.lineTo(-9, -1); c.arc(0, -1, 9, Math.PI, TAU); c.lineTo(9, 8); c.lineTo(5, 10); c.lineTo(-5, 10); c.closePath(); c.stroke(); P(c, -6, -2, 6, -2, 4.5, 3, -4.5, 3); c.fill(); },
+    suit(c) { P(c, -4, -10, -11, -7, -10, 1, -7, 0, -7, 10, 7, 10, 7, 0, 10, 1, 11, -7, 4, -10, 0, -6); soft(c, 0.25, () => c.fill()); c.stroke(); dot(c, 0, 0, 2.2); },
+    pack(c) { c.strokeRect(-7, -9, 5.5, 14); c.strokeRect(1.5, -9, 5.5, 14); L(c, -1.5, -4, 1.5, -4); P(c, -6.5, 6, -2, 6, -4.2, 12); c.fill(); P(c, 2, 6, 6.5, 6, 4.2, 12); c.fill(); },
+  };
+  function icon(ctx, name, x, y, size, col, a = 1) {
+    ctx.save(); ctx.translate(x, y); ctx.scale(size / 24, size / 24); ctx.globalAlpha *= a;
+    ctx.strokeStyle = ctx.fillStyle = col; ctx.lineWidth = 1.9; ctx.lineJoin = ctx.lineCap = 'round';
+    (ICON[name] || ICON.star)(ctx); ctx.restore();
+  }
+  function badge(ctx, f, x, y, r, state, t) {               // hexagon medal. state: 'done' | 'open' | 'hidden'
+    const col = catOf[f.cat].col, on = state === 'done';
+    if (on) glow(ctx, col, x, y, r * 0.62, 0.32);
+    hex(ctx, x, y, r);
+    const g = ctx.createLinearGradient(x, y - r, x, y + r);
+    if (on) { g.addColorStop(0, A(col, 0.5)); g.addColorStop(1, A(col, 0.1)); } else { g.addColorStop(0, 'rgba(38,52,70,0.7)'); g.addColorStop(1, 'rgba(12,18,27,0.8)'); }
+    ctx.fillStyle = INK; ctx.fill(); ctx.fillStyle = g; ctx.fill();
+    ctx.strokeStyle = on ? col : A(DIM, 0.45); ctx.lineWidth = on ? 2 : 1.4; ctx.stroke();
+    hex(ctx, x, y, r - 4); ctx.strokeStyle = on ? A('#ffffff', 0.28) : A(DIM, 0.14); ctx.lineWidth = 1; ctx.stroke();
+    if (state === 'hidden') txt(ctx, '?', x, y + r * 0.34, r, A(DIM, 0.8), 'center', 700);
+    else icon(ctx, f.icon, x, y, r * 1.02, on ? '#ffffff' : A(DIM, 0.95));
+  }
+  // Held inside a rounded tile unless the art module draws the item itself.
+  function rewardIcon(ctx, r, x, y, size, t, a = 1) {
+    const d = info(r); ctx.save(); ctx.globalAlpha *= a;
+    if (TABLE[r.kind] && r.kind !== 'weapon' && r.kind !== 'alt' && G.art && typeof G.art.modIcon === 'function') {
+      ctx.save(); let ok = true;
+      try { G.art.modIcon(ctx, x, y, size, r.id, { glitched: r.kind === 'graft', kind: r.kind, t }); } catch (e) { ok = false; }
+      ctx.restore(); if (ok) { ctx.restore(); return; }
+    }
+    const h = size / 2, col = d.hex || (r.kind === 'weapon' ? (G.WEAPONS[r.id] || {}).color : r.kind === 'alt' ? '#7fd0ff' : null) || CYAN;
+    chamfer(ctx, x - h, y - h, size, size, size * 0.2);
+    ctx.fillStyle = 'rgba(8,14,22,0.92)'; ctx.fill(); ctx.fillStyle = A(col, 0.12); ctx.fill(); ctx.strokeStyle = A(col, 0.75); ctx.lineWidth = 1.3; ctx.stroke();
+    if (d.hex) {
+      hex(ctx, x, y, size * 0.29); ctx.fillStyle = d.hex; ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 1.2; ctx.stroke();
+    } else icon(ctx, r.kind === 'weapon' ? 'gun' : d.part, x, y, size * 0.62, col);
+    ctx.restore();
+  }
+  function rewardWords(f) {
+    const list = rw().of[f.id].map(info);
+    if (!list.length) return { name: '', type: '' };
+    return { name: list.map((d) => d.name).join(' + '), type: list.length > 1 ? list.map((d) => d.type).join(' + ') : list[0].type };
+  }
+
+  // ================================================================ pop-up
+  // Sits in the gap between the status strip / toast (ends y = 102) and the big banner (starts y = 165).
+  const queue = []; let cur = null; const SHOW = 3;
+  const update = guard((dt) => {
+    dt = num(dt);
+    if (G.run && num(G.run.echoes) >= 1) raise(sv(), 'hold', Math.floor(G.run.echoes));
+    if (cur && (cur.t += dt) >= SHOW) cur = null;
+    if (!cur && queue.length) { cur = { f: queue.shift(), t: 0 }; if (G.sfx) G.sfx('item'); }
+    flush();
+  });
+  const draw = guard((ctx, t) => {
+    if (!cur) return;
+    const f = cur.f, col = catOf[f.cat].col, k = Math.min(ease(cur.t / 0.35), ease((SHOW - cur.t) / 0.3));
+    const w = 356, h = 56, x = 480 - w / 2, y0 = G.S && G.S.screen !== 'play' ? 40 : 106, y = y0 - (1 - k) * 16;
+    const gifts = rw().of[f.id], words = rewardWords(f);
+    ctx.save(); ctx.globalAlpha = k;
+    glow(ctx, col, 480, y + h / 2, 34, 0.16);
+    chamfer(ctx, x, y, w, h, 10); ctx.fillStyle = 'rgba(5,9,15,0.9)'; ctx.fill();
+    const g = ctx.createLinearGradient(x, 0, x + w, 0); g.addColorStop(0, A(col, 0.26)); g.addColorStop(0.5, A(col, 0.05)); g.addColorStop(1, A(col, 0.14)); ctx.fillStyle = g; ctx.fill();
+    const sw = cur.t / 0.9;                                 // one light sweep as it lands
+    if (sw < 1.2) { ctx.save(); ctx.clip(); ctx.globalCompositeOperation = 'lighter'; const sx = x - 60 + sw * (w + 60); const s = ctx.createLinearGradient(sx, 0, sx + 70, 0); s.addColorStop(0, 'rgba(255,255,255,0)'); s.addColorStop(0.5, 'rgba(255,255,255,0.22)'); s.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = s; ctx.fillRect(sx, y, 70, h); ctx.restore(); }
+    chamfer(ctx, x, y, w, h, 10); ctx.strokeStyle = A(col, 0.45); ctx.lineWidth = 1; ctx.stroke(); ticks(ctx, x, y, w, h, 10, col, 24);
+    const pop = 1 + 0.25 * (1 - ease(cur.t / 0.45));
+    badge(ctx, f, x + 32, y + h / 2, 21 * pop, 'done', t);
+    let rx = x + w - 12;
+    for (const r of [...gifts].reverse()) { rewardIcon(ctx, r, rx - 18, y + h / 2, 36, t); rx -= 40; }
+    const tx = x + 62, room = rx - tx - 2;
+    txt(ctx, 'ACHIEVEMENT', tx, y + 15, 11, col, 'left', 700, 2.5);
+    if (queue.length) txt(ctx, '+' + queue.length + ' MORE', tx + 108, y + 15, 11, DIM, 'left', 700, 1);
+    txt(ctx, fit(ctx, f.name, room, 18, 700, 0.3), tx, y + 32, 18, WHITE, 'left', 700, 0.3);
+    if (words.name) txt(ctx, fit(ctx, 'Unlocked: ' + words.name, room, 13, 600), tx, y + 47, 13, GOLD, 'left', 600);
+    else txt(ctx, 'Earned', tx, y + 47, 13, TEXT, 'left', 600);
+    ctx.restore();
+  });
+
+  // ================================================================ the ACHIEVEMENTS screen
+  const unseen = {};                                        // earned since the screen was last closed: marked NEW
+  const VX = 40, VW = 868, TOP = 136, BOT = 594, CW = 429, CH = 94, GAP = 10, HEAD = 34;
+  let rows = null, total = 0;                               // cards in reading order with their place in the scroll
+  function layout() {
+    rows = []; let y = 0;
+    for (const [id] of CATS) {
+      const fs = LIST.filter((f) => f.cat === id); if (!fs.length) continue;
+      const head = y; y += HEAD;
+      fs.forEach((f, i) => rows.push({ f, cat: id, head, col: i % 2, y: y + (i >> 1) * (CH + GAP) }));
+      y += Math.ceil(fs.length / 2) * (CH + GAP) + 10;
+    }
+    total = y - 10 - GAP;
+  }
+  const V = { sel: 0, tab: -1, y: 0, to: 0, mx: -1, my: -1, wheel: 0, t0: 0, on: false };
+  const maxY = () => Math.max(0, total - (BOT - TOP));
+  const summary = () => { const s = sv(); return { done: LIST.filter((f) => s.done[f.id]).length, total: LIST.length }; };
+  const tabs = CATS.map(([id, name, col], i) => ({ id, name, col, x: VX + i * 88, y: 92, w: 88 - 4, h: 30 }));
+  const BACK = { x: 40, y: 604, w: 128, h: 28 }, BAR = { x: 914, y: TOP, w: 8, h: BOT - TOP };
+  const inside = (q, x, y, m = 0) => x >= q.x - m && x <= q.x + q.w + m && y >= q.y - m && y <= q.y + q.h + m;
+  function reveal(i) {                                      // scroll just enough to show a card (with its heading)
+    const r = rows[i], first = r.y - r.head <= HEAD;
+    if (r.y - V.to < 4) V.to = first ? r.head : r.y - 8;
+    else if (first && r.head < V.to) V.to = r.head;
+    if (r.y + CH - V.to > BOT - TOP - 4) V.to = r.y + CH - (BOT - TOP) + 8;
+    V.to = clamp(V.to, 0, maxY());
+  }
+  function jump(cat) { const i = rows.findIndex((r) => r.cat === cat); if (i >= 0) { V.sel = i; V.to = clamp(rows[i].head, 0, maxY()); } }
+  const tick = () => { if (G.sfx) G.sfx('menu_move'); };
+  window.addEventListener('wheel', (e) => { if (V.on && G.S && G.S.screen === 'feats') V.wheel += e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY; }, { passive: true });
+
+  const screen = {
+    done: false,
+    open: guard(() => { layout(); Object.assign(V, { sel: 0, tab: -1, y: 0, to: 0, mx: -1, my: -1, wheel: 0, t0: 0, on: true }); screen.done = false; rewards = null; }),
+    update: guard((dt, i) => {
+      if (!rows) layout();
+      i = i || {}; V.t0 += num(dt);
+      const n = rows.length, r = rows[V.sel], before = V.sel, tab0 = V.tab;
+      if (V.tab >= 0) {
+        if (i.left || i.right) { V.tab = clamp(V.tab + (i.right ? 1 : -1), 0, CATS.length - 1); jump(CATS[V.tab][0]); }
+        if (i.down || i.ok) { V.tab = -1; }
+      } else {
+        if (i.right && r.col === 0 && rows[V.sel + 1] && rows[V.sel + 1].y === r.y) V.sel++;
+        if (i.left && r.col === 1) V.sel--;
+        if (i.down) { const j = rows.findIndex((q) => q.y > r.y); if (j >= 0) { const m = rows.findIndex((q) => q.y === rows[j].y && q.col === r.col); V.sel = m >= 0 ? m : j; } }
+        if (i.up) { let j = -1; for (let q = 0; q < n; q++) if (rows[q].y < r.y) j = q; if (j < 0) V.tab = 0; else { const m = rows.findIndex((q) => q.y === rows[j].y && q.col === r.col); V.sel = m >= 0 ? m : j; } }
+        if (V.sel !== before) reveal(V.sel);
+      }
+      if (V.sel !== before || V.tab !== tab0) tick();
+      // mouse
+      const mx = num(i.mx, -1), my = num(i.my, -1), moved = V.mx >= 0 && (mx !== V.mx || my !== V.my); V.mx = mx; V.my = my;
+      if (V.wheel) { V.to = clamp(V.to + clamp(V.wheel, -400, 400), 0, maxY()); V.wheel = 0; }
+      const at = rows.findIndex((q) => my >= TOP && my <= BOT && inside({ x: VX + q.col * (CW + GAP), y: TOP + q.y - V.y, w: CW, h: CH }, mx, my));
+      if (moved && at >= 0) { V.sel = at; V.tab = -1; }
+      if (i.click) {
+        const tb = tabs.findIndex((q) => inside(q, mx, my, 2));
+        if (tb >= 0) { V.tab = tb; jump(tabs[tb].id); tick(); }
+        else if (inside(BAR, mx, my, 8)) V.to = clamp((my - BAR.y) / BAR.h * total - (BOT - TOP) / 2, 0, maxY());
+        else if (inside(BACK, mx, my, 4)) close();
+        else if (at >= 0) { V.sel = at; reveal(at); }
+      }
+      V.y += (V.to - V.y) * Math.min(1, num(dt, 0.016) * 16); if (Math.abs(V.to - V.y) < 0.4) V.y = V.to;
+      if (i.back) close();
+    }),
+    draw: guard((ctx, t) => {
+      if (!rows) layout();
+      const s = sv(), sum = summary();
+      ctx.save();
+      const bg = ctx.createLinearGradient(0, 0, 0, 640); bg.addColorStop(0, '#04060d'); bg.addColorStop(1, '#0b1626'); ctx.fillStyle = bg; ctx.fillRect(0, 0, 960, 640);
+      const sel = rows[V.sel], acc = catOf[V.tab >= 0 ? CATS[V.tab][0] : sel.cat].col;
+      glow(ctx, acc, 760, 40, 110, 0.10); glow(ctx, '#4f9bff', 140, 560, 120, 0.09);
+      // header
+      txt(ctx, 'ACHIEVEMENTS', 40, 56, 34, WHITE, 'left', 700, 6);
+      txt(ctx, 'EARN THEM TO ADD NEW GEAR AND LOOKS TO EVERY LOOP', 42, 78, 12, DIM, 'left', 600, 2);
+      const cw2 = tw(ctx, ' / ' + sum.total, 20, 700); txt(ctx, ' / ' + sum.total, 908, 54, 20, DIM, 'right', 700); txt(ctx, String(sum.done), 908 - cw2, 54, 34, GOLD, 'right', 700);
+      bar(ctx, 688, 66, 220, 6, sum.done / sum.total, GOLD);
+      // category tabs
+      tabs.forEach((q, i) => {
+        const fs = LIST.filter((f) => f.cat === q.id), dn = fs.filter((f) => s.done[f.id]).length, on = V.tab >= 0 ? V.tab === i : sel.cat === q.id;
+        chamfer(ctx, q.x, q.y, q.w, q.h, 6); ctx.fillStyle = on ? A(q.col, 0.2) : 'rgba(255,255,255,0.03)'; ctx.fill();
+        ctx.strokeStyle = on ? A(q.col, V.tab === i ? 1 : 0.7) : 'rgba(127,247,255,0.12)'; ctx.lineWidth = V.tab === i ? 2 : 1; ctx.stroke();
+        txt(ctx, q.name, q.x + 8, q.y + 20, 13, on ? WHITE : DIM, 'left', 700, 0.3);
+        txt(ctx, dn === fs.length ? '✓' : dn + '/' + fs.length, q.x + q.w - 7, q.y + 20, 12, dn === fs.length ? q.col : on ? A(q.col, 0.95) : FAINT, 'right', 700);
+      });
+      // cards
+      ctx.save(); ctx.beginPath(); ctx.rect(VX - 6, TOP - 4, VW + 12, BOT - TOP + 6); ctx.clip();
+      const heads = {};
+      rows.forEach((r, i) => {
+        const y = TOP + r.y - V.y;
+        if (!heads[r.cat]) { heads[r.cat] = 1; const hy = TOP + r.head - V.y; if (hy > TOP - HEAD && hy < BOT) heading(ctx, catOf[r.cat], hy); }
+        if (y > BOT || y + CH < TOP - 4) return;
+        card(ctx, r.f, VX + r.col * (CW + GAP), y, i === V.sel && V.tab < 0, s, t);
+      });
+      ctx.restore();
+      if (V.y > 1) shade(ctx, TOP - 4, 26, 1); if (V.y < maxY() - 1) shade(ctx, BOT + 2, 30, -1);
+      // scroll bar
+      ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(BAR.x, BAR.y, 4, BAR.h);
+      const th = BAR.h * (BOT - TOP) / total; ctx.fillStyle = A(acc, 0.8); ctx.fillRect(BAR.x, BAR.y + (BAR.h - th) * (V.y / (maxY() || 1)), 4, th);
+      // footer
+      const hot = inside(BACK, V.mx, V.my, 4); chamfer(ctx, BACK.x, BACK.y, BACK.w, BACK.h, 7); ctx.fillStyle = hot ? A(CYAN, 0.22) : 'rgba(6,10,16,0.7)'; ctx.fill(); ctx.strokeStyle = A(CYAN, hot ? 0.9 : 0.35); ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = hot ? WHITE : CYAN; ctx.beginPath(); ctx.moveTo(BACK.x + 20, BACK.y + 8); ctx.lineTo(BACK.x + 12, BACK.y + 14); ctx.lineTo(BACK.x + 20, BACK.y + 20); ctx.closePath(); ctx.fill();
+      txt(ctx, 'BACK', BACK.x + 30, BACK.y + 19, 14, hot ? WHITE : TEXT, 'left', 700, 2); txt(ctx, 'Esc / B', BACK.x + BACK.w - 10, BACK.y + 18.5, 12, DIM, 'right', 600);
+      txt(ctx, V.tab >= 0 ? '← → category     ↓ browse' : 'Arrows / stick to browse     Wheel to scroll', 908, 623, 13, DIM, 'right', 600, 0.4);
+      ctx.restore();
+    }),
+  };
+  function close() { screen.done = true; V.on = false; for (const k in unseen) delete unseen[k]; flush(true); }
+  function shade(ctx, y, h, dir) { const g = ctx.createLinearGradient(0, y, 0, y + h * dir), c = dir > 0 ? '4,7,15' : '10,21,36'; g.addColorStop(0, `rgba(${c},0.95)`); g.addColorStop(1, `rgba(${c},0)`); ctx.fillStyle = g; ctx.fillRect(VX - 6, dir > 0 ? y : y - h, VW + 12, h); }
+  function bar(ctx, x, y, w, h, k, col) {
+    ctx.fillStyle = 'rgba(255,255,255,0.09)'; ctx.fillRect(x, y, w, h); k = clamp(k); if (k <= 0) return;
+    const g = ctx.createLinearGradient(x, 0, x + w, 0); g.addColorStop(0, A(col, 0.65)); g.addColorStop(1, col); ctx.fillStyle = g; ctx.fillRect(x, y, Math.max(2, w * k), h);
+  }
+  function heading(ctx, c, y) {
+    ctx.fillStyle = c.col; ctx.fillRect(VX, y + 9, 4, 14);
+    const s = c.name.toUpperCase(); txt(ctx, s, VX + 13, y + 21, 15, c.col, 'left', 700, 3);
+    const w = tw(ctx, s, 15, 700, 3); ctx.fillStyle = A(c.col, 0.2); ctx.fillRect(VX + 22 + w, y + 16, VW - 22 - w, 1);
+    if (c.id === 'coop') txt(ctx, 'LOOKS ONLY', VX + VW, y + 11, 11, FAINT, 'right', 700, 1.5);
+  }
+  function card(ctx, f, x, y, sel, s, t) {
+    const done = !!s.done[f.id], secret = f.hidden && !done, col = catOf[f.cat].col, gifts = rw().of[f.id], split = x + CW - 132;
+    ctx.save();
+    if (sel) glow(ctx, col, x + CW / 2, y + CH / 2, 40, 0.10);
+    chamfer(ctx, x, y, CW, CH, 10); ctx.fillStyle = done ? 'rgba(13,21,32,0.95)' : 'rgba(8,13,21,0.9)'; ctx.fill();
+    if (done) { const g = ctx.createLinearGradient(x, 0, x + CW, 0); g.addColorStop(0, A(col, 0.2)); g.addColorStop(0.6, A(col, 0.03)); ctx.fillStyle = g; ctx.fill(); }
+    ctx.strokeStyle = sel ? A(col, 0.75 + 0.2 * Math.sin(t * 5)) : done ? A(col, 0.4) : 'rgba(127,160,190,0.18)'; ctx.lineWidth = sel ? 1.6 : 1; ctx.stroke();
+    if (sel || done) ticks(ctx, x, y, CW, CH, 10, A(col, sel ? 1 : 0.7), 16);
+    badge(ctx, f, x + 42, y + CH / 2, 28, secret ? 'hidden' : done ? 'done' : 'open', t);
+    // words
+    const tx = x + 82, w = split - tx - 10;
+    txt(ctx, fit(ctx, secret ? 'Hidden' : f.name, w, 17, 700), tx, y + 24, 17, done ? WHITE : secret ? DIM : TEXT, 'left', 700);
+    wrap(ctx, secret ? 'Keep playing to discover this one.' : descOf(f), w, 13.5, 500).slice(0, 2).forEach((l, i) => txt(ctx, l, tx, y + 41 + i * 15, 13.5, done ? '#a9bccd' : '#a3b5c6', 'left', 500));
+    const by = y + CH - 14;
+    if (done) {
+      ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(tx + 1, by - 1); ctx.lineTo(tx + 4.5, by + 2.5); ctx.lineTo(tx + 11, by - 5); ctx.stroke();
+      txt(ctx, 'EARNED', tx + 18, by + 3, 12, col, 'left', 700, 1.5);
+      if (unseen[f.id]) { const nx = tx + 82; chamfer(ctx, nx, by - 9, 36, 15, 4); ctx.fillStyle = GOLD; ctx.fill(); txt(ctx, 'NEW', nx + 18, by + 3, 12, INK, 'center', 700, 1); }
+    } else if (!secret) {
+      const p = progress(f), lab = p + ' / ' + f.goal, lw = Math.max(54, tw(ctx, lab, 13, 700) + 8);
+      bar(ctx, tx, by - 4, w - lw, 5, p / f.goal, col); txt(ctx, lab, tx + w, by + 2.5, 13, p ? WHITE : DIM, 'right', 700);
+    }
+    // reward
+    ctx.fillStyle = done ? A(col, 0.25) : 'rgba(127,160,190,0.14)'; ctx.fillRect(split, y + 12, 1, CH - 24);
+    const cx = split + 66, words = rewardWords(f);
+    if (secret) { icon(ctx, 'lock', cx, y + 36, 24, A(DIM, 0.7)); txt(ctx, '???', cx, y + 68, 13, DIM, 'center', 700, 1); }
+    else if (gifts.length) {
+      gifts.forEach((r, i) => {
+        const ix = cx + (i - (gifts.length - 1) / 2) * 44; rewardIcon(ctx, r, ix, y + 30, 38, t, done ? 1 : 0.6);
+        if (!done) { ctx.beginPath(); ctx.arc(ix + 15, y + 45, 8, 0, TAU); ctx.fillStyle = '#0a111b'; ctx.fill(); ctx.strokeStyle = A(DIM, 0.6); ctx.lineWidth = 1; ctx.stroke(); icon(ctx, 'lock', ix + 15, y + 44.5, 9.5, TEXT); }
+      });
+      txt(ctx, fit(ctx, words.name, 122, 13, 700), cx, y + 67, 13, done ? WHITE : TEXT, 'center', 700);
+      txt(ctx, fit(ctx, words.type, 122, 11.5, 600), cx, y + 81, 11.5, done ? A(col, 0.95) : DIM, 'center', 600);
+    } else { icon(ctx, 'star', cx, y + 38, 26, done ? GOLD : A(DIM, 0.6)); txt(ctx, 'Bragging rights', cx, y + 70, 13, done ? GOLD : DIM, 'center', 600); }
+    ctx.restore();
+  }
+
+  G.feats = {
+    event, update, draw, screen,
+    locked: guard(locked, false), hint: guard(hint, ''), summary: guard(summary, { done: 0, total: LIST.length }),
+    list: LIST, rewardsOf: (id) => rw().of[id] || [],       // read-only, for tests and other screens
+  };
+})();

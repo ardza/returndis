@@ -4,9 +4,9 @@
 //   G.light.quality       0 off, 1 low, 2 high
 //
 // Everything soft is accumulated in quarter-resolution buffers. The finished light map M goes over the
-// scene in ONE soft-light pass, which behaves like exposure: 0.5 changes nothing, lower values dim dark
-// pixels but leave bright ones alone (so neon edges, bodies and cover stay readable in the dark), and
-// higher values lift the floor texture up to a few times its brightness instead of washing it out.
+// scene in ONE overlay pass, which behaves like exposure: 0.5 changes nothing, lower values dim dark
+// pixels but mostly leave bright ones alone (so neon edges, bodies and cover stay readable in the dark),
+// and higher values lift the floor texture to at most twice its brightness, so nothing can white out.
 (() => {
 'use strict';
 const G = window.G = window.G || {};
@@ -19,13 +19,13 @@ const LEVEL = 22;                             // drawn height of one block level
 // amb: colour and brightness of unlit floor (1 = as painted). shade: colour of ambient shadow.
 // gain: how far full light climbs above ambient. sun: direction of the soft baked shadow blocks cast.
 const MOODS = [
-  { amb: [0.55, 0.65, 0.61], gain: 0.66, shade: '#020c0a', sun: [0.5, 0.85], pat: 'dapple', patC: '#7dffc0', patA: 0.30, patS: 620, drift: [7, 4],
+  { amb: [0.68, 0.78, 0.73], gain: 0.92, shade: '#020c0a', sun: [0.5, 0.85], pat: 'dapple', patC: '#7dffc0', patA: 0.30, patS: 620, drift: [7, 4],
     fog: '#3f8f78', fogA: 0.17, fog2: '#9fd66b', ray: '#8dffc4', rayA: 0.055,
     lights: [['#8bff5a', 150], ['#3dffc0', 170], ['#c8ff6a', 120], ['#ff9a4a', 130]], mote: ['#c6ffb0', '#8dffd2'], moteV: [5, -13] },
-  { amb: [0.62, 0.56, 0.60], gain: 0.62, shade: '#0a0410', sun: [0.95, 0.55], pat: 'caustic', patC: '#ffb45a', patA: 0.20, patS: 760, drift: [5, 9],
+  { amb: [0.70, 0.64, 0.67], gain: 0.88, shade: '#0a0410', sun: [0.95, 0.55], pat: 'caustic', patC: '#ffb45a', patA: 0.20, patS: 760, drift: [5, 9],
     fog: '#b8763c', fogA: 0.14, fog2: '#d07a8a', ray: '#ffd08a', rayA: 0.05,
     lights: [['#ffb64a', 170], ['#ff7ab0', 120], ['#6ad8ff', 130], ['#ffd98a', 150]], mote: ['#ffe2ac', '#ffc9d6'], moteV: [-20, 7] },
-  { amb: [0.53, 0.58, 0.72], gain: 0.68, shade: '#02021a', sun: [-0.35, 0.85], pat: 'caustic', patC: '#6fb4ff', patA: 0.42, patS: 440, drift: [11, 8],
+  { amb: [0.60, 0.65, 0.78], gain: 0.92, shade: '#02021a', sun: [-0.35, 0.85], pat: 'caustic', patC: '#6fb4ff', patA: 0.42, patS: 440, drift: [11, 8],
     fog: '#4650b4', fogA: 0.18, fog2: '#2f9fb0', ray: '#8fb8ff', rayA: 0.07,
     lights: [['#7a6bff', 170], ['#3fd8ff', 150], ['#d06bff', 140], ['#5affd8', 120]], mote: ['#bcd4ff', '#a8fff0'], moteV: [3, -18] },
 ];
@@ -276,7 +276,7 @@ function bulletLights(L, eb, pb, view) {
 const SM = 16, SW = Math.ceil(BW) + SM * 2, SH = Math.ceil(BH) + SM * 2, slow = { x: 0, y: 0, t: -9, key: null, age: 0 };
 function slowLayer(view, mood, ti, t, q) {
   const inside = view.x >= slow.x && view.y >= slow.y && view.x + view.w <= slow.x + SW * Q && view.y + view.h <= slow.y + SH * Q;
-  if (inside && slow.key === baked && slow.q === q && Math.abs(t - slow.t) < 1 && ++slow.age < 4) return;
+  if (inside && slow.key === baked && slow.q === q && Math.abs(t - slow.t) < 1 && ++slow.age < 3) return;
   slow.x = view.x - SM * Q; slow.y = view.y - SM * Q; slow.key = baked; slow.q = q; slow.t = t; slow.age = 0;
   const g = R.S.g, F = R.F.g, fw = R.F.c.width, fh = R.F.c.height, ox = slow.x / Q, oy = slow.y / Q;
   g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
@@ -298,14 +298,7 @@ function slowLayer(view, mood, ti, t, q) {
 }
 
 // ---------------------------------------------------------------- draw
-function drawLight(ctx, v) {
-  const q = API.quality | 0; if (q <= 0 || !v || !v.room) return;
-  if (!R) init();
-  const room = v.room, ti = mod(num(v.themeIndex, 0) | 0, MOODS.length), mood = MOODS[ti], cam = v.cam || { x: 0, y: 0 }, t = num(v.t, 0);
-  const theme = v.theme || {}, accent = theme.accent || '#8ff';
-  if (!baked || baked.room !== room || baked.ti !== ti || baked.n !== arr(room.obstacles).length || baked.w !== room.w) bake(room, ti, mood);
-  // snap the buffer to its own grid in room space, so edges do not crawl while the camera scrolls
-  const view = { x: Math.floor((num(cam.x, 0) - PAD) / Q) * Q, y: Math.floor((num(cam.y, 0) - PAD) / Q) * Q, w: BW * Q, h: BH * Q };
+function buildMap(view, v, room, ti, mood, accent, t, q) {
   const vis = (x, y, r) => x + r > view.x && x - r < view.x + view.w && y + r > view.y && y - r < view.y + view.h;
   const L = R.L.g, M = R.M.g;
 
@@ -348,9 +341,25 @@ function drawLight(ctx, v) {
   M.globalCompositeOperation = 'lighter'; M.globalAlpha = mood.gain; M.drawImage(R.L.c, 0, 0);
   // smooth 2x step first: on CPU canvases a filtered full-screen stretch costs four times a plain one
   const U = R.U; U.g.globalCompositeOperation = 'copy'; U.g.drawImage(R.M.c, 0, 0, U.c.width, U.c.height);
+}
+function drawLight(ctx, v) {
+  const q = API.quality | 0; if (q <= 0 || !v || !v.room) return;
+  if (!R) init();
+  const room = v.room, ti = mod(num(v.themeIndex, 0) | 0, MOODS.length), mood = MOODS[ti], cam = v.cam || { x: 0, y: 0 }, t = num(v.t, 0);
+  const theme = v.theme || {}, accent = theme.accent || '#8ff';
+  if (!baked || baked.room !== room || baked.ti !== ti || baked.n !== arr(room.obstacles).length || baked.w !== room.w) bake(room, ti, mood);
+  // The light map is rebuilt every other frame and re-placed in room space in between; it is rebuilt at once
+  // if the camera has outrun its margin, the room changed, or time was paused or skipped.
+  const px = num(cam.x, 0), py = num(cam.y, 0), old = R.view;
+  if (!old || old.key !== baked || old.q !== q || ++old.age > 1 || Math.abs(px - old.cx) > 9 || Math.abs(py - old.cy) > 9 || Math.abs(t - old.t) > 0.1) {
+    // snapped to its own grid, so edges do not crawl while the camera scrolls
+    const nv = { x: Math.floor((px - PAD) / Q) * Q, y: Math.floor((py - PAD) / Q) * Q, w: BW * Q, h: BH * Q, cx: px, cy: py, t, q, key: baked, age: 0 };
+    R.view = null; buildMap(nv, v, room, ti, mood, accent, t, q); R.view = nv;
+  }
+  const view = R.view, U = R.U;
   let K = 1; try { const m = ctx.getTransform(); K = Math.hypot(m.a, m.b) || 1; } catch (e) {}
   ctx.save();
-  ctx.globalAlpha = 1; ctx.shadowBlur = 0; ctx.globalCompositeOperation = 'soft-light'; ctx.imageSmoothingEnabled = q > 1 && K > 1.3;
+  ctx.globalAlpha = 1; ctx.shadowBlur = 0; ctx.globalCompositeOperation = 'overlay'; ctx.imageSmoothingEnabled = q > 1 && K > 1.3;
   ctx.drawImage(U.c, view.x, view.y, view.w, view.h);
   ctx.imageSmoothingEnabled = true;
   ctx.globalCompositeOperation = 'lighter';

@@ -724,7 +724,7 @@ HZ.conduit = {
 
 // Prism: a floor lens that sweeps a beam through a marked wedge. Blocks stop the beam.
 HZ.prism = {
-  name: 'Burning Prism', WARN: 1.1, LIVE: 2.6, SWEEP: 1.9,
+  name: 'Burning Prism', WARN: 1.1, LIVE: 3.0, SWEEP: 1.8,   // the tip moves at 258 px/s: slower than a run
   init(h) { h.r = h.r || 400; h.a = (h.seed || 0) * TAU; h.dir = (h.seed || 0) * 7 % 1 < 0.5 ? 1 : -1; begin(h, 1.6); this.wedge(h); },
   wedge(h) { h.w = []; for (let i = 0; i <= 36; i++) h.w.push(ray(h.x, h.y, h.a + h.dir * this.SWEEP * i / 36, h.r)); },
   ang(h) { return h.a + (h.s === 'live' ? h.dir * this.SWEEP * Math.min(1, h.t / this.LIVE) : 0); },

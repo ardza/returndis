@@ -1,0 +1,6 @@
+const { chromium } = require('playwright');
+const SHOTS = require('path').join(__dirname, '../shots/'); require('fs').mkdirSync(SHOTS, { recursive: true });
+(async () => { const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1200, height: 800 }, deviceScaleFactor: 2 }); p.on('console', m => m.type() === 'error' && !/ERR_FILE/.test(m.text()) && console.log('ERR', m.text().slice(0, 400)));
+ await p.goto('file://' + require('path').join(__dirname, '../index.html'), { waitUntil: 'load' }); await p.waitForTimeout(400);
+ for (const [i, t] of ['shop', 'graft'].entries()) { await p.evaluate(([t, i]) => { window.requestAnimationFrame = () => 0; const d = G._dbg; d.S.coop = true; d.newRun(); d.startFloor(i); let r = null; for (let k = 0; k < 20 && !r; k++) { r = [...d.run.map.rooms.values()].find(r => r.type === t); if (!r) d.startFloor(i); } d.run.echoes = 130; d.enterRoom(r, 's'); for (let k = 0; k < 170; k++) d.step(1 / 60); const [a, q] = d.players, it = d.room.items[0]; a.x = it.x; a.y = it.y + 40; q.x = it.x + 130; q.y = it.y + 70; for (let k = 0; k < 40; k++) { d.step(1 / 60); d.render(); } }, [t, i]); await p.screenshot({ path: SHOTS + t + '.png' }); }
+ await b.close(); })();
