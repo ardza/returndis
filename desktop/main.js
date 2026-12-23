@@ -188,6 +188,7 @@ if (!app.requestSingleInstanceLock()) {
     const execPath = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
     const args = process.argv.slice(1).filter((a) => a !== '--gpu-fallback');
     args.push('--gpu-fallback');
+    saves.flush(); // app.exit skips the quit events
     app.relaunch({ execPath, args });
     app.exit(0);
   }
@@ -334,7 +335,10 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('before-quit', () => {
     quitting = true;
+    saves.flush();
   });
+  app.on('will-quit', () => saves.flush());
+  process.on('exit', () => saves.flush());
 
   app.on('window-all-closed', () => {
     app.quit();

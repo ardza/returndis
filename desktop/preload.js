@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('loopbornDesktop', {
   quit: () => send('loopborn:quit'),
   toggleFullscreen: () => send('loopborn:toggle-fullscreen'),
   // Synchronous save API: load -> string|null, save -> bool, remove -> bool.
+  // save answers once the text is accepted; the main process writes it to disk a moment later (see saves.js).
   load: (key) => {
     const v = sync('loopborn:load', String(key));
     return typeof v === 'string' ? v : null;
