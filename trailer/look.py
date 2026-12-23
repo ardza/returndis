@@ -141,9 +141,12 @@ def area(name, loc, target, size, power, col, size_y=None, cam=False, glossy=Tru
     o = bpy.data.objects.new(name, l); bpy.context.scene.collection.objects.link(o); o.location = loc; aim(o, target); o.visible_camera = cam; o.visible_glossy = glossy; return o
 
 
+os.setpriority(os.PRIO_PROCESS, 0, 10)      # other work runs on this machine: renders always give way
+
+
 def reset(w=1920, h=804, samples=64, threads=4, fps=24, noise=0.02, clamp=8.0):
     bpy.ops.wm.read_factory_settings(use_empty=True); s = bpy.context.scene; s.render.engine = 'CYCLES'; c = s.cycles; c.device = 'CPU'
-    s.render.threads_mode = 'FIXED'; s.render.threads = threads; s.render.resolution_x = w; s.render.resolution_y = h; s.render.resolution_percentage = 100; s.render.fps = fps
+    s.render.threads_mode = 'FIXED'; s.render.threads = min(threads, int(os.environ.get('TRAILER_THREADS', 3))); s.render.resolution_x = w; s.render.resolution_y = h; s.render.resolution_percentage = 100; s.render.fps = fps
     c.samples = samples; c.use_adaptive_sampling = True; c.adaptive_threshold = noise; c.use_denoising = True; c.denoiser = 'OPENIMAGEDENOISE'; c.denoising_input_passes = 'RGB_ALBEDO_NORMAL'
     c.max_bounces = 5; c.diffuse_bounces = 1; c.glossy_bounces = 4; c.transmission_bounces = 2; c.transparent_max_bounces = 6; c.caustics_reflective = False; c.caustics_refractive = False; c.sample_clamp_indirect = clamp; c.blur_glossy = 0.6
     s.render.use_persistent_data = True; s.render.film_transparent = True; s.view_settings.view_transform = 'Raw' if False else 'Standard'

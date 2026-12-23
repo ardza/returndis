@@ -23,6 +23,8 @@ class Field(Shot):
 
 def blade(real, parent):
     """Duelist's sword: a wide, flat slab of scratched steel with a ground edge and a dull guard. One thin pale blue line along the back, nothing more."""
+    if real and 'NIGHT' in os.environ:                       # the rebuilt sword; the evening cut keeps the old one, so no shot changes swords halfway
+        import robots; return robots.sword(parent)
     o = empty('blade', parent); st = LK.metal('bladesteel', (0.46, 0.48, 0.52, 1), 0.30, 1.0, 0.5) if real else plain('bladesteel', (0.6, 0.6, 0.62, 1), 0.4); dk = LK.metal('bladeguard', (0.16, 0.16, 0.17, 1), 0.45) if real else plain('bladeguard', (0.25, 0.25, 0.26, 1), 0.5)
     P, F = [], []                                         # across the width: back edge, flat, bevel, cutting edge; slightly tapered, the tip cut on a slant
     for z, w, sl in ((2.4, 1.9, 0), (3.0, 2.15, 0), (14, 2.0, 0), (24, 1.8, 0), (30, 1.45, 3.2)): P += [(-w, 0.28, z), (w * 0.35, 0.28, z + sl * 0.3), (w, 0.0, z - sl), (w * 0.35, -0.28, z + sl * 0.3), (-w, -0.28, z)]

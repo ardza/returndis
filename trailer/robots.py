@@ -544,10 +544,10 @@ def _slot(p, n, w, h):
 
 def sword(parent, name='blade'):
     """Duelist's sword, along +z from the grip, cutting edge toward +x. Slim, single-edged, a gentle sweep: a dark flat with a groove, a polished bevel, and a hair-thin lit line where the two meet. The guard is a heavy hex nut, the pommel a bolt head."""
-    import look; o = empty(name, parent); dark = look.metal(name + 'flat', (0.20, 0.21, 0.235, 1), 0.34, 1.0, 0.55); edge = look.metal(name + 'edge', (0.80, 0.83, 0.88, 1), 0.13, 1.0, 0.10); lit = look.glow(name + 'line', look.lin('#b4ccff'), 3.2); iron = look.metal(name + 'iron', (0.13, 0.13, 0.14, 1), 0.42, 1.0, 0.7); wrap = look.plain(name + 'wrap', (0.028, 0.026, 0.030, 1), 0.75)
+    import look; o = empty(name, parent); o.rotation_mode = 'QUATERNION'; dark = look.metal(name + 'flat', (0.20, 0.21, 0.235, 1), 0.34, 1.0, 0.55); edge = look.metal(name + 'edge', (0.80, 0.83, 0.88, 1), 0.13, 1.0, 0.10); lit = look.glow(name + 'line', look.lin('#b4ccff'), 3.2); iron = look.metal(name + 'iron', (0.13, 0.13, 0.14, 1), 0.42, 1.0, 0.7); wrap = look.plain(name + 'wrap', (0.028, 0.026, 0.030, 1), 0.75)
     V, F, M = [], [], []; zs = [2.6, 3.4, 4.6] + [4.6 + i * 1.55 for i in range(1, 13)] + [24.4, 25.5, 26.5, 27.4, 28.2, 28.8, 29.2]; k = 14
     for z in zs:
-        q = min(max((z - 23.2) / 6.0, 0), 1); a = 1.22 - 0.30 * min(z / 23.2, 1) + 0.10 * math.exp(-((z - 2.6) / 1.4) ** 2); e = a - (1.96 * a) * q ** 1.9; h = 0.27 * (1 - 0.70 * q); c = -0.0030 * (z - 2.6) ** 2; b = -a; w = e - b
+        q = min(max((z - 23.2) / 6.0, 0), 1); a = 1.42 - 0.34 * min(z / 23.2, 1) + 0.10 * math.exp(-((z - 2.6) / 1.4) ** 2); e = a - (1.96 * a) * q ** 1.9; h = 0.27 * (1 - 0.70 * q); c = -0.0030 * (z - 2.6) ** 2; b = -a; w = e - b
         half = [(0.0, 0.62), (0.10, 1.0), (0.28, 1.0), (0.335, 0.62), (0.40, 1.0), (0.585, 0.95), (0.625, 0.90)]                                            # spine, flat, groove, flat, lit line, bevel
         V += [(c + b + w * u, h * t, z) for u, t in half] + [(c + e, 0, z)] + [(c + b + w * u, -h * t, z) for u, t in half[:0:-1]]
     k = 14; mt = [0, 0, 0, 0, 0, 2, 1, 1, 2, 0, 0, 0, 0, 0]; n = len(zs)

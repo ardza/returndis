@@ -1,7 +1,7 @@
 """The storm shots: the match cut on the bolt, the walk with the tower going up behind them, and the last charge.
 
-  python shot_storm.py opening <width> <samples> [film frames]                      2_match and 3a_walk, one take
-  python shot_storm.py 6_charge real <width> <samples> <fps> [t0 t1] [force]
+  python shot_storm.py opening <tier> <width> <samples> <fps> [film frames]          2_match and 3a_walk, one take
+  python shot_storm.py 6_charge <tier> <width> <samples> <fps> [t0 t1] [force]
 
 Same stage, sky and grade as the animator's shots (act.py, fx.py).
 """
@@ -44,6 +44,7 @@ class Storm(Field):
     SUN = (0.10, 1.0, 0.07); WIND = (3.4, 2.2, 0.5); GROUND = {'flat': 46.0}; RUB = {'keep': lambda x, y: abs(x) < 30 and -190 < y < 60}
     TOWER = (172, 430)
     def extra(self):
+        T = [0]; bpy.app.handlers.render_pre.append(lambda *_: T.__setitem__(0, time.time())); bpy.app.handlers.render_post.append(lambda *_: print('   pure render %.1f s' % (time.time() - T[0]), flush=True))
         self.S.s.render.film_transparent = True; R = self.real; ruins(R, [(-210, 460, 70, 120), (-120, 520, 46, 84), (340, 500, 60, 96), (420, 470, 70, 130), (20, 620, 60, 60)]); x, y = self.TOWER; self.tower = ruins(R, [(0, 0, 58, 205)], seed=9); self.tower.rotation_mode = 'QUATERNION'; self.tower.location = (x, y, 0)
     def light(self, c, t, key=1.0):
         """Burning rim from both sides behind, one cool key from the front left, a little sky fill. It travels with them."""
@@ -86,10 +87,10 @@ class Opening(Storm):
         c = 30 - 26 * (self.step(t) - 8.4); p.embers(t, (-70, 70, c - 100, c + 90), 110, 60, wind=(22, -8, 6)); p.rain(t, 0.8); p.flare(self.pt(), 0.8); return p.finish(exp=1.10, bloom=0.11, con=1.06, f=round(t * 24), flash=0.42 * math.exp(-u * 6.5) if u >= 0 else 0)
 
 
-def opening(W, spp, only=None):
-    """Every second frame, or the ones asked for."""
+def opening(tier, W, spp, fps, only=None):
+    """All frames that are not there yet, or the ones asked for."""
     s = Opening('2_match', True, W, spp); f0, f1 = round(6.0 * FPS), round(13.4 * FPS)
-    for f in only or range(f0, f1, 2): d = f'{OUT}/shots/real/' + ('2_match' if f < Opening.JOIN else '3a_walk'); os.makedirs(d, exist_ok=True); s.frame(f / FPS, f'{d}/{f:05d}.jpg')
+    for f in only or range(f0, f1, round(24 / fps)): d = f'{OUT}/shots/{tier}/' + ('2_match' if f < Opening.JOIN else '3a_walk'); os.makedirs(d, exist_ok=True); (only or not os.path.exists(f'{d}/{f:05d}.jpg')) and s.frame(f / FPS, f'{d}/{f:05d}.jpg')
 
 
 def blend(A, B, k):
@@ -141,5 +142,5 @@ class Charge(Storm):
 
 
 if __name__ == '__main__':
-    if sys.argv[1] == 'opening': opening(int(sys.argv[2]), int(sys.argv[3]), [int(x) for x in sys.argv[4:]] or None)      # opening <width> <samples> [film frames]
+    if sys.argv[1] == 'opening': opening(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), float(sys.argv[5]), [int(x) for x in sys.argv[6:]] or None)
     else: main({'6_charge': Charge})

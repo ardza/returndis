@@ -55,8 +55,8 @@ class Silence(Shot):
         S = self.S; hh = self.hand(t, 0.45); self.hole = hole
         if self.id == '5a_silence': k = (t - 22.4) / 3.2; S.view(V((29 - 6 * k, -58 + 9 * sm(k), 7.0 + 1.0 * k)) + hh, V((1.5, 6, 18.5 - 1.5 * k + 6.5 * (1 - seg(t, 23.45, 24.25)))), 34, 0, 2.4 if self.real else 0, V((7, 0, 7)).lerp(V((0, 14, 18)), seg(t, 23.4, 24.2)))
         elif self.id == '5b_bolt': k = (t - 25.6) / 4.4; f = V((-4, 12, 27)).lerp(hole, seg(t, 27.2, 27.7)); S.view(V((-6.0 + 8.5 * sm(k), -52 + 7 * k, 18.5)) + hh, V((-0.7 + 2.7 * sm(k), 8, 20.8 - 5.0 * seg(t, 27.15, 27.8))), 36, 0, 2.2 if self.real else 0, f)
-        else: k = (t - 29.333) / 3.267; S.view(V((17.6 - 1.0 * k, -27 + 2.5 * k, 13.0)) + hh * 0.7, V((10.2, 1.0, 7.6)), 38, 0.02, 2.0 if self.real else 0, V((12.5, -2.5, 6.5)))
-        if self.id == '5c_eyes': S.area('bolt', hole + V((4, -13, 6.5)), hole + V((-0.8, 0, 1.4)), 2, 1.3, (1.0, 0.80, 0.55), spread=math.radians(22))
+        else: k = (t - 29.333) / 3.267; S.view(V((17.6 - 1.0 * k, -27 + 2.5 * k, 13.0)) + hh * 0.7, V((8.4, 1.0, 7.8)), 38, 0.02, 2.0 if self.real else 0, V((12.5, -2.5, 6.5)))
+        if self.id == '5c_eyes': S.area('ear', (38, -30, 20), (22, 1, 6), 12, 5, (0.60, 0.78, 1.0), glossy=False, spread=math.radians(60)); S.area('bolt', hole + V((4, -13, 6.5)), hole + V((-0.8, 0, 1.4)), 2, 1.3, (1.0, 0.80, 0.55), spread=math.radians(22))
         else: S.area('bolt', V((-31, -12, 27)).lerp(V((-20, -30, 26)), seg(t, 27.18, 27.7)), (sp + sn * 1.8 + V((-0.8, 0, 0))).lerp(hole, seg(t, 27.18, 27.7)), 3, 0.9 - 0.6 * seg(t, 27.1, 27.25) + 2.3 * seg(t, 27.6, 27.95), (1.0, 0.80, 0.55), spread=math.radians(16))
         S.point('eye2', (13, -9, 9), 0.10 * wake, (0.6, 0.75, 1.0), 1)
     def paint(self, p, t):
@@ -66,7 +66,7 @@ class Silence(Shot):
         p.rain(t, 1.0, 1100, near=20); p.splashes(t, (-34, 38, -24, 26), 110, 1.3)
         for c in (28.8, 29.3): p.burst(t - c, self.hole + V((0, 0, 1)), 14, 22, int(c * 10), (0.8, 0.9, 1.0), 0.05, 0.25, (0, 0, 0.8), 130, 0.018, True, 0.7)       # the taps shake the rain off
         p.burst(t - 24.15, (-3, 14, 0.3), 60, 40, 77, (0.35, 0.42, 0.46), 0.10, 0.4, (0, 0, 1.0), 130, 0.02, True, 0.6); fl = clamp(0.8 - (t - 22.4) / 0.14)
-        X = 2.0 if self.id == '5c_eyes' else 1.30
+        X = 1.75 if self.id == '5c_eyes' else 1.30
         if t > 32.36: k = 0.90 * clamp((t - 32.36) / (781 / 24 - 32.36)) ** 1.7; p.glare(self.e.last['head'] @ V((4.8, 0.6, 5.0)), 3 + 14 * k, 2.5 * k, (0.72, 0.88, 1.0)); p.rgb = p.rgb * (1 - k) + np.array([0.72, 0.88, 1.0], np.float32) * 2.6 * (1.10 / X) * k      # his eyes fill the lens; 6_charge opens out of the same light
         return p.finish(exp=X, bloom=0.08, thr=1.0, tint=((0.88, 1.02, 1.08), (1.04, 1.0, 0.94)), sat=0.86, vig=0.48, flash=fl, f=round(t * 24))
 
@@ -82,26 +82,26 @@ class Arm(Shot):
         ground(R, flat=46, size=240, seed=9); rubble(R, 150, (-170, 170, 14, 230), lambda x, y: abs(x) < 24 and y < 26, 21, (1, 9)); ruins(R, [(-190, 440, 70, 140), (170, 520, 80, 120), (320, 460, 60, 170)])
         a = machine('deadA', R, crouch=1.0, arms=(0.1, 0.9)); a.location = (30, 30, -9); a.rotation_quaternion = Euler((0.4, 1.0, -0.6)).to_quaternion(); b = machine('deadB', R, crouch=0.6, arms=(1.0, -0.2)); b.location = (-36, 38, -10); b.rotation_quaternion = Euler((-0.3, -0.9, 0.9)).to_quaternion()
         for m in (a, b): m.data.materials[2] = m.data.materials[1]
-        S.skylight(self.SUN, glow=(1.0, 0.62, 0.32), high=(0.11, 0.17, 0.22), mid=(0.34, 0.24, 0.17), k=1.2, spot=2.0); S.sun(-V(self.SUN), 4.6, (1.0, 0.72, 0.45), 2.0); S.area('key', (40, -70, 60), (0, 0, 24), 50, 42, (0.75, 0.85, 1.0), glossy=False); S.area('floor', (-30, -62, 34), (-10, -13, 3), 14, 16, (1.0, 0.86, 0.70), spread=math.radians(40)); S.area('chestbolt', (4, -34, 44), (8.6, -3, 32.5), 4, 6, (1.0, 0.85, 0.62), spread=math.radians(14)); self.arm0 = None
+        S.skylight(self.SUN, glow=(1.0, 0.62, 0.32), high=(0.11, 0.17, 0.22), mid=(0.34, 0.24, 0.17), k=1.2, spot=2.0); S.sun(-V(self.SUN), 4.6, (1.0, 0.72, 0.45), 2.0); S.area('key', (40, -70, 60), (0, 0, 24), 50, 42, (0.75, 0.85, 1.0), glossy=False); S.area('floor', (-34, -60, 34), (-8, -16, 3), 12, 22, (1.0, 0.86, 0.70), spread=math.radians(40)); S.area('chestbolt', (6, -30, 24), (8.6, -3, 31.5), 2, 0.55, (1.0, 0.85, 0.62), spread=math.radians(10)); S.area('socket', (-36, -34, 38), (-17.5, -0.5, 33), 3, 3.5, (1.0, 0.86, 0.66), spread=math.radians(18)); self.arm0 = None
     def act(self, t): self.pose(t, True)
     def pose(self, t, sim=False):
-        d, e = self.d, self.e; br = math.sin((t - 38.8) * 1.7) * 0.014; creak = hit(t, 40.6, 5, 16); sag = 0.35 * seg(t, 40.58, 40.7); jerk = hit(t, 41.2, 8, 18); cat = seg(t, 42.55, 42.8)
-        d.arm_off(None); d.set(body(d, (-10, 0, 22.0), F, (0.10, -0.02, 0.02 * jerk), (0.05, -0.12 - br, 0.03 * jerk + 0.012 * creak), (0.42 + 0.0 * creak, -0.12, 0.02 * creak), feet={'L': (-5.6, -0.5, 3, F + 0.30, 0), 'R': (-14.8, 1.5, 3, F - 0.40, 0)}, hands={'R': (V((-17.4, -2.6, 25.6)), V((0.90, -0.30, -0.25)), V((-0.2, 0.3, 0.9)), (-0.35, -1.0, -0.1)), 'L': (V((-2.8, -2.2, 25.2)), V((-0.90, -0.30, -0.25)), V((0.2, 0.3, 0.9)), (-0.35, 1.0, -0.1))}))
+        d, e = self.d, self.e; br = math.sin((t - 38.8) * 1.7) * 0.014; creak = hit(t, 40.6, 5, 16); sag = 0.35 * seg(t, 40.58, 40.7); jerk = hit(t, 41.2, 8, 18); cat = seg(t, 42.55, 42.8); shr = seg(t, 42.60, 42.80)      # what can you do
+        d.arm_off(None); d.set(body(d, (-10, 0, 22.0), F, (0.10, -0.02, 0.02 * jerk), (0.05, -0.12 - br, 0.03 * jerk + 0.012 * creak - 0.07 * shr), (0.42 - 0.55 * shr, -0.12 + 0.05 * shr, 0.02 * creak + 0.16 * shr), feet={'L': (-5.6, -0.5, 3, F + 0.30, 0), 'R': (-14.8, 1.5, 3, F - 0.40, 0)}, hands={'R': (V((-17.4, -2.6, 25.6)), V((0.90, -0.30, -0.25)), V((-0.2, 0.3, 0.9)), (-0.35, -1.0, -0.1)), 'L': (V((-2.8, -2.2, 25.2)).lerp(V((-2.6, -9.0, 29.5)), shr), V((-0.90, -0.30, -0.25)).lerp(V((0.25, -0.92, 0.10)), shr), V((0.2, 0.3, 0.9)).lerp(V((0.2, -0.1, -0.97)), shr), (-0.35, 1.0, -0.1))}))
         look = keys(t, (41.70, (0.36, -0.10, 0.0)), (41.95, (-0.62, 0.62, -0.05)), (42.42, (-0.62, 0.62, -0.05)), (42.62, (-0.98, -0.02, 0.10))); ch = 0.10 - 0.22 * seg(t, 41.72, 42.0)
         e.set(body(e, (9.5, 0, 21.9), F, (-0.04, -0.02, 0), (ch, -0.10 + br + 0.06 * seg(t, 41.75, 42.0) - 0.06 * cat, 0), look, feet={'L': (14.4, 1.5, 3, F + 0.42, 0), 'R': (5.2, -0.5, 3, F - 0.25, 0)}, hands={'L': (V((17.0, -2.4, 25.4)), V((-0.90, -0.30, -0.25)), V((0.2, 0.3, 0.9)), (-0.35, 1.0, -0.1))}, arms={'R': (0.06, 0.12, 0.3)}))
-        d.eye(1.0, 0.72 + 0.10 * abs(creak) - 0.30 * seg(t, 42.5, 42.7)); e.eye(1.0, 0.75 + 0.30 * seg(t, 41.7, 41.85) - 0.25 * seg(t, 42.7, 42.95)); [a.grip(s, 0.92) for a in (d, e) for s in 'LR']; e.grip('R', 0.45)
+        d.eye(1.0, 0.72 + 0.10 * abs(creak) - 0.30 * seg(t, 42.5, 42.7)); e.eye(1.0, 0.75 + 0.30 * seg(t, 41.7, 41.85) - 0.25 * seg(t, 42.7, 42.95)); [a.grip(s, 0.92) for a in (d, e) for s in 'LR']; e.grip('R', 0.45); d.grip('L', 0.92 - 0.75 * shr)
         M0 = d.last['capR'].copy(); u = t - 41.2; g = 262.0; h0 = 30.6
         if t >= 40.6 and not sim:
             if u < 0: M = Matrix.Translation(V((-0.10, 0, -1.0)) * sag) @ M0 @ Matrix.Rotation(0.05 * creak + 0.10 * sag, 4, 'X')
             else:                                             # falls, clanks, one small bounce, rocks, lies there
                 tl = math.sqrt(2 * (h0 - 4.4) / g); v2 = 34.0; t2 = 2 * v2 / g
-                z = h0 - 0.5 * g * u * u if u < tl else 4.4 + v2 * (u - tl) - 0.5 * g * (u - tl) ** 2 if u < tl + t2 else 3.7; k = clamp(u / (tl + t2)); x = -17.0 + 6.5 * k; y = -1.0 - 13.0 * k; r = 1.25 * clamp(u / tl) + 0.32 * clamp((u - tl) / t2); rock = 0.10 * hit(u, tl + t2, 9, 26); q = Euler((0.15 * k, 0, 0.35 * k)).to_matrix().to_4x4() @ Matrix.Rotation(-r - rock, 4, V((0.35, 1, 0)).normalized()); M = Matrix.Translation((x, y, z)) @ q @ M0.to_quaternion().to_matrix().to_4x4()
+                z = h0 - 0.5 * g * u * u if u < tl else 4.4 + v2 * (u - tl) - 0.5 * g * (u - tl) ** 2 if u < tl + t2 else 3.7; k = clamp(u / (tl + t2)); x = -17.0 + 9.0 * k; y = -1.0 - 15.5 * k; r = 1.25 * clamp(u / tl) + 0.32 * clamp((u - tl) / t2); rock = 0.10 * hit(u, tl + t2, 9, 26); q = Euler((0.15 * k, 0, 0.35 * k)).to_matrix().to_4x4() @ Matrix.Rotation(-r - rock, 4, V((0.35, 1, 0)).normalized()); M = Matrix.Translation((x, y, z)) @ q @ M0.to_quaternion().to_matrix().to_4x4()
             d.arm_off(M)
-        d.cloth(t, (0.45, 0.25, 0.05)); e.cloth(t, (0.6, 0.35, 0.1)); k = seg(t, 38.9, 40.55); self.S.view(V((-9 + 4 * k, -58 - 62 * k, 27 - 13 * k)) + self.hand(t, 0.9), V((-6.5 + 3.5 * k, 0, 35.0 - 14.9 * k)), 33, 0, 2.6 if self.real else 0, (-6, -1, 30))
+        d.cloth(t, (0.45, 0.25, 0.05)); e.cloth(t, (0.6, 0.35, 0.1)); k = seg(t, 39.0, 40.6); w = seg(t, 41.22, 41.80); eye = V((-1.5, -116, 11)).lerp(V((-5, -74, 25)), k).lerp(V((-3, -67, 7)), w); aim = V((-2, 0, 21)).lerp(V((-4.5, 0, 32.5)), k).lerp(V((-2.5, 0, 17.0)), w); self.S.view(eye + self.hand(t, 0.8) + V((0, 0, 0.5 * hit(t, 41.65, 9, 30))), aim, lerp(33, 20.5, w), 0, lerp(2.6, 5.6, w) if self.real else 0, (-6, -1, 30) if w < 0.5 else (-6, -9, 15))
     def paint(self, p, t):
         p.sky(self.SUN, glow=(1.0, 0.62, 0.32), mid=(0.42, 0.30, 0.22), high=(0.10, 0.17, 0.23), low=(0.30, 0.27, 0.25), k=1.15, cloud=0.7, t=t); p.haze((0.20, 0.19, 0.18), 0.0040, self.SUN, (0.75, 0.42, 0.20), floor=0.3, top=45, near=50); p.column((-150, 330, 0), t, 280, 28, 3, lit=(1.0, 0.65, 0.4), smoke=(0.05, 0.05, 0.052)); p.column((130, 380, 0), t, 300, 28, 9, lit=(1.0, 0.65, 0.4), smoke=(0.05, 0.05, 0.052))
         p.mist(t, (-150, 150, 30, 200), 26, 26, (0.12, 0.115, 0.11), 0.20, 9, lit=(1.0, 0.6, 0.35), drift=(5, 0)); p.shaft(self.S.eyept + V(self.SUN).normalized() * 3000, 0.55); tl = 41.2 + math.sqrt(2 * 26.2 / 262)
-        p.burst(t - 41.2, (-17.3, -1.5, 33), 26, 30, 3, k=0.8, w=0.08, life=0.5); p.burst(t - tl, (-12, -12, 0.5), 60, 34, 4, (0.10, 0.08, 0.065), 0.25, 0.5, (0, 0, 0.7), 130, 0.02, False); p.embers(t, (-60, 60, -30, 90), 50, 50, wind=(8, 6, 4), col=(2.4, 1.2, 0.5)); p.flare(self.S.eyept + V(self.SUN).normalized() * 3000, 0.9)
+        p.burst(t - 41.2, (-17.3, -1.5, 33), 26, 30, 3, k=0.8, w=0.08, life=0.5); p.burst(t - tl, (-12, -13, 0.5), 60, 34, 4, (0.10, 0.08, 0.065), 0.25, 0.5, (0, 0, 0.7), 130, 0.02, False); p.embers(t, (-60, 60, -30, 90), 50, 50, wind=(8, 6, 4), col=(2.4, 1.2, 0.5)); p.flare(self.S.eyept + V(self.SUN).normalized() * 3000, 0.9)
         return p.finish(exp=1.0, bloom=0.10, vig=0.35, f=round(t * 24), fade=float(clamp((t - 38.76) / 0.44) ** 2.2))
 
 
