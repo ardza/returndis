@@ -1,0 +1,66 @@
+{
+  "name": "loopborn",
+  "productName": "LOOPBORN",
+  "version": "0.1.0",
+  "description": "LOOPBORN - a neon roguelike shooter with local co-op",
+  "private": true,
+  "main": "desktop/main.js",
+  "author": "LOOPBORN",
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ardza/returndis.git"
+  },
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win portable nsis --x64 --publish never",
+    "pack:win": "electron-packager . LOOPBORN --platform=win32 --arch=x64 --out=dist --overwrite --asar --icon=desktop/icon.ico --ignore=\"^/(dist|out|\\.github)\" && cd dist && bestzip LOOPBORN-win32-x64.zip LOOPBORN-win32-x64"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "bestzip": "4.0.5",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.loopborn.game",
+    "productName": "LOOPBORN",
+    "artifactName": "LOOPBORN-${version}-${arch}.${ext}",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "index.html",
+      "src/**",
+      "!src/**/*.md",
+      "desktop/**",
+      "!desktop/BUILDING.md",
+      "assets/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "desktop/icon.ico"
+    },
+    "portable": {
+      "artifactName": "LOOPBORN-${version}-${arch}-portable.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "LOOPBORN-${version}-${arch}-setup.${ext}"
+    }
+  }
+}

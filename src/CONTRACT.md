@@ -4,6 +4,7 @@ Plain browser JavaScript, no build step, no modules. `index.html` loads, in orde
 
 1. `src/core.js`      – creates `window.G`, helpers, state, rendering, input (owner: core)
 2. `src/audio.js`     – `G.sfx(name)`, music (owner: audio)
+   `src/weapons.js`   – fills `G.WEAPONS`; `src/art.js` – `G.art`; `src/ui.js` – `G.ui`
 3. `src/enemies.js`   – `G.ENEMIES`, `G.POOLS`, `G.BOSSES` (owner: enemies)
 4. `src/items.js`     – `G.RELICS`, `G.GRAFTS`, `G.FAULTS`, `G.CONSUMABLES`, `G.ALTS`, `G.TRAITS` (owner: items)
 5. `src/main.js`      – boots the game (owner: core)
@@ -13,7 +14,8 @@ core pre-creates the objects). They call `G.*` helpers only at runtime (inside u
 Every file is wrapped in `(() => { 'use strict'; ... })();`.
 
 ## Coordinates
-- Logical screen = one room: `G.W = 960`, `G.H = 640`. Walls `G.T = 40` thick.
+- Screen is `G.VW = 960` x `G.VH = 640` with a scrolling camera. `G.W`/`G.H` are the CURRENT ROOM's size
+  (varies, bigger than the screen; read them at runtime). Walls `G.T = 40` thick.
   Play interior: x ∈ [T, W−T], y ∈ [T, H−T]. Door gaps are centred on each wall.
 - `G.TAU = Math.PI * 2`. Angles in radians, 0 = +x (right), +y is down.
 - Drawing: `ctx` is already transformed to logical coords. Use `globalCompositeOperation` and
