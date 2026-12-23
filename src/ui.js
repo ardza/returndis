@@ -1161,8 +1161,10 @@
   const screw = { key: null, t0: 0 };
   function screwBolt(ctx, key, x, y, r, t) {
     if (screw.key !== key) { screw.key = key; screw.t0 = t; }
-    const age = Math.max(0, t - screw.t0), p = clamp(age / 0.45), e = ease(p);
-    const rot = (1 - e) * TAU * 1.5, sc = 1 + (1 - e) * 0.4;
+    const still = stillNow(), age = still ? 9 : Math.max(0, t - screw.t0), p = clamp(age / 0.45), e = ease(p);
+    // once it is in, the head keeps ticking round a sixth of a turn now and then (the selected plate's small live touch)
+    const k = age - 0.45, tick = still || k <= 0 ? 0 : (Math.floor(k / 1.8) + ease(clamp((k % 1.8 - 1.45) / 0.35))) * (Math.PI / 3);
+    const rot = (1 - e) * TAU * 1.5 + tick, sc = 1 + (1 - e) * 0.4;
     ctx.save();
     if (sc > 1.01) { ctx.translate(x, y); ctx.scale(sc, sc); ctx.translate(-x, -y); }
     bolt(ctx, x, y, r, rot);
@@ -1380,21 +1382,33 @@
     ctx.restore();
   }
   // a hanging work lamp that swings a little, throwing a warm pool of light
+  // gradients are made once (at the origin) and moved into place, so a frame allocates nothing
+  const LAMPG = new Map();
+  function lampGrads(ctx, pool) {
+    let o = LAMPG.get(pool); if (o) return o;
+    const cg = ctx.createLinearGradient(0, 0, 0, 600);
+    cg.addColorStop(0, `rgba(255,205,130,${0.13 * pool})`); cg.addColorStop(1, 'rgba(255,170,80,0)');
+    const pg = ctx.createRadialGradient(0, 0, 20, 0, 0, 440);
+    pg.addColorStop(0, `rgba(255,190,110,${0.15 * pool})`); pg.addColorStop(1, 'rgba(255,190,110,0)');
+    const bg = ctx.createRadialGradient(0, 22, 2, 0, 22, 40);
+    bg.addColorStop(0, 'rgba(255,240,190,0.9)'); bg.addColorStop(0.3, 'rgba(255,200,120,0.35)'); bg.addColorStop(1, 'rgba(255,180,90,0)');
+    const sg = ctx.createLinearGradient(-28, 0, 28, 0);
+    sg.addColorStop(0, '#a24f12'); sg.addColorStop(0.4, '#f7a33a'); sg.addColorStop(1, '#b25a16');
+    o = { cg, pg, bg, sg }; LAMPG.set(pool, o); return o;
+  }
+  // a hanging work lamp that swings a little, throwing a warm pool of light
   function lamp(ctx, x, t, len = 26, pool = 1) {
     const a = Math.sin(t * 0.75) * 0.09;
-    const hx = x + Math.sin(a) * len, hy = Math.cos(a) * len;
+    const hx = x + Math.sin(a) * len, hy = Math.cos(a) * len, LG = lampGrads(ctx, pool);
     if (pool > 0) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       const dx = Math.sin(a) * 900;
-      const cg = ctx.createLinearGradient(0, hy, 0, hy + 600);
-      cg.addColorStop(0, `rgba(255,205,130,${0.13 * pool})`); cg.addColorStop(1, 'rgba(255,170,80,0)');
-      ctx.fillStyle = cg;
-      ctx.beginPath(); ctx.moveTo(hx - 16, hy + 18); ctx.lineTo(hx + 16, hy + 18); ctx.lineTo(hx + dx + 360, hy + 620); ctx.lineTo(hx + dx - 360, hy + 620); ctx.closePath(); ctx.fill();
+      ctx.save(); ctx.translate(0, hy); ctx.fillStyle = LG.cg;
+      ctx.beginPath(); ctx.moveTo(hx - 16, 18); ctx.lineTo(hx + 16, 18); ctx.lineTo(hx + dx + 360, 620); ctx.lineTo(hx + dx - 360, 620); ctx.closePath(); ctx.fill();
+      ctx.restore();
       const px = hx + dx * 0.4, pyy = 330;
-      const pg = ctx.createRadialGradient(px, pyy, 20, px, pyy, 440);
-      pg.addColorStop(0, `rgba(255,190,110,${0.15 * pool})`); pg.addColorStop(1, 'rgba(255,190,110,0)');
-      ctx.fillStyle = pg; ctx.fillRect(0, 0, VW(), VH());
+      ctx.translate(px, pyy); ctx.fillStyle = LG.pg; ctx.fillRect(-px, -pyy, VW(), VH());
       ctx.restore();
     }
     ctx.save();
@@ -1402,15 +1416,11 @@
     ctx.beginPath(); ctx.moveTo(x, -2); ctx.lineTo(hx, hy); ctx.stroke();
     ctx.translate(hx, hy); ctx.rotate(-a);
     // bulb glow
-    const bg = ctx.createRadialGradient(0, 22, 2, 0, 22, 40);
-    bg.addColorStop(0, 'rgba(255,240,190,0.9)'); bg.addColorStop(0.3, 'rgba(255,200,120,0.35)'); bg.addColorStop(1, 'rgba(255,180,90,0)');
-    ctx.fillStyle = bg; ctx.beginPath(); ctx.arc(0, 22, 40, 0, TAU); ctx.fill();
+    ctx.fillStyle = LG.bg; ctx.beginPath(); ctx.arc(0, 22, 40, 0, TAU); ctx.fill();
     ctx.beginPath(); ctx.arc(0, 22, 8, 0, Math.PI); ctx.fillStyle = '#fff6d8'; ctx.fill();
     // shade (enamel orange)
     ctx.beginPath(); ctx.moveTo(-7, 0); ctx.lineTo(7, 0); ctx.lineTo(28, 22); ctx.lineTo(-28, 22); ctx.closePath();
-    const sg = ctx.createLinearGradient(-28, 0, 28, 0);
-    sg.addColorStop(0, '#a24f12'); sg.addColorStop(0.4, '#f7a33a'); sg.addColorStop(1, '#b25a16');
-    ctx.fillStyle = sg; ctx.fill();
+    ctx.fillStyle = LG.sg; ctx.fill();
     ctx.strokeStyle = STEEL.dark; ctx.lineWidth = 2; ctx.stroke();
     ctx.beginPath(); ctx.ellipse(0, 22, 28, 3, 0, 0, TAU); ctx.fillStyle = '#3a2412'; ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#5d5750'; ctx.fillRect(-4, -5, 8, 6);
@@ -1442,9 +1452,17 @@
     gear(ctx, W - 132, 104, 42, 10, -t * 0.12 * 1.6 + 0.2);
     gear(ctx, 24, H - 20, 86, 18, -t * 0.08);
     if (o.lamp !== false) lamp(ctx, o.lampX != null ? o.lampX : W * 0.5, t, o.lampLen != null ? o.lampLen : 2, o.pool != null ? o.pool : 0.9);
-    const vg = ctx.createRadialGradient(W / 2, H * 0.45, H * 0.3, W / 2, H / 2, H * 0.95);
-    vg.addColorStop(0, 'rgba(20,10,4,0)'); vg.addColorStop(1, 'rgba(20,10,4,0.55)');
-    ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+    vignette(ctx);
+  }
+  let VIG = null;
+  function vignette(ctx) {
+    const W = VW(), H = VH();
+    if (!VIG || VIG.W !== W || VIG.H !== H) {
+      const vg = ctx.createRadialGradient(W / 2, H * 0.45, H * 0.3, W / 2, H / 2, H * 0.95);
+      vg.addColorStop(0, 'rgba(20,10,4,0)'); vg.addColorStop(1, 'rgba(20,10,4,0.55)');
+      VIG = { W, H, g: vg };
+    }
+    ctx.fillStyle = VIG.g; ctx.fillRect(0, 0, W, H);
   }
   // in-run overlay (pause, saves, options over the game)
   function overlay(ctx, a = 0.9) {
@@ -1517,20 +1535,36 @@
     return { pieces, ampX, amp, width: x - GAP * cap };
   }
   const LOGO = {};
-  function logoArt(cap) {
-    if (LOGO[cap]) return LOGO[cap];
-    const L = logoLayout(cap), padX = 26, padY = 34, K2 = 2;
-    const W = Math.ceil(L.width + padX * 2 + 20), H = Math.ceil(cap * 1.55 + padY * 2);
-    const c = mkCanvas(W * K2, H * K2), g = c.getContext('2d');
-    g.scale(K2, K2);
-    const oy = padY + cap * 0.18, ox = padX;
-    const tilt = (i) => (hash(i * 3.1 + 1) - 0.5) * 0.06;
-    const lift = (i) => (hash(i * 5.3 + 2) - 0.5) * cap * 0.05;
-    const each = (fn) => L.pieces.forEach((p, i) => { if (p.ch === 'O') return; g.save(); const w = GLYPH_L[p.ch].w * cap; g.translate(ox + p.x + w / 2, oy + cap / 2 + lift(i)); g.rotate(tilt(i)); g.translate(-w / 2, -cap / 2); fn(p, i); g.restore(); });
+  // Where each piece of the logo sits (for the title's entrance, which drops the letters in one by one and screws their rivets in).
+  // sel: a letter's index in the layout, or 'amp'. Each piece gets its own small canvas; the whole logo is one more.
+  function logoMeta(cap) {
+    const key = 'm' + cap; if (LOGO[key]) return LOGO[key];
+    const L = logoLayout(cap), padX = 26, padY = 34;
+    const W = Math.ceil(L.width + padX * 2 + 20), H = Math.ceil(cap * 1.55 + padY * 2), oy = padY + cap * 0.18, ox = padX;
+    const tilt = (i) => (hash(i * 3.1 + 1) - 0.5) * 0.06, lift = (i) => (hash(i * 5.3 + 2) - 0.5) * cap * 0.05;
+    const pieces = [];
+    L.pieces.forEach((p, i) => {
+      if (p.ch === 'O') return;
+      const w = GLYPH_L[p.ch].w * cap, cx = ox + p.x + w / 2, cy = oy + cap / 2 + lift(i), a = tilt(i), ca = Math.cos(a), sa = Math.sin(a);
+      const rv = GLYPH_L[p.ch].rv.map(([rx, ry]) => { const lx = rx * cap - w / 2, ly = ry * cap - cap / 2; return [cx + lx * ca - ly * sa, cy + lx * sa + ly * ca]; });
+      pieces.push({ sel: i, x0: Math.floor(ox + p.x - 24), x1: Math.ceil(ox + p.x + w + 30), rv, ch: p.ch });
+    });
+    const ax0 = Math.floor(ox + L.ampX + L.amp * 0.39 - L.amp * 0.7);
+    pieces.splice(4, 0, { sel: 'amp', x0: ax0, x1: Math.ceil(ax0 + L.amp * 1.4) + 2, rv: [], ch: '&' });
+    return (LOGO[key] = { L, W, H, ox, oy, tilt, lift, pieces });
+  }
+  function logoArt(cap, sel) {
+    const key = sel == null ? cap : cap + ':' + sel;
+    if (LOGO[key]) return LOGO[key];
+    const M = logoMeta(cap), L = M.L, K2 = 2, W = M.W, H = M.H, oy = M.oy, ox = M.ox, tilt = M.tilt, lift = M.lift;
+    const part = sel == null ? null : M.pieces.find((q) => q.sel === sel), x0 = part ? part.x0 : 0, cw = part ? part.x1 - part.x0 : W;
+    const c = mkCanvas(cw * K2, H * K2), g = c.getContext('2d');
+    g.scale(K2, K2); g.translate(-x0, 0);
+    const each = (fn) => L.pieces.forEach((p, i) => { if (p.ch === 'O' || (sel != null && sel !== i)) return; g.save(); const w = GLYPH_L[p.ch].w * cap; g.translate(ox + p.x + w / 2, oy + cap / 2 + lift(i)); g.rotate(tilt(i)); g.translate(-w / 2, -cap / 2); fn(p, i); g.restore(); });
     // ampersand (behind the letters a little): bent copper pipe
     const ampFont = `italic 700 ${Math.round(L.amp)}px "Times New Roman", "Liberation Serif", Georgia, serif`;
     const ax = ox + L.ampX + L.amp * 0.39, ay = oy + cap * 0.98;
-    {
+    if (sel == null || sel === 'amp') {
       const ac = mkCanvas(Math.ceil(L.amp * 1.4) * K2, Math.ceil(L.amp * 1.4) * K2), a2 = ac.getContext('2d');
       a2.scale(K2, K2);
       const cx = L.amp * 0.7, by = L.amp * 1.08;
@@ -1569,11 +1603,11 @@
       g.translate(1.6, 2); letterPath(g, p.ch, 0, 0, cap); g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = 2.4; g.stroke();
       g.translate(-3.2, -4); letterPath(g, p.ch, 0, 0, cap); g.strokeStyle = 'rgba(40,30,22,0.45)'; g.lineWidth = 2.4; g.stroke();
       g.restore();
-      for (const [rx, ry] of GLYPH_L[p.ch].rv) rivet(g, rx * cap, ry * cap, Math.max(2, cap * 0.035));
+      if (sel == null) for (const [rx, ry] of GLYPH_L[p.ch].rv) rivet(g, rx * cap, ry * cap, Math.max(2, cap * 0.035));
     });
     const nut = L.pieces.find((p) => p.ch === 'O');
-    LOGO[cap] = { c, W, H, nutX: ox + nut.x + NUT_W * cap / 2, nutY: oy + cap / 2, cap, depth };
-    return LOGO[cap];
+    LOGO[key] = { c, W, H, x0, cw, nutX: ox + nut.x + NUT_W * cap / 2, nutY: oy + cap / 2, cap, depth };
+    return LOGO[key];
   }
   function drawNut(ctx, cx, cy, R, rot, depth) {
     ctx.save();
@@ -1590,24 +1624,58 @@
     for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(cx, cy, R * (0.46 + k * 0.06), rot + 0.4 + k, rot + 2 + k); ctx.stroke(); }
     ctx.restore();
   }
-  // draws the logo centred at (x, y); size = cap height in px
-  function logo(ctx, x, y, t, cap = 84) {
-    const art = logoArt(cap);
+  // draws the logo centred at (x, y); size = cap height in px.
+  // o.e: seconds since the title first appeared (entrance: letters drop and clank, rivets screw in, the nut spins down last);
+  // o.glint: 'rare' for one quick sweep every 9 s instead of the slow constant one.
+  let GLINT = null;
+  const LOGO_IN = 1.55;
+  function logo(ctx, x, y, t, cap = 84, o) {
+    const art = logoArt(cap), e = o && o.e != null ? o.e : 99;
     const lx = x - art.W / 2, ly = y - art.H / 2;
-    ctx.drawImage(art.c, lx, ly, art.W, art.H);
+    let nutDy = 0, nutSpin = 0, nutA = 1;
+    if (e < LOGO_IN) {
+      const M = logoMeta(cap), n = M.pieces.length, rr = Math.max(2, cap * 0.035);
+      for (let k = 0; k < n; k++) {
+        const q = M.pieces[k], st = 0.05 + k * 0.055, u = (e - st) / 0.26;
+        if (u <= 0) continue;
+        let dy, rot = 0;
+        if (u < 1) dy = -110 * (1 - u * u);
+        else { const v = e - st - 0.26; dy = -7 * Math.exp(-v * 11) * Math.abs(Math.cos(v * 24)); rot = 0.035 * Math.exp(-v * 12) * Math.sin(v * 38) * (k % 2 ? 1 : -1); }
+        const pc = logoArt(cap, q.sel), bx = lx + q.x0, mid = bx + pc.cw / 2, base = ly + art.H * 0.75;
+        ctx.save(); ctx.globalAlpha *= clamp(u * 4);
+        ctx.translate(mid, base + dy); ctx.rotate(rot); ctx.translate(-mid, -base);
+        ctx.drawImage(pc.c, bx, ly, pc.cw, art.H);
+        // its rivets screw themselves in once it has landed
+        for (let j = 0; j < q.rv.length; j++) {
+          const w = (e - st - 0.36 - j * 0.12) / 0.32;
+          if (w <= 0) continue;
+          const sc = 1 + (1 - ease(w)) * 1.3, [rx, ry] = q.rv[j];
+          ctx.save(); ctx.translate(lx + rx, ly + ry); ctx.scale(sc, sc);
+          rivet(ctx, 0, 0, rr);
+          if (w < 1) { const a = (1 - ease(w)) * 9; ctx.strokeStyle = 'rgba(30,22,16,0.8)'; ctx.lineWidth = 0.9; ctx.beginPath(); ctx.moveTo(Math.cos(a) * -rr, Math.sin(a) * -rr); ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); ctx.stroke(); }
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+      // the nut comes last, spinning down onto its thread
+      const u = (e - 0.62) / 0.34;
+      if (u <= 0) nutA = 0;
+      else if (u < 1) { nutDy = -120 * (1 - u * u); nutSpin = (1 - u) * 5; nutA = clamp(u * 4); }
+      else { const v = e - 0.96; nutDy = -6 * Math.exp(-v * 10) * Math.abs(Math.cos(v * 22)); }
+    } else ctx.drawImage(art.c, lx, ly, art.W, art.H);
     // the nut snaps round a sixth of a turn every few seconds
     const cyc = t % 4.5, step = Math.floor(t / 4.5);
-    const rot = (step + ease(clamp((cyc - 4.0) / 0.4))) * (Math.PI / 3) + Math.PI / 6;
-    drawNut(ctx, lx + art.nutX, ly + art.nutY, cap * NUT_W / 2 + 2, rot, art.depth);
+    const rot = (step + ease(clamp((cyc - 4.0) / 0.4))) * (Math.PI / 3) + Math.PI / 6 + nutSpin;
+    if (nutA > 0) { ctx.save(); ctx.globalAlpha *= nutA; drawNut(ctx, lx + art.nutX, ly + art.nutY + nutDy, cap * NUT_W / 2 + 2, rot, art.depth); ctx.restore(); }
     // a glint sweeping across the steel
-    const gp = (t * 0.22) % 1.5;
+    const rare = o && o.glint === 'rare';
+    const gp = rare ? (e < LOGO_IN + 0.2 ? 9 : ((e - LOGO_IN - 0.2) % 9) / 1.1) : (t * 0.22) % 1.5;
     if (gp < 1) {
+      if (!GLINT) { GLINT = ctx.createLinearGradient(-30, 0, 30, 0); GLINT.addColorStop(0, 'rgba(255,240,210,0)'); GLINT.addColorStop(0.5, 'rgba(255,240,210,0.16)'); GLINT.addColorStop(1, 'rgba(255,240,210,0)'); }
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      const gx = lx + gp * art.W;
-      const gg = ctx.createLinearGradient(gx - 30, 0, gx + 30, 0);
-      gg.addColorStop(0, 'rgba(255,240,210,0)'); gg.addColorStop(0.5, 'rgba(255,240,210,0.16)'); gg.addColorStop(1, 'rgba(255,240,210,0)');
-      ctx.fillStyle = gg; ctx.fillRect(gx - 30, ly + 20, 60, art.H - 40);
+      const gx = lx + ease(gp) * art.W;
+      ctx.translate(gx, 0); ctx.fillStyle = GLINT; ctx.globalAlpha *= rare ? 1.6 : 1; ctx.fillRect(-30, ly + 20, 60, art.H - 40);
       ctx.restore();
     }
     return art;
@@ -1655,19 +1723,6 @@
       ctx.restore();
     }
   }
-  // the players' saved robots (for the title bench)
-  const benchBots = [null, null];
-  function savedBot(i, t) {
-    const sv = G.save || {}, looks = sv.looks || [];
-    const look = looks[i] || {};
-    const opts = (G.art && G.art.LOOKS && G.art.LOOKS.color) || [];
-    const c = opts[num(look.color, i)] || null;
-    const p = benchBots[i] || (benchBots[i] = { x: 0, y: 0, vx: 0, vy: 0, aim: 0, sinceFire: 9, meleeCd: 0, dashT: 0, inv: 0, hurtT: 0, shield: 0, z: 0, landT: 0, downed: false, id: i, r: 10 });
-    p.look = Object.assign({}, look); p.color = (c && (c.ui || c.hex)) || (i ? NEON.p2 : NEON.p1);
-    p.aim = (i ? Math.PI - 0.5 : 0.5) + Math.sin(t * 0.5 + i * 2) * 0.35;
-    return p;
-  }
-
   // ---------------------------------------------------------------- menus (shared)
   function menuRowShop(ctx, it, x, y, w, h, sel, t, acc, defLabel) {
     const en = it.enabled !== false;
@@ -1771,39 +1826,506 @@
     }
     ctx.restore();
   }
-  function title(ctx, t, menu) {
-    t = num(t);
-    const W = VW(), H = VH();
-    ctx.save();
-    backdrop(ctx, t, { lampX: W / 2, lampLen: 16, pool: 1.15 });
-    const items = (menu && menu.items) || [];
-    // workbench with the players' saved robots
-    const B = benchArt();
-    ctx.drawImage(B.c, 0, B.top - 10, W, H - B.top + 10);
-    const pl = items.find((i) => i.id === 'players');
-    const two = pl ? /2/.test(String(pl.label || '')) : !!(G.save && G.save.players > 1);
-    const feet = B.top - 3, sc = 3.2, bx = 468;
-    if (two) { standFigure(ctx, savedBot(1, t), t, bx + 54, feet, sc * 0.92); standFigure(ctx, savedBot(0, t), t, bx - 50, feet, sc * 0.92); }
-    else standFigure(ctx, savedBot(0, t), t, bx, feet, sc);
-    sparks(ctx, 562, feet - 2, t, 3.6, -1, 14);
-    // logo + tagline tag
-    logo(ctx, W / 2, 112, t, 84);
-    const tag = 'Some assembly required. Every morning.';
-    const tgw = tw(ctx, tag, 17, 600, 1) + 48;
-    plate(ctx, (W - tgw) / 2, 186, tgw, 32, null, { r: 6, rivets: false, stripe: false });
-    rivet(ctx, (W - tgw) / 2 + 10, 202, 2.4); rivet(ctx, (W + tgw) / 2 - 10, 202, 2.4);
-    txt(ctx, tag, W / 2, 208, 17, C.white, 'center', 600, 1);
+  // ---------------------------------------------------------------- title: the home screen, a living workshop
+  // The two brothers hang about on the bench, breathing and looking around, and every 8 to 15 s they do one small bit together
+  // (picked at random, never the same twice running). The workshop ticks over around them. What never moves is drawn once
+  // (TWALL, TBENCH); a frame adds the robots and a few small shapes. With reduced motion everything stands still.
+  const RMQ = (() => { try { return window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null; } catch (e) { return null; } })();
+  const TS = { t0: null, last: null, clk: 0, two: null, seed: (Math.random() * 4e9) >>> 0, actors: null, scene: null, next: 3.4, bag: [], lastScene: '', fx: [], prop: null, still: null, ex: 0, ey: 0, blink: 4 };
+  function stillNow() { return TS.still != null ? !!TS.still : !!(RMQ && RMQ.matches); }
+  const rnd = () => ((TS.seed = (Math.imul(TS.seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const wrapA = (a) => { a = (a + Math.PI) % TAU; return (a < 0 ? a + TAU : a) - Math.PI; };
+  const backOut = (u) => { const v = clamp(u) - 1; return 1 + 2.1 * v * v * v + 1.1 * v * v; };
+  const smooth = (u) => { u = clamp(u); return u * u * (3 - 2 * u); };
+  // homes: [x, feet y, scale]. Solo: the player's robot big at the front, his brother a step back.
+  const PLANE = { two: [[588, 564, 3.2], [744, 564, 3.2]], one: [[600, 565, 3.35], [806, 556, 2.55]] };
+  const SCENES = ['toss', 'bump', 'blade', 'spin', 'nap', 'bolt'];
+  const ARM = { x: 1080, y: 330, vx: 0, vy: 0, tx: 1080, ty: 330 };
+  const TOOLS = [{ k: 'wrench', x: 626, a: 0, v: 0 }, { k: 'hammer', x: 664, a: 0, v: 0 }, { k: 'driver', x: 700, a: 0, v: 0 }];
+  const RACK_Y = 238;
 
-    // menu
+  function actor(i) {
+    return { i, p: { x: 0, y: 0, vx: 0, vy: 0, aim: Math.PI / 2, sinceFire: 9, meleeCd: 0, dashT: 0, inv: 0, hurtT: 0, shield: 0, z: 0, landT: 0, downed: false, id: i, r: 10, look: {} },
+      x: 0, f: 0, s: 3, ox: 0, hx: 0, hf: 0, hs: 3, gx: 0, gf: 0, gs: 3, v: 0, want: Math.PI / 2, lookT: 0.5 + i, hop: 0, lockAim: false, holdLand: false };
+  }
+  function place(two) {
+    const P = two ? PLANE.two : PLANE.one;
+    TS.actors.forEach((a, i) => {
+      const [x, f, s] = P[i]; a.hx = a.x = a.gx = a.ox = x; a.hf = a.f = a.gf = f; a.hs = a.s = a.gs = s;
+      a.v = 0; a.hop = 0; a.lockAim = a.holdLand = false; a.p.landT = 0; a.p.meleeCd = 0; a.p.x = 0; a.p.vx = 0; a.p.sinceFire = 9;
+      a.p.aim = a.want = i ? Math.PI - 0.4 : 0.4;
+    });
+    TS.scene = null; TS.prop = null; TS.two = two; ARM.tx = 1080; ARM.ty = 330;
+  }
+  const go = (a, x, f = a.f, s = a.s) => { a.gx = x; a.gf = f; a.gs = s; };
+  const goHome = (a) => go(a, a.hx, a.hf, a.hs);
+  const there = (a) => Math.abs(a.gx - a.x) < 2 && Math.abs(a.v) < 14;
+  const faceTo = (a, b, tilt = 0.38) => { a.want = b.x >= a.x ? tilt : Math.PI - tilt; };
+  // where his gun hand and head are on screen (close enough for props)
+  const handX = (a) => a.x + Math.cos(a.p.aim) * 8.5 * a.s;
+  const handY = (a) => a.f - a.hop - a.s * 22.5 + Math.sin(a.p.aim) * 3 * a.s;
+  const headY = (a) => a.f - a.hop - a.s * 47;
+
+  function stepActor(a, dt) {
+    const dx = a.gx - a.x, top = 42 * a.s, want = clamp(dx * 3, -top, top);
+    a.v += clamp(want - a.v, -top * 5 * dt, top * 5 * dt);
+    if (Math.abs(dx) < 0.6 && Math.abs(a.v) < 6) { a.v = 0; a.x = a.gx; }
+    const st = a.v * dt, k = Math.abs(dx) > 0.6 ? clamp(Math.abs(st) / Math.abs(dx)) : 1;
+    a.x += st; a.f += (a.gf - a.f) * k; a.s += (a.gs - a.s) * k;
+    const p = a.p; p.x = (a.x - a.ox) / a.s; p.y = 0; p.vx = a.v / a.s; p.vy = 0;
+    if (!a.holdLand) p.landT = Math.max(0, p.landT - dt);
+    p.sinceFire = Math.min(9, p.sinceFire + dt);
+    if (!a.lockAim) {
+      if (Math.abs(a.v) > 0.3 * top) a.want = a.v > 0 ? 0.3 : Math.PI - 0.3;
+      p.aim += wrapA(a.want - p.aim) * (1 - Math.exp(-dt * 6));
+    }
+  }
+  // idle: glance about now and then (the brother, out at us, over a shoulder, the toy when it passes, the grinder when it runs)
+  function idleLook(a, b, dt, toyX, grind) {
+    if (toyX != null && Math.abs(toyX - a.x) < 95) { a.want = Math.atan2(34, toyX - a.x); return; }
+    if (grind && a.x > 700) { a.want = 0.25; return; }
+    a.lookT -= dt; if (a.lookT > 0) return;
+    a.lookT = 1.6 + rnd() * 3.4;
+    const r = rnd();
+    a.want = r < 0.36 ? (b.x > a.x ? 0.42 : Math.PI - 0.42)
+      : r < 0.72 ? Math.PI / 2 + (rnd() - 0.5) * 1.1
+      : r < 0.9 ? (rnd() < 0.5 ? 0.05 : Math.PI - 0.05)
+      : -Math.PI / 2 + (rnd() - 0.5) * 0.8;
+  }
+  function kickTools(m) { for (let i = 0; i < TOOLS.length; i++) TOOLS[i].v += m * (0.7 + 0.6 * hash(TS.clk * 13 + i)) * (i % 2 ? -1 : 1); }
+  function burst(x, y, kind, n = 10) { if (TS.fx.length > 10) TS.fx.shift(); TS.fx.push({ x, y, t0: TS.clk, kind, n, seed: (rnd() * 1000) | 0 }); }
+
+  function pickScene() {
+    if (!TS.bag.length) {
+      const b = SCENES.slice();
+      for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); const q = b[i]; b[i] = b[j]; b[j] = q; }
+      if (b[b.length - 1] === TS.lastScene) { const q = b[0]; b[0] = b[b.length - 1]; b[b.length - 1] = q; }
+      TS.bag = b;
+    }
+    return (TS.lastScene = TS.bag.pop());
+  }
+  function startScene(id) {
+    const [a0, a1] = TS.actors, right = a0.x > a1.x ? a0 : a1, left = right === a0 ? a1 : a0;
+    let A = rnd() < 0.5 ? a0 : a1;
+    if (id === 'bolt') A = right;                            // the one nearer Mom's arm takes the wrench
+    if (id === 'blade') A = right;                           // the blade sweeps wide; keep it clear of the menu
+    TS.scene = { id, t: 0, ph: 0, pt: 0, A, B: A === a0 ? a1 : a0, n: 0, left, right };
+  }
+  function endScene() {
+    const sc = TS.scene; if (!sc) return;
+    for (const a of TS.actors) { goHome(a); a.lockAim = a.holdLand = false; a.hop = 0; a.p.meleeCd = 0; a.lookT = 0.6 + rnd(); }
+    if (TS.prop && TS.prop.owner !== 'arm') TS.prop = null;
+    TS.scene = null; TS.next = TS.clk + 5.5 + rnd() * 5.5;
+  }
+  // one small bit of business; returns false when it is over
+  function sceneStep(sc, dt) {
+    const A = sc.A, B = sc.B, pa = A.p, pb = B.p; sc.t += dt; sc.pt += dt;
+    const ph = (n) => { sc.ph = n; sc.pt = 0; };
+    const pr = TS.prop;
+    switch (sc.id) {
+      case 'toss': {                                         // A lobs a nut, B catches it, flips it once more and pockets it
+        faceTo(A, B); if (sc.ph < 2) faceTo(B, A);
+        if (sc.ph === 0 && sc.pt > 0.55) { pa.landT = 0.15; TS.prop = { kind: 'nut', x: handX(A), y: handY(A), x0: handX(A), y0: handY(A), rot: 0, owner: null }; ph(1); }
+        else if (sc.ph === 1) {
+          const k = clamp(sc.pt / 0.85), hx = handX(B), hy = handY(B);
+          pr.x = pr.x0 + (hx - pr.x0) * k; pr.y = pr.y0 + (hy - pr.y0) * k - Math.sin(Math.PI * k) * (88 + Math.abs(hx - pr.x0) * 0.2); pr.rot += dt * 12;
+          if (k >= 1) { pb.landT = 0.15; burst(hx, hy, 'clink', 7); pr.owner = B; ph(2); }
+        } else if (sc.ph === 2) { faceTo(B, A, 0.9); if (sc.pt > 0.45) { pr.owner = null; pr.x0 = pr.x; pr.y0 = pr.y; ph(3); } }
+        else if (sc.ph === 3) {
+          const k = clamp(sc.pt / 0.62); B.want = Math.PI / 2 + (B.x > A.x ? -0.35 : 0.35);
+          const hx = handX(B), hy = handY(B); pr.x = pr.x0 + (hx - pr.x0) * k; pr.y = pr.y0 + (hy - pr.y0) * k - Math.sin(Math.PI * k) * 62; pr.rot += dt * 15;
+          if (k >= 1) { pb.landT = 0.13; pr.owner = B; ph(4); }
+        } else if (sc.ph === 4 && sc.pt > 0.4) { burst(handX(B), handY(B), 'twinkle', 5); TS.prop = null; return sc.pt < 0.9; }
+        return true;
+      }
+      case 'bump': {                                         // both step in, knock knuckles (guns tap), a spark, back to their spots
+        const L = sc.left, R = sc.right, P = TS.two ? PLANE.two[0] : PLANE.one[0];
+        if (sc.ph === 0) { sc.mid = (L.hx + R.hx) / 2; sc.gap = 31 * P[2]; go(L, sc.mid - sc.gap / 2, P[1], P[2]); go(R, sc.mid + sc.gap / 2, P[1], P[2]); ph(1); }
+        else if (sc.ph === 1) { if ((there(L) && there(R)) || sc.pt > 3.5) ph(2); }
+        else if (sc.ph === 2) {
+          L.want = 0.08; R.want = Math.PI - 0.08;
+          if (sc.pt > 0.4 && !sc.lunge) { sc.lunge = true; go(L, sc.mid - sc.gap / 2 + 7); go(R, sc.mid + sc.gap / 2 - 7); pa.landT = pb.landT = 0.15; }
+          if (sc.pt > 0.62 && !sc.hit) { sc.hit = true; burst(sc.mid, (handY(L) + handY(R)) / 2, 'clank', 16); kickTools(0.9); go(L, sc.mid - sc.gap / 2); go(R, sc.mid + sc.gap / 2); }
+          if (sc.pt > 1.4) { L.want = Math.PI / 2 - 0.5; R.want = Math.PI / 2 + 0.5; }
+          if (sc.pt > 2.0) { goHome(L); goHome(R); ph(3); }
+        } else if (sc.ph === 3) return !(there(L) && there(R)) && sc.pt < 4;
+        return true;
+      }
+      case 'blade': {                                        // a slow, showy sweep of the energy blade; his brother nods along
+        faceTo(B, A, 0.6);
+        if (sc.ph === 0) { A.want = -0.35; if (sc.pt > 0.55) { A.lockAim = true; ph(1); } }   // swings out to the right, away from the menu and the words
+        else if (sc.ph === 1) {
+          const q = sc.pt * 0.4; pa.meleeCd = q < 0.52 ? 0.65 - q : 0;
+          if (q > 0.16 && !sc.tw) { sc.tw = true; burst(A.x + 40 * A.s, headY(A) + 4 * A.s, 'twinkle', 6); }
+          if (q >= 0.52) { pa.meleeCd = 0; A.lockAim = false; ph(2); }
+        } else if (sc.ph === 2) { if (sc.pt > 0.2 && !sc.nod) { sc.nod = true; pb.landT = 0.14; } if (sc.pt > 0.55 && !sc.nod2) { sc.nod2 = true; pb.landT = 0.14; } return sc.pt < 1.1; }
+        return true;
+      }
+      case 'spin': {                                         // a pirouette on one heel, then a dry click of the trigger
+        faceTo(B, A, 0.5);
+        if (sc.ph === 0) { A.want = Math.PI / 2; if (sc.pt > 0.4) { A.lockAim = true; sc.a0 = pa.aim; sc.dir = A.x < B.x ? -1 : 1; ph(1); } }
+        else if (sc.ph === 1) {
+          const k = clamp(sc.pt / 0.8); pa.aim = sc.a0 + TAU * smooth(k) * sc.dir; A.hop = Math.sin(Math.PI * k) * 7;
+          if (k >= 1) { A.hop = 0; pa.landT = 0.15; sc.aimTo = A.x < B.x ? Math.PI - 0.15 : 0.15; ph(2); }
+        } else if (sc.ph === 2) {
+          pa.aim += wrapA(sc.aimTo - pa.aim) * (1 - Math.exp(-dt * 10));
+          if (sc.pt > 0.42 && !sc.shot) { sc.shot = true; pa.sinceFire = 0; burst(handX(A) + Math.cos(pa.aim) * 9 * A.s, handY(A) - 2, 'puff', 4); }
+          if (sc.pt > 1.0 && !sc.nod) { sc.nod = true; pb.landT = 0.14; }
+          if (sc.pt > 1.3) { A.lockAim = false; return false; }
+        }
+        return true;
+      }
+      case 'nap': {                                          // nods off where he stands; wakes with a jolt and looks round as if nothing happened
+        if (sc.ph === 0) {
+          A.want = Math.PI / 2 + (B.x > A.x ? 0.12 : -0.12); A.holdLand = true;
+          pa.landT = 0.066 * smooth((sc.pt - 0.3) / 1.8) + 0.008 * Math.sin(sc.pt * 2.6) * smooth((sc.pt - 1.2) / 0.6);   // sinks, then breathes slow and deep
+          if (sc.pt > 1.4) faceTo(B, A, 0.7);
+          if (sc.pt > 3.5) { A.holdLand = false; pa.landT = 0; pb.landT = 0.12; kickTools(0.3); burst(A.x, headY(A) - 16, 'bang', 1); ph(1); }
+        } else {
+          A.hop = 9 * Math.sin(Math.PI * clamp(sc.pt / 0.3));
+          A.lockAim = true; const w = sc.pt < 0.35 ? Math.PI / 2 : sc.pt < 0.7 ? Math.PI - 0.25 : sc.pt < 1.05 ? 0.25 : (B.x > A.x ? 0.45 : Math.PI - 0.45);
+          pa.aim += wrapA(w - pa.aim) * (1 - Math.exp(-dt * 16));
+          if (sc.pt > 1.6) { A.lockAim = false; return false; }
+        }
+        return true;
+      }
+      case 'bolt': {                                         // Mom's arm hands over a wrench; he tightens a bolt on his brother's back and hands it back
+        const ty = (a) => handY(a) - 4;
+        if (sc.ph === 0) {
+          sc.hx = Math.min(900, A.hx + 112); go(A, sc.hx - 15 * A.s, A.f, A.s); A.want = 0.12;
+          ARM.tx = sc.hx; ARM.ty = ty(A); if (!TS.prop) TS.prop = { kind: 'wrench', x: ARM.x, y: ARM.y, rot: 0, owner: 'arm' };
+          if (sc.pt > 1.3 && there(A) && Math.hypot(ARM.x - ARM.tx, ARM.y - ARM.ty) < 8) ph(1);
+        } else if (sc.ph === 1) {
+          A.want = 0.12; ARM.ty = ty(A);
+          if (sc.pt > 0.25 && pr && pr.owner === 'arm') { pr.owner = A; pa.landT = 0.1; }
+          if (sc.pt > 0.6) { ARM.tx = 1080; ARM.ty = 330; sc.sd = A.x > B.x ? 1 : -1; go(A, B.x + sc.sd * 28 * B.s, B.f, B.s); ph(2); }
+        } else if (sc.ph === 2) {
+          B.want = sc.sd > 0 ? Math.PI - 0.75 : 0.75;            // turns his back a little
+          if (there(A)) { A.lockAim = true; ph(3); }
+        } else if (sc.ph === 3) {
+          B.want = sc.sd > 0 ? Math.PI - 0.75 : 0.75;
+          pa.aim += wrapA((sc.sd > 0 ? Math.PI - 0.2 : 0.2) - pa.aim) * (1 - Math.exp(-dt * 10));
+          const n = Math.floor(sc.pt / 0.42);
+          if (n > sc.n && n <= 4) { sc.n = n; pb.landT = 0.09; burst(B.x + sc.sd * 6 * B.s, headY(B) + 14 * B.s, 'tick', 5); kickTools(0.12); }
+          if (sc.pt > 2.0) { A.lockAim = false; faceTo(B, A, 0.5); pb.landT = 0.14; go(A, sc.hx - 15 * A.s, A.hf, A.hs); ARM.tx = sc.hx; ARM.ty = A.hf - A.hs * 26; ph(4); }
+        } else if (sc.ph === 4) {
+          A.want = 0.12; ARM.ty = ty(A);
+          if (there(A) && Math.hypot(ARM.x - ARM.tx, ARM.y - ARM.ty) < 10) { if (pr) pr.owner = 'arm'; ph(5); }
+        } else if (sc.ph === 5) {
+          if (sc.pt > 0.3) { ARM.tx = 1080; ARM.ty = 330; goHome(A); }
+          if (sc.pt > 0.6) faceTo(A, B, 0.5);
+          return sc.pt < 1.6;
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // ---- static layers (drawn once)
+  let TWALL = null, TBENCH = null;
+  function titleWall() {
+    if (TWALL) return TWALL;
+    const W = 960, H = 640, K2 = 2, c = mkCanvas(W * K2, H * K2), g = c.getContext('2d');
+    g.drawImage(wallArt(), 0, 0, W * K2, H * K2); g.scale(K2, K2);
+    // a clean bit of pegboard with a short steel rack for the three loose tools
+    const py = 226, x0 = 604, x1 = 724;
+    const pg = g.createLinearGradient(0, py, 0, py + 318); pg.addColorStop(0, '#7d5735'); pg.addColorStop(1, '#5f4027');
+    g.fillStyle = pg; g.fillRect(x0, py + 1, x1 - x0, 112);
+    g.fillStyle = '#3a2717';
+    for (let yy = py + 12; yy < py + 110; yy += 18) for (let xx = 10; xx < W; xx += 18) if (xx > x0 && xx < x1) { g.beginPath(); g.arc(xx, yy, 2.1, 0, TAU); g.fill(); }
+    g.fillStyle = '#3d3732'; g.fillRect(x0 + 4, RACK_Y - 4, x1 - x0 - 8, 7); g.fillStyle = 'rgba(255,240,220,0.25)'; g.fillRect(x0 + 4, RACK_Y - 4, x1 - x0 - 8, 1.5);
+    rivet(g, x0 + 9, RACK_Y - 0.5, 2.4); rivet(g, x1 - 9, RACK_Y - 0.5, 2.4);
+    // Mom's eye: a round porthole high on the wall
+    const ex = 872, ey = 186;
+    g.beginPath(); g.arc(ex, ey, 21, 0, TAU); g.fillStyle = '#2a2420'; g.fill(); g.strokeStyle = STEEL.dark; g.lineWidth = 2; g.stroke();
+    const rg = g.createLinearGradient(ex - 20, ey - 20, ex + 20, ey + 20); rg.addColorStop(0, '#a59c92'); rg.addColorStop(1, '#4a443e');
+    g.beginPath(); g.arc(ex, ey, 19, 0, TAU); g.arc(ex, ey, 13, 0, TAU, true); g.fillStyle = rg; g.fill('evenodd');
+    for (let k = 0; k < 8; k++) { const a = k * TAU / 8 + 0.2; rivet(g, ex + Math.cos(a) * 16, ey + Math.sin(a) * 16, 1.4); }
+    g.beginPath(); g.arc(ex, ey, 13, 0, TAU); g.fillStyle = '#0d0a08'; g.fill();
+    // a steam pipe down the right-hand wall with a valve wheel and a leaky joint
+    const px = 944;
+    const pp = g.createLinearGradient(px - 7, 0, px + 7, 0); pp.addColorStop(0, '#5a3a22'); pp.addColorStop(0.45, '#c98a52'); pp.addColorStop(1, '#6a4428');
+    g.fillStyle = pp; g.fillRect(px - 6, 0, 12, 212); g.strokeStyle = STEEL.dark; g.lineWidth = 1.5; g.strokeRect(px - 6, -2, 12, 214);
+    for (const yy of [60, 128, 196]) { g.fillStyle = '#4a3020'; g.fillRect(px - 8, yy, 16, 7); g.strokeRect(px - 8, yy, 16, 7); }
+    g.beginPath(); g.arc(px - 18, 150, 10, 0, TAU); g.arc(px - 18, 150, 6.5, 0, TAU, true); g.fillStyle = '#c0392b'; g.fill('evenodd'); g.stroke();
+    g.fillStyle = '#8a2a20'; g.fillRect(px - 19, 140, 2, 20); g.fillRect(px - 28, 149, 20, 2); g.fillRect(px - 12, 149, 6, 2);
+    TWALL = c; return c;
+  }
+  function titleBench() {
+    if (TBENCH) return TBENCH;
+    const top = 500, W = 960, H = 640 - top, K2 = 2, c = mkCanvas(W * K2, H * K2), g = c.getContext('2d');
+    g.scale(K2, K2); g.translate(0, -top);
+    const B = benchArt(); g.drawImage(B.c, 0, B.top - 10, W, 640 - B.top + 10);
+    // bench grinder at the far right (its wheel is drawn live)
+    const gx = 906, gy = 560;
+    g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.ellipse(gx + 6, gy + 3, 40, 5, 0, 0, TAU); g.fill();
+    g.beginPath(); rrect(g, gx - 22, gy - 6, 54, 8, 2); g.fillStyle = '#3b3734'; g.fill(); g.strokeStyle = STEEL.dark; g.lineWidth = 1.5; g.stroke();
+    g.beginPath(); rrect(g, gx - 4, gy - 36, 34, 31, 9); const mg = g.createLinearGradient(0, gy - 36, 0, gy - 5); mg.addColorStop(0, '#7f9a8a'); mg.addColorStop(1, '#3f5248');
+    g.fillStyle = mg; g.fill(); g.stroke();
+    g.fillStyle = 'rgba(0,0,0,0.25)'; for (let k = 0; k < 4; k++) g.fillRect(gx + 4 + k * 6, gy - 30, 2, 18);
+    g.beginPath(); g.arc(gx - 16, gy - 24, 17, Math.PI * 0.95, Math.PI * 2.05); g.lineTo(gx - 1, gy - 6); g.lineTo(gx - 31, gy - 6); g.closePath(); g.fillStyle = '#6a7a72'; g.fill(); g.stroke();
+    g.fillStyle = '#f2b21c'; g.fillRect(gx + 2, gy - 12, 9, 4);
+    TBENCH = { c, top }; return TBENCH;
+  }
+  let PUFF = null, EYEG = null;
+  function puffSprite() {
+    if (PUFF) return PUFF;
+    const c = mkCanvas(64, 64), g = c.getContext('2d'), rg = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    rg.addColorStop(0, 'rgba(236,230,222,0.55)'); rg.addColorStop(0.6, 'rgba(225,218,210,0.2)'); rg.addColorStop(1, 'rgba(220,214,206,0)');
+    g.fillStyle = rg; g.fillRect(0, 0, 64, 64); return (PUFF = c);
+  }
+  const TOOLPIC = {};
+  function toolPic(k) {
+    if (TOOLPIC[k]) return TOOLPIC[k];
+    const K2 = 2, c = mkCanvas(48 * K2, 84 * K2), g = c.getContext('2d'); g.scale(K2, K2);
+    tool(g, k, 24, 10, 1, 0); return (TOOLPIC[k] = c);
+  }
+
+  // ---- live pieces
+  function toolsDraw(ctx, dt) {
+    for (const o of TOOLS) {
+      o.v += (-34 * o.a - 2.4 * o.v) * dt; o.a = clamp(o.a + o.v * dt, -0.6, 0.6);
+      ctx.save(); ctx.translate(o.x, RACK_Y); ctx.rotate(o.a); ctx.drawImage(toolPic(o.k), -24, -10, 48, 84); ctx.restore();
+    }
+  }
+  function eyeDraw(ctx, still) {
+    const ex = 872, ey = 186;
+    if (!EYEG) { EYEG = ctx.createRadialGradient(0, 0, 0, 0, 0, 13); EYEG.addColorStop(0, 'rgba(255,190,90,0.55)'); EYEG.addColorStop(1, 'rgba(255,150,50,0)'); }
+    // she watches whatever the boys are up to
+    const sc = TS.scene, a = TS.actors, fx = sc ? sc.A.x : (a[0].x + a[1].x) / 2, fy = sc ? headY(sc.A) : 420;
+    const dx = fx - ex, dy = fy - ey, d = Math.hypot(dx, dy) || 1, tx = still ? -3 : dx / d * 5, ty = still ? 3 : dy / d * 5;
+    TS.ex += (tx - TS.ex) * 0.08; TS.ey += (ty - TS.ey) * 0.08;
+    const bl = still ? 1 : clamp(Math.abs(((TS.clk + 3) % 6.5) - 0.09) / 0.09, 0.08, 1);
+    ctx.save(); ctx.translate(ex + TS.ex, ey + TS.ey);
+    ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = EYEG; ctx.fillRect(-13, -13, 26, 26);
+    ctx.globalCompositeOperation = 'source-over'; ctx.scale(1, bl);
+    ctx.beginPath(); ctx.arc(0, 0, 4.2, 0, TAU); ctx.fillStyle = '#ffb547'; ctx.fill();
+    ctx.beginPath(); ctx.arc(-1.2, -1.3, 1.3, 0, TAU); ctx.fillStyle = '#fff3d6'; ctx.fill();
+    ctx.restore();
+  }
+  function armStep(dt) {
+    const h = Math.min(dt, 0.033);
+    ARM.vx += ((ARM.tx - ARM.x) * 38 - ARM.vx * 11.5) * h; ARM.vy += ((ARM.ty - ARM.y) * 38 - ARM.vy * 11.5) * h;
+    ARM.x += ARM.vx * h; ARM.y += ARM.vy * h;
+  }
+  function armDraw(ctx, t) {
+    if (ARM.x > 1040 && ARM.tx > 1040) return;
+    const bx = 996, by = 330, L1 = 205, L2 = 200, dx = ARM.x - bx, dy = ARM.y - by, d = clamp(Math.hypot(dx, dy), 30, L1 + L2 - 1);
+    const base = Math.atan2(dy, dx), k = Math.acos(clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1));
+    const e1 = base + k, e2 = base - k, a1 = Math.sin(e1) < Math.sin(e2) ? e1 : e2;    // the elbow stays high
+    const ex = bx + Math.cos(a1) * L1, ey = by + Math.sin(a1) * L1, hx = bx + dx / Math.hypot(dx, dy) * d, hy = by + dy / Math.hypot(dx, dy) * d;
+    ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    // two chunky enamelled segments (a workshop arm, painted the same warm orange as the lamp)
+    const seg = (x0, y0, x1, y1, w) => {
+      ctx.lineWidth = w + 5; ctx.strokeStyle = STEEL.dark; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+      ctx.lineWidth = w; ctx.strokeStyle = '#c8741e'; ctx.stroke();
+      const nx = -(y1 - y0), ny = x1 - x0, l = Math.hypot(nx, ny) || 1, ox = nx / l * w * 0.22, oy = ny / l * w * 0.22, sg = oy < 0 ? 1 : -1;
+      ctx.lineWidth = w * 0.3; ctx.strokeStyle = '#f2ad52'; ctx.beginPath(); ctx.moveTo(x0 + ox * sg, y0 + oy * sg); ctx.lineTo(x1 + ox * sg, y1 + oy * sg); ctx.stroke();
+      ctx.lineWidth = w * 0.22; ctx.strokeStyle = '#7c4512'; ctx.beginPath(); ctx.moveTo(x0 - ox * sg * 1.6, y0 - oy * sg * 1.6); ctx.lineTo(x1 - ox * sg * 1.6, y1 - oy * sg * 1.6); ctx.stroke();
+    };
+    seg(bx, by, ex, ey, 20); seg(ex, ey, hx, hy, 15);
+    // hydraulic hose
+    ctx.strokeStyle = '#211a15'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(bx - 4, by + 14); ctx.quadraticCurveTo(ex + 14, ey + 22, hx + 9, hy - 6); ctx.stroke();
+    for (const [x, y, r] of [[ex, ey, 13], [hx, hy, 10]]) {
+      ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fillStyle = STEEL.dark; ctx.fill();
+      ctx.beginPath(); ctx.arc(x, y, r - 3, 0, TAU); ctx.fillStyle = '#8f877e'; ctx.fill();
+      ctx.beginPath(); ctx.arc(x - 1, y - 1, r - 6, 0, TAU); ctx.fillStyle = '#c9c1b5'; ctx.fill();
+      hexPath(ctx, x, y, 3); ctx.fillStyle = STEEL.dark; ctx.fill();
+    }
+    // a three-finger claw, opening a touch when it lets go
+    const open = TS.prop && TS.prop.owner === 'arm' ? 0.28 : 0.6, ca = Math.atan2(hy - ey, hx - ex);
+    for (const [w, c] of [[6, STEEL.dark], [2.5, '#b9b1a6']]) {
+      ctx.strokeStyle = c; ctx.lineWidth = w;
+      for (const s of [-1, 0, 1]) { const a = ca + s * open; ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(hx + Math.cos(a) * 15, hy + Math.sin(a) * 15); ctx.lineTo(hx + Math.cos(a - s * 0.55) * 24, hy + Math.sin(a - s * 0.55) * 24); ctx.stroke(); }
+    }
+    ARM.cx = hx + Math.cos(ca) * 16; ARM.cy = hy + Math.sin(ca) * 16;
+    ctx.restore();
+  }
+  function propDraw(ctx, t) {
+    const pr = TS.prop; if (!pr) return;
+    if (pr.owner === 'arm') { if (ARM.cx == null || ARM.x > 1030) { if (ARM.tx > 1040) TS.prop = null; return; } pr.x = ARM.cx; pr.y = ARM.cy; pr.rot = 0.5; pr.sc = 0.8; }
+    else if (pr.owner && pr.owner.p) {
+      const a = pr.owner, sc = TS.scene;
+      pr.x = handX(a); pr.y = handY(a); pr.sc = 0.8;
+      if (pr.kind === 'wrench') {
+        if (sc && sc.id === 'bolt' && sc.ph === 3) {             // from his hand to the bolt on his brother's back, ratcheting
+          const B = sc.B, bx = B.x + sc.sd * 9 * B.s, by = B.f - B.s * 33, d = Math.hypot(bx - pr.x, by - pr.y);
+          pr.rot = Math.atan2(by - pr.y, bx - pr.x) - Math.PI / 2 + Math.sin(sc.pt * TAU / 0.42) * 0.22; pr.sc = clamp(d / 58, 0.7, 1.1);
+        } else pr.rot = Math.cos(a.p.aim) > 0 ? -0.5 : 0.5;
+      }
+    }
+    ctx.save(); ctx.translate(pr.x, pr.y);
+    if (pr.kind === 'nut') { ctx.rotate(pr.rot); hexPath(ctx, 0, 0, 9); ctx.fillStyle = '#e2bd62'; ctx.fill(); ctx.strokeStyle = STEEL.dark; ctx.lineWidth = 1.8; ctx.stroke(); ctx.beginPath(); ctx.arc(0, 0, 3.6, 0, TAU); ctx.fillStyle = '#2a2018'; ctx.fill(); ctx.fillStyle = 'rgba(255,250,235,0.7)'; ctx.fillRect(-5, -6, 4, 2); }
+    else { const k = pr.sc || 0.8; ctx.rotate(pr.rot); ctx.drawImage(toolPic('wrench'), -24 * k, -10 * k, 48 * k, 84 * k); }
+    ctx.restore();
+  }
+  // a tin wind-up robot that waddles along the front of the bench every so often
+  function toyX(clk) { const c = clk - 9; if (c < 0) return null; const u = c % 52; return u < 31 ? -26 + u * 33 : null; }
+  function toyDraw(ctx, x, t) {
+    const y = 580, st = Math.sin(t * 10), bob = Math.abs(st) * 1.6;
+    ctx.save(); ctx.translate(x, y); ctx.scale(1.3, 1.3);
+    ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(0, 1, 10, 2.4, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#3a3330'; ctx.fillRect(-6 + st * 2, -4, 5, 4); ctx.fillRect(1 - st * 2, -4, 5, 4);
+    ctx.translate(0, -bob); ctx.rotate(st * 0.07);
+    ctx.lineWidth = 1.3; ctx.strokeStyle = STEEL.dark;
+    ctx.beginPath(); rrect(ctx, -8, -17, 16, 13, 3); ctx.fillStyle = '#c9453a'; ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#f2b21c'; ctx.fillRect(-8, -12, 16, 3);
+    ctx.beginPath(); rrect(ctx, -6, -26, 12, 9, 2); ctx.fillStyle = '#cfc8bd'; ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#1d1611'; ctx.fillRect(-1, -23, 2, 2); ctx.fillRect(3, -23, 2, 2);
+    ctx.strokeStyle = '#8a847c'; ctx.beginPath(); ctx.moveTo(0, -26); ctx.lineTo(0, -30); ctx.stroke(); ctx.fillStyle = '#ff6a55'; ctx.beginPath(); ctx.arc(0, -31, 1.6, 0, TAU); ctx.fill();
+    // the key on his back turns
+    const kw = Math.cos(t * 5) * 5;
+    ctx.strokeStyle = '#b5aca1'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(-8, -11); ctx.lineTo(-12, -11); ctx.stroke();
+    ctx.fillStyle = '#d9b25a'; ctx.beginPath(); ctx.ellipse(-13, -11, 1.4, Math.abs(kw) + 0.6, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = STEEL.dark; ctx.lineWidth = 0.8; ctx.stroke();
+    ctx.restore();
+  }
+  function grinderDraw(ctx, clk) {
+    const c = (clk + 4) % 13, on = c < 1.4, spin = on ? 1 : clamp(1 - (c - 1.4) / 1.6), gx = 890, gy = 536;
+    if (spin > 0) {
+      ctx.save(); ctx.translate(gx, gy); ctx.rotate(clk * 30 * spin); ctx.strokeStyle = `rgba(30,24,20,${0.5 * spin})`; ctx.lineWidth = 1.5;
+      for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(0, 0, 9, k * 2.1, k * 2.1 + 0.9); ctx.stroke(); }
+      ctx.restore();
+    }
+    if (on) sparks(ctx, gx - 8, gy + 8, c, 13, -1, 14);
+    return on;
+  }
+  function steamDraw(ctx, clk) {
+    const pic = puffSprite();
+    for (let i = 0; i < 4; i++) {
+      const u = ((clk + i * 1.6) % 6.4) / 3.2; if (u > 1) continue;
+      const x = 938 - u * 26 - Math.sin(u * 5 + i) * 4, y = 122 - u * 70, r = 8 + u * 26, a = Math.sin(Math.PI * u) * 0.7;
+      ctx.globalAlpha = a; ctx.drawImage(pic, x - r, y - r, r * 2, r * 2);
+    }
+    ctx.globalAlpha = 1;
+  }
+  function fxDraw(ctx) {
+    for (let i = TS.fx.length - 1; i >= 0; i--) {
+      const f = TS.fx[i], age = TS.clk - f.t0;
+      if (age > 1.2) { TS.fx.splice(i, 1); continue; }
+      ctx.save();
+      if (f.kind === 'bang') {                                 // the startled "!"
+        const s = 1 + Math.max(0, 0.25 - age) * 2; ctx.translate(f.x, f.y - age * 10); ctx.scale(s, s);
+        ctx.globalAlpha = clamp((1.2 - age) * 3);
+        txt(ctx, '!', 0, 0, 32, '#ffd36b', 'center', 800);
+      } else if (f.kind === 'puff') {
+        const pic = puffSprite(); ctx.globalAlpha = clamp(1 - age / 0.9) * 0.8; const r = 6 + age * 22; ctx.drawImage(pic, f.x - r, f.y - r - age * 18, r * 2, r * 2);
+      } else if (f.kind === 'twinkle') {
+        const k = clamp(age / 0.6); if (k < 1) {
+          const r = 11 * Math.sin(Math.PI * k), d = r * 0.4; ctx.translate(f.x, f.y); ctx.rotate(k * 0.8); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = 'rgba(255,226,160,0.95)';
+          ctx.beginPath(); ctx.moveTo(0, -r * 1.3); ctx.lineTo(d * 0.35, -d * 0.35); ctx.lineTo(r, 0); ctx.lineTo(d * 0.35, d * 0.35); ctx.lineTo(0, r * 1.3); ctx.lineTo(-d * 0.35, d * 0.35); ctx.lineTo(-r, 0); ctx.lineTo(-d * 0.35, -d * 0.35); ctx.closePath(); ctx.fill();
+        }
+      } else {                                                 // little spark bursts: clink (catch), clank (bump), tick (ratchet)
+        const big = f.kind === 'clank', life = big ? 0.55 : 0.35;
+        ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; ctx.lineWidth = big ? 1.8 : 1.3;
+        for (let j = 0; j < f.n; j++) {
+          const h1 = hash(f.seed + j * 7.1), h2 = hash(f.seed * 3 + j), l = life * (0.5 + h1 * 0.5); if (age > l) continue;
+          const a = -Math.PI / 2 + (h2 - 0.5) * (big ? 4.2 : 2.6), sp = (big ? 120 : 70) + h1 * 110, q = 1 - age / l;
+          const x = f.x + Math.cos(a) * sp * age, y = f.y + Math.sin(a) * sp * age + 260 * age * age;
+          ctx.strokeStyle = `rgba(255,${(180 + 60 * q) | 0},${(90 + 100 * q) | 0},${q})`;
+          ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - Math.cos(a) * 5, y - Math.sin(a) * 5 - 3 * age); ctx.stroke();
+        }
+        if (big && age < 0.16) {                               // the knock itself: a short four-point star
+          const q = 1 - age / 0.16, r = 9 + age * 90; ctx.strokeStyle = `rgba(255,240,200,${q})`; ctx.lineWidth = 2.2;
+          ctx.beginPath(); ctx.moveTo(f.x - r, f.y); ctx.lineTo(f.x + r, f.y); ctx.moveTo(f.x, f.y - r * 0.8); ctx.lineTo(f.x, f.y + r * 0.8); ctx.stroke();
+          ctx.fillStyle = `rgba(255,236,190,${q * 0.8})`; ctx.beginPath(); ctx.arc(f.x, f.y, 4, 0, TAU); ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+  }
+  function zzzDraw(ctx, sc) {
+    if (!sc || sc.id !== 'nap' || sc.ph !== 0 || sc.pt < 1.1) return;
+    const A = sc.A;
+    for (let i = 0; i < 3; i++) {
+      const u = (sc.pt - 1.1 - i * 0.7) / 1.7; if (u <= 0 || u >= 1) continue;
+      ctx.save(); ctx.globalAlpha = Math.sin(Math.PI * u);
+      txt(ctx, i === 1 ? 'Z' : 'z', A.x + 22 + u * 30 + Math.sin(u * 6) * 5, headY(A) - 2 - u * 52, 15 + u * 9, '#fff7ea', 'center', 800);
+      ctx.restore();
+    }
+  }
+  function botDraw(ctx, a, t) {
+    const p = a.p;
+    ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(a.x, a.f + 1, a.s * 12 * (1 - a.hop / 60), a.s * 2.6, 0, 0, TAU); ctx.fill();
+    ctx.save(); ctx.translate(a.ox, a.f - a.s * 13 - a.hop); ctx.scale(a.s, a.s);
+    let drawn = false;
+    if (G.art && typeof G.art.drawPlayer === 'function') { try { G.art.drawPlayer(ctx, p, t); drawn = true; } catch (e) { drawn = false; } }
+    if (!drawn) {                                            // hero.js missing: a plain stand-in, so the title still works
+      const opts = (G.art && G.art.LOOKS && G.art.LOOKS.color) || [], c = opts[num(p.look.color, a.i)];
+      ctx.fillStyle = (c && (c.ui || c.hex)) || (a.i ? NEON.p2 : NEON.p1); ctx.strokeStyle = STEEL.dark; ctx.lineWidth = 1.2;
+      ctx.beginPath(); rrect(ctx, p.x - 7, -18, 14, 26, 6); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(p.x, -25, 7, 0, TAU); ctx.fill(); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function title(ctx, t, menu) {
+    t = num(t); const W = VW(), H = VH(), still = stillNow();
+    if (TS.t0 == null) { TS.t0 = t; TS.last = t; TS.clk = 0; TS.next = 3.4; }
+    let dt = t - TS.last; TS.last = t; if (!(dt > 0 && dt < 0.25) || still) dt = 0;   // came back to the title, or paused: no jump
+    TS.clk += dt;
+    const clk = still ? 0 : TS.clk, e = still ? 99 : t - TS.t0, tt = still ? 0 : t;
+    const items = (menu && menu.items) || [];
+    const pl = items.find((i) => i.id === 'players');
+    const two = pl ? !!pl.on : !!(G.save && G.save.players > 1);
+    if (!TS.actors) TS.actors = [actor(0), actor(1)];
+    if (TS.two !== two || (still && (TS.scene || TS.prop || TS.actors[0].hop || TS.actors[0].x !== TS.actors[0].hx || TS.actors[1].x !== TS.actors[1].hx))) place(two);   // reduced motion: everyone back on their spot
+    const [a0, a1] = TS.actors, looks = (G.save && G.save.looks) || [];
+    for (const a of TS.actors) { const L = looks[a.i] || {}, k = a.p.look; k.head = L.head; k.body = L.body; k.color = L.color; }
+    ctx.save();
+    // ---- the room
+    ctx.drawImage(titleWall(), 0, 0, W, H);
+    gear(ctx, W - 26, 40, 74, 16, tt * 0.12);
+    gear(ctx, W - 132, 104, 42, 10, -tt * 0.12 * 1.6 + 0.2);
+    gear(ctx, 24, H - 20, 86, 18, -tt * 0.08);
+    toolsDraw(ctx, dt);
+    eyeDraw(ctx, still);
+    lamp(ctx, W / 2, tt, 16, 1.15);
+    vignette(ctx);
+    if (!still) steamDraw(ctx, clk);
+    const TB = titleBench(); ctx.drawImage(TB.c, 0, TB.top, W, H - TB.top);
+    const grind = !still && grinderDraw(ctx, clk);
+    // ---- the brothers
+    if (!still) {
+      const tx = toyX(clk);
+      if (TS.scene) { if (!sceneStep(TS.scene, dt)) endScene(); }
+      else if (TS.clk >= TS.next) startScene(pickScene());
+      const sc = TS.scene;
+      for (const a of TS.actors) { if (!sc || (sc.id !== 'bolt' && sc.id !== 'bump' && a !== sc.A && a !== sc.B)) idleLook(a, a === a0 ? a1 : a0, dt, tx, grind); stepActor(a, dt); }
+      armStep(dt);
+    }
+    const order = a0.f <= a1.f ? [a0, a1] : [a1, a0];
+    botDraw(ctx, order[0], tt); botDraw(ctx, order[1], tt);
+    if (!still) { propDraw(ctx, tt); zzzDraw(ctx, TS.scene); const tx = toyX(clk); if (tx != null) toyDraw(ctx, tx, tt); fxDraw(ctx); armDraw(ctx, tt); }
+    else toyDraw(ctx, 430, 0);
+    // ---- logo, tag line and menu (nothing moves behind the words)
+    logo(ctx, W / 2, 112, tt, 84, { e, glint: 'rare' });
+    const drop = (delay, dur, dist) => { const u = (e - delay) / dur; return u >= 1 ? 0 : -(1 - backOut(u)) * dist; };
+    const fade = (delay) => clamp((e - delay) / 0.12);
+    {
+      const tag = 'Some assembly required. Every morning.';
+      const tgw = tw(ctx, tag, 17, 600, 1) + 48, dy = drop(0.45, 0.45, 30);
+      ctx.save(); ctx.globalAlpha *= fade(0.45); ctx.translate(0, dy);
+      plate(ctx, (W - tgw) / 2, 186, tgw, 32, null, { r: 6, rivets: false, stripe: false });
+      rivet(ctx, (W - tgw) / 2 + 10, 202, 2.4); rivet(ctx, (W + tgw) / 2 - 10, 202, 2.4);
+      txt(ctx, tag, W / 2, 208, 17, C.white, 'center', 600, 1);
+      ctx.restore();
+    }
     const mx = 36, my = 236, mw = 316;
     const mh = Math.min(items.some((i) => i.sub) ? 52 : 46, Math.floor(300 / Math.max(1, items.length)) - 8);
     const ph = items.length * (mh + 8) + 50;
+    ctx.save(); ctx.globalAlpha *= fade(0); ctx.translate(0, drop(0, 0.5, 44));
     plate(ctx, mx, my, mw, ph, C.p1);
-    items.forEach((it, i) => menuRow(ctx, it, mx + 16, my + 18 + i * (mh + 8), mw - 32, mh, menu.sel === i, t));
+    // rows land one after another; their click areas are where they will end up, from the very first frame
+    items.forEach((it, i) => {
+      const dy = drop(0.1 + i * 0.045, 0.42, 26);
+      ctx.save(); ctx.globalAlpha *= fade(0.1 + i * 0.045); ctx.translate(0, dy);
+      menuRow(ctx, it, mx + 16, my + 18 + i * (mh + 8), mw - 32, mh, menu.sel === i, t);
+      ctx.restore();
+      it.rect = { x: mx + 16, y: my + 18 + i * (mh + 8), w: mw - 32, h: mh };
+    });
     txt(ctx, '↑↓ / D-PAD  SELECT    ENTER / CROSS  OK', mx + mw / 2, my + ph - 14, 11, C.dim, 'center', 600, 1);
-
-    controlsCard(ctx, 584, 236, 352, 384);
-    txt(ctx, 'LOCAL CO-OP  1–2 PLAYERS  ·  v1.0', W / 2 - 14, H - 10, 11, C.dim, 'center', 600, 1.5);
+    ctx.restore();
+    txt(ctx, 'COUCH PLAY FOR 1–2 PLAYERS  ·  ALL CONTROLS IN OPTIONS  ·  v1.0', W / 2, H - 10, 11, C.dim, 'center', 600, 1.5);
     ctx.restore();
   }
   function controlsCard(ctx, x, y, w, h) {
@@ -2662,95 +3184,40 @@
     const m = Math.round((Date.now() - ms) / 60000);
     return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : new Date(ms).toLocaleDateString();
   }
-  function slotCard(ctx, it, d, x, y, w, h, sel, t, mode) {
+  // One of the three games. d (from core.js): { loops, wins, best, unlocks, when, looks, coop, run } or null for a new one.
+  function gameCard(ctx, it, d, x, y, w, h, sel, t) {
     it.rect = { x, y, w, h };
-    const en = it.enabled !== false;
-    const conf = !!it.confirm;
-    const acc = conf ? C.gold : mode === 'save' ? C.gold : C.p1;
+    const conf = !!it.confirm, acc = conf ? '#ff6b57' : C.p1;
     ctx.save();
-    if (!en && !MENU) ctx.globalAlpha *= 0.5;
-    panel(ctx, x, y, w, h, conf ? C.gold : sel ? acc : A(C.p1, 0.6), { fill: rgbaD(0.92) });
-    if (!en && MENU) ctx.globalAlpha *= 0.55;
-    if (sel || conf) {
-      chamfer(ctx, x, y, w, h, 10);
-      ctx.fillStyle = A(acc, conf ? 0.14 + 0.08 * Math.sin(t * 8) : 0.1);
-      ctx.fill();
-      ctx.strokeStyle = conf ? A(C.gold, 0.75 + 0.25 * Math.sin(t * 8)) : A(acc, 0.85);
-      ctx.lineWidth = conf ? 2 : 1.5;
-      ctx.stroke();
-      ctx.fillStyle = acc; ctx.fillRect(x, y + 12, 3, h - 24);
-    }
-    // slot number block
-    const nb = 56;
-    chamfer(ctx, x + 14, y + (h - nb) / 2, nb, nb, 8);
-    ctx.fillStyle = d ? A(acc, 0.16) : 'rgba(255,255,255,0.03)';
-    ctx.fill();
-    ctx.strokeStyle = d ? A(acc, 0.6) : 'rgba(255,255,255,0.15)';
-    ctx.lineWidth = 1; ctx.stroke();
-    txt(ctx, 'SLOT', x + 14 + nb / 2, y + h / 2 - 9, 11, C.dim, 'center', 700, 2);
+    panel(ctx, x, y, w, h, sel || conf ? acc : A(C.p1, 0.6), { fill: rgbaD(0.92) });
+    if (it.enabled === false) ctx.globalAlpha *= 0.5;
+    if (sel || conf) { chamfer(ctx, x, y, w, h, 10); ctx.fillStyle = A(acc, conf ? 0.18 : 0.1); ctx.fill(); ctx.strokeStyle = A(acc, 0.9); ctx.lineWidth = conf ? 2.5 : 1.5; ctx.stroke(); }
+    const nb = 56; chamfer(ctx, x + 14, y + (h - nb) / 2, nb, nb, 8); ctx.fillStyle = d ? A(acc, 0.16) : 'rgba(255,255,255,0.03)'; ctx.fill();
+    ctx.strokeStyle = d ? A(acc, 0.6) : 'rgba(255,255,255,0.15)'; ctx.lineWidth = 1; ctx.stroke();
+    txt(ctx, 'GAME', x + 14 + nb / 2, y + h / 2 - 9, 11, C.dim, 'center', 700, 2);
     txt(ctx, String(num(it.n, 1)), x + 14 + nb / 2, y + h / 2 + 17, 24, d ? C.white : C.faint, 'center', 700);
-    const tx = x + 84;
+    const tx = x + 90;
     if (!d) {
-      txt(ctx, 'EMPTY', tx, y + h / 2 - 2, 18, C.faint, 'left', 700, 4);
-      txt(ctx, mode === 'save' ? 'Save your loop here' : 'Nothing saved here yet', tx, y + h / 2 + 18, 12, C.dim, 'left', 500);
+      txt(ctx, 'NEW GAME', tx, y + h / 2 - 1, 22, sel ? C.white : C.text, 'left', 700, 3);
+      txt(ctx, 'Start from the beginning, with nothing unlocked', tx, y + h / 2 + 21, 14, C.dim, 'left', 500);
     } else {
-      const r = d.run || {};
-      const ps = Array.isArray(d.players) ? d.players : [];
-      txt(ctx, 'LOOP ' + num(r.loop, 1), tx, y + 28, 20, C.white, 'left', 700, 2);
-      const lw = tw(ctx, 'LOOP ' + num(r.loop, 1), 20, 700, 2);
-      txt(ctx, 'FLOOR ' + (num(r.floor) + 1), tx + lw + 14, y + 28, 13, C.p1, 'left', 700, 2);
-      txt(ctx, whenText(d.when), x + w - (ps.length === 2 ? 112 : 64) - 30, y + 26, 12, C.dim, 'right', 600, 0.5);
-      const meta = [(Array.isArray(r.rooms) ? r.rooms.length : num(r.rooms)) + ' rooms', fmtClock(r.time), ps.length === 2 ? '2 players' : '1 player'];
-      if (r.kills != null) meta.push(num(r.kills) + ' kills');
-      txt(ctx, meta.join('  ·  '), tx, y + 46, 12, C.text, 'left', 600, 0.5);
-      // per player: weapon + mod icons
-      const figW = ps.length === 2 ? 112 : 64;
-      const rowW = w - (tx - x) - figW - 16;
-      ps.slice(0, 2).forEach((q, i) => {
-        const ry = y + 58 + i * (ps.length === 2 ? 26 : 30);
-        const pc = q.color || (i ? C.p2 : C.p1);
-        chamfer(ctx, tx, ry + 3, 20, 13, 3); ctx.fillStyle = pc; ctx.fill();
-        txt(ctx, 'P' + (i + 1), tx + 10, ry + 13.5, 11, C.ink, 'center', 700);
-        const wid = q.weapon && q.weapon.id;
-        const wn = (G.WEAPONS && G.WEAPONS[wid] && G.WEAPONS[wid].name) || wid || '';
-        const gr = q.weapon && q.weapon.grade ? ' Mk ' + (ROM[clamp(Math.round(num(q.weapon.grade, 1)), 1, 4)] || '') : '';
-        const wtxt = fit(ctx, wn + gr, 116, 12, 700);
-        txt(ctx, wtxt, tx + 26, ry + 14, 12, C.white, 'left', 700);
-        const mods = [...(q.relics || []).map((id) => ({ id, glitched: false })), ...(q.grafts || []).map((id) => ({ id, glitched: true }))];
-        const mx = tx + 148, maxN = Math.max(0, Math.floor((rowW - 148 - 22) / 19));
-        if (!mods.length) txt(ctx, 'no mods', mx, ry + 14, 11, C.faint, 'left', 600);
-        mods.slice(0, maxN).forEach((m, k) => {
-          let ok = false;
-          if (canIcon()) { try { G.art.modIcon(ctx, mx + k * 19 + 8.5, ry + 9.5, 17, m.id, { glitched: m.glitched, t, kind: m.glitched ? 'graft' : 'relic' }); ok = true; } catch (e) { ok = false; } }
-          if (!ok) { chamfer(ctx, mx + k * 19 + 2, ry + 3, 13, 13, 3); ctx.fillStyle = m.glitched ? A(GLITCH_V, 0.5) : A(pc, 0.35); ctx.fill(); }
-        });
-        if (mods.length > maxN) txt(ctx, '+' + (mods.length - maxN), mx + maxN * 19 + 2, ry + 14, 11, C.text, 'left', 700);
-      });
-      // hero figure(s)
-      ctx.save();
-      chamfer(ctx, x + w - figW - 24, y + 4, figW + 20, h - 8, 8);
-      ctx.clip();
-      ps.slice(0, 2).forEach((q, i) => {
-        const fx = x + w - figW / 2 - 14 + (ps.length === 2 ? (i ? 24 : -24) : 0);
-        drawFigure(ctx, slotFig('s' + it.n + '_' + i, q, i, t), t, fx, y + h / 2 + 10, 1.55, 1);
-      });
+      const a = 'LOOP ' + Math.max(1, num(d.loops)); txt(ctx, a, tx, y + 34, 22, C.white, 'left', 700, 2);
+      txt(ctx, whenText(d.when), tx + tw(ctx, a, 22, 700, 2) + 16, y + 34, 13, C.dim, 'left', 600, 0.5);
+      txt(ctx, `${num(d.unlocks)} achievement${num(d.unlocks) === 1 ? '' : 's'}  ·  ${num(d.wins) ? 'escaped ' + (num(d.wins) === 1 ? 'once' : num(d.wins) + ' times') : 'best: floor ' + clamp(num(d.best), 1, 3)}`, tx, y + 60, 15, C.text, 'left', 600, 0.4);
+      txt(ctx, d.run ? `Saved loop: floor ${num(d.run.floor) + 1}, ${num(d.run.rooms)} room${num(d.run.rooms) === 1 ? '' : 's'} cleared` : 'No saved loop', tx, y + 84, 14, d.run ? C.p1 : C.faint, 'left', 600, 0.4);
+      const cols = (G.art && G.art.LOOKS && G.art.LOOKS.color) || [], looks = (Array.isArray(d.looks) ? d.looks : []).slice(0, d.coop ? 2 : 1), figW = looks.length === 2 ? 112 : 64;
+      ctx.save(); chamfer(ctx, x + w - figW - 24, y + 4, figW + 20, h - 8, 8); ctx.clip();
+      looks.forEach((L, i) => { const k = cols[L.color] || {}; drawFigure(ctx, slotFig('g' + it.n + '_' + i, { look: L, color: k.ui || k.hex }, i, t), t, x + w - figW / 2 - 14 + (looks.length === 2 ? (i ? 24 : -24) : 0), y + h / 2 + 10, 1.55, 1); });
       ctx.restore();
     }
-    if (conf) {
-      const lab = 'PRESS AGAIN TO OVERWRITE';
-      const bw = tw(ctx, lab, 12, 700, 2) + 40;
-      const bx = x + w - bw - 12, by = y - 11;
-      chamfer(ctx, bx, by, bw, 22, 5);
-      ctx.fillStyle = C.gold; ctx.fill();
-      txt(ctx, '⚠ ' + lab, bx + bw / 2, by + 15, 12, C.ink, 'center', 700, 2);
-    }
+    if (conf) { const lab = 'PRESS AGAIN TO DELETE THIS GAME AND ITS UNLOCKS', lw = tw(ctx, lab, 13, 700, 1) + 24; ctx.fillStyle = acc; chamfer(ctx, x + w / 2 - lw / 2, y + h - 13, lw, 24, 5); ctx.fill(); txt(ctx, lab, x + w / 2, y + h + 4, 13, C.ink, 'center', 700, 1); }
     ctx.restore();
   }
+
   function saves(ctx, t, menu, info) {
     t = num(t);
     info = info || {};
     const W = VW(), H = VH();
-    const mode = info.mode === 'load' ? 'load' : 'save';
     ctx.save();
     if (info.inRun) {
       if (MENU) overlay(ctx, 0.92);
@@ -2763,8 +3230,8 @@
       vignette(ctx, 0.6);
     }
     scanlines(ctx, 0.06);
-    txt(ctx, mode === 'save' ? 'SAVE GAME' : 'LOAD GAME', W / 2, 62, 34, C.white, 'center', 700, 8);
-    txt(ctx, mode === 'save' ? 'Saves stay until you overwrite them. Saving mid-fight restarts that fight when you load.' : 'Loading never uses up a save.', W / 2, 88, 13, C.dim, 'center', 500, 0.5);
+    txt(ctx, info.deleting ? 'DELETE A GAME' : 'YOUR GAMES', W / 2, 62, 34, C.white, 'center', 700, 8);
+    txt(ctx, info.deleting ? 'Everything in it goes: unlocks, achievements, upgrades and the saved loop.' : 'Each game keeps its own unlocks, achievements, upgrades and robots.', W / 2, 88, 14, C.dim, 'center', 500, 0.5);
     const items = (menu && menu.items) || [];
     const sel = menu && typeof menu.sel === 'number' ? menu.sel : -1;
     const slots = Array.isArray(info.slots) ? info.slots : [];
@@ -2773,16 +3240,12 @@
     items.forEach((it, i) => {
       if (it.kind === 'slot') {
         const d = slots[num(it.n, si + 1) - 1] || null;
-        slotCard(ctx, it, it.empty ? null : d, x, y, w, h, sel === i, t, mode);
+        gameCard(ctx, it, it.empty ? null : d, x, y, w, h, sel === i, t);
         y += h + 14; si++;
       }
     });
-    items.forEach((it, i) => {
-      if (it.kind === 'slot') return;
-      const bw = 200, bh = 40, bx = (W - bw) / 2, by = Math.max(y + 4, H - 66);
-      smallButton(ctx, it, bx, by, bw, bh, sel === i, t, 'Back');
-      y = by + bh + 8;
-    });
+    const btns = items.filter((it) => it.kind !== 'slot'), bw = 200, gap = 16;
+    btns.forEach((it, k) => smallButton(ctx, it, W / 2 - (btns.length * (bw + gap) - gap) / 2 + k * (bw + gap), Math.max(y + 4, H - 66), bw, 40, items.indexOf(it) === sel, t, it.label || 'Back'));
     ctx.restore();
   }
 
@@ -3124,8 +3587,287 @@
   //   G.ui.bigButton(ctx, item, x, y, w, h, selected, t, accent, sub, primary), G.ui.smallButton(ctx, item, x, y, w, h, selected, t, defaultLabel)
   //   G.ui.text(ctx, s, x, y, size, color, align, weight, letterSpacing), G.ui.bolt(ctx, x, y, r, rot), G.ui.rivet(ctx, x, y, r),
   //   G.ui.hazard(ctx, x, y, w, h), G.ui.logo(ctx, cx, cy, t, capHeight), G.ui.palette (colours), G.ui.font (font family)
+  // ---------------------------------------------------------------- big map: a little scale model of the floor on the bench
+  // G.ui.map(ctx, v, t). v = { minimap: { rooms: [{ gx, gy, type, visited, seen, current, cleared, doors, w?, h?, name?, note?, exit?, left? }] },
+  //   sel: { gx, gy } | null, canTravel, reason, players: [{ color, gx, gy }], keys, floor?, view: { yaw, tilt, zoom, x, y } }.
+  // Rooms are low blocks on a blueprint pinned to a steel plate, drawn from flat shaded faces sorted back to front (no library).
+  // view: yaw in radians (free), tilt in radians (35 to 80 degrees; a value above 3 is read as degrees), zoom 1 = fit, x/y = the
+  // point looked at in room-grid units. Labels always face the viewer and never overlap. G.ui.mapPick(v) gives the room nearest
+  // the middle of the view, G.ui.mapAt(v, x, y) the room under a screen point (for a mouse click).
+  const MAPT = {
+    shop: { icon: 'shop', word: 'SHOP', name: () => (G.TERMS && G.TERMS.shop) || 'Mod Shop', col: '#ffd36b' },
+    treasure: { icon: 'chest', word: 'CHEST', name: () => 'Chest room', col: '#ffd36b' },
+    boss: { icon: 'boss', word: 'BOSS', name: () => 'Boss door', col: '#ff6a55' },
+    graft: { icon: 'glitch', word: () => ((G.TERMS && G.TERMS.grafts) || 'Glitched Mods').toUpperCase(), name: () => (G.TERMS && G.TERMS.grafts) || 'Glitched Mods', col: '#c99dff' },
+    malign: { icon: 'malign', word: () => ((G.TERMS && G.TERMS.malign) || 'Corrupted').toUpperCase(), name: () => ((G.TERMS && G.TERMS.malign) || 'Corrupted') + ' cache', col: '#ff6a55' },
+    start: { icon: 'start', word: 'START', name: () => 'Landing room', col: '#ffb547' },
+  };
+  const MAPCOL = { combat: '#c39a68', start: '#d9a45a', shop: '#e0b85a', treasure: '#e0b85a', boss: '#a8524a', graft: '#a98bc9', malign: '#b8584c' };
+  const SHADES = new Map();
+  function shadeOf(hex, k) { k = Math.round(k * 20) / 20; const key = hex + k; let s = SHADES.get(key); if (!s) { s = mix('#120c08', hex, k); SHADES.set(key, s); } return s; }
+  const ROOMS_OF = (v) => (((v && v.minimap && v.minimap.rooms) || []).filter((r) => r && (r.seen || r.visited || r.current)));
+  function mapCam(v, rooms) {
+    const vw = (v && v.view) || {}, W = VW(), H = VH();
+    let tilt = num(vw.tilt, 1.05); if (tilt > 3) tilt = tilt * Math.PI / 180; tilt = clamp(tilt, 0.55, 1.45);
+    const yaw = num(vw.yaw, 0), cur = rooms.find((r) => r.current) || rooms[0] || { gx: 0, gy: 0 };
+    let gx0 = Infinity, gx1 = -Infinity, gy0 = Infinity, gy1 = -Infinity;
+    for (const r of rooms) { gx0 = Math.min(gx0, r.gx); gx1 = Math.max(gx1, r.gx); gy0 = Math.min(gy0, r.gy); gy1 = Math.max(gy1, r.gy); }
+    if (!rooms.length) gx0 = gx1 = gy0 = gy1 = 0;
+    const diag = Math.hypot(gx1 - gx0 + 1, gy1 - gy0 + 1), fit = clamp(560 / (diag + 0.8), 46, 118), S = fit * clamp(num(vw.zoom, 1), 0.4, 3);
+    return { yaw, tilt, cY: Math.cos(yaw), sY: Math.sin(yaw), sT: Math.sin(tilt), cT: Math.cos(tilt), S, x: num(vw.x, cur.gx), y: num(vw.y, cur.gy), ox: W * 0.44, oy: H * 0.53, gx0, gx1, gy0, gy1 };
+  }
+  // world (grid x, grid y, height) -> screen; P.d is the depth (bigger = nearer the viewer)
+  const P = { X: 0, Y: 0, d: 0 };
+  function mproj(c, x, y, z) { const rx = x - c.x, ry = y - c.y, u = rx * c.cY - ry * c.sY, d = rx * c.sY + ry * c.cY; P.X = c.ox + u * c.S; P.Y = c.oy + (d * c.sT - z * c.cT) * c.S; P.d = d; return P; }
+  function roomSize(r) { return [clamp(num(r.w, 1280) / 2300, 0.5, 0.8), clamp(num(r.h, 880) / 2300, 0.36, 0.72)]; }
+  // a box from (x0,y0)-(x1,y1), z0..z1: the sides that face the viewer, then the top. The light comes from the far top-left of the floor.
+  const LX = -0.55, LY = -0.83;
+  function mbox(ctx, c, x0, y0, x1, y1, z0, z1, col, o) {
+    const pts = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], nrm = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < 4; i++) {
+      const [nx, ny] = nrm[i]; if (nx * c.sY + ny * c.cY <= 0.001) continue;          // faces away
+      const a = pts[i], b = pts[(i + 1) % 4], lit = 0.5 + 0.3 * Math.max(0, nx * LX + ny * LY);
+      ctx.beginPath(); mproj(c, a[0], a[1], z0); ctx.moveTo(P.X, P.Y); mproj(c, b[0], b[1], z0); ctx.lineTo(P.X, P.Y); mproj(c, b[0], b[1], z1); ctx.lineTo(P.X, P.Y); mproj(c, a[0], a[1], z1); ctx.lineTo(P.X, P.Y); ctx.closePath();
+      ctx.fillStyle = shadeOf(o && o.side || col, lit); ctx.fill(); ctx.strokeStyle = 'rgba(18,12,8,0.75)'; ctx.lineWidth = 1; ctx.stroke();
+    }
+    ctx.beginPath(); for (let i = 0; i < 4; i++) { mproj(c, pts[i][0], pts[i][1], z1); i ? ctx.lineTo(P.X, P.Y) : ctx.moveTo(P.X, P.Y); } ctx.closePath();
+    if (!(o && o.noTop)) { ctx.fillStyle = shadeOf(col, 0.98); ctx.fill(); ctx.strokeStyle = 'rgba(18,12,8,0.8)'; ctx.lineWidth = 1.2; ctx.stroke(); }
+  }
+  function topPath(ctx, c, r, z) { const [w, h] = roomSize(r); ctx.beginPath(); mproj(c, r.gx - w / 2, r.gy - h / 2, z); ctx.moveTo(P.X, P.Y); mproj(c, r.gx + w / 2, r.gy - h / 2, z); ctx.lineTo(P.X, P.Y); mproj(c, r.gx + w / 2, r.gy + h / 2, z); ctx.lineTo(P.X, P.Y); mproj(c, r.gx - w / 2, r.gy + h / 2, z); ctx.lineTo(P.X, P.Y); ctx.closePath(); }
+  const RH = 0.16;                                                // block height of a visited room
+  const roomZ = (r) => (r.visited || r.current ? RH : 0.012);
+  const wayDown = (r) => !!(r.exit || (r.type === 'boss' && r.cleared));
+  const hasNote = (r) => !!(r.note || r.log || r.story);
+  function roomWord(r) {
+    if (wayDown(r)) return 'WAY DOWN';
+    const m = MAPT[r.type]; if (m) return typeof m.word === 'function' ? m.word() : m.word;
+    if (hasNote(r)) return 'NOTE';
+    return '';
+  }
+  function roomName(r) {
+    if (r.name) return String(r.name);
+    if (wayDown(r)) return 'The way down';
+    const m = MAPT[r.type]; if (m) return m.name();
+    return r.visited || r.current ? (r.cleared ? 'Cleared room' : 'Fight room') : 'Room not visited yet';
+  }
+  // the little icons on top of the special rooms (screen space, always facing you)
+  function mapIcon(ctx, kind, x, y, s, col) {
+    ctx.save(); ctx.translate(x, y); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(0, 0, s, 0, TAU); ctx.fillStyle = 'rgba(28,20,14,0.92)'; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke();
+    const k = s / 14; ctx.scale(k, k); ctx.strokeStyle = '#17120e'; ctx.lineWidth = 1.4;
+    if (kind === 'shop') {                                       // hanging sign with a nut on it
+      ctx.fillStyle = '#8a847c'; ctx.fillRect(-6, -9, 1.5, 4); ctx.fillRect(4.5, -9, 1.5, 4);
+      ctx.beginPath(); rrect(ctx, -9, -5, 18, 12, 2); ctx.fillStyle = '#ffd36b'; ctx.fill(); ctx.stroke();
+      hexPath(ctx, 0, 1, 4); ctx.fillStyle = '#6b4a14'; ctx.fill(); ctx.beginPath(); ctx.arc(0, 1, 1.6, 0, TAU); ctx.fillStyle = '#ffd36b'; ctx.fill();
+    } else if (kind === 'chest') {
+      ctx.beginPath(); rrect(ctx, -9, -3, 18, 10, 1.5); ctx.fillStyle = '#a0632e'; ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-9, -3); ctx.quadraticCurveTo(0, -11, 9, -3); ctx.closePath(); ctx.fillStyle = '#c47d3c'; ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ffd36b'; ctx.fillRect(-2, -4, 4, 5); ctx.strokeRect(-2, -4, 4, 5);
+    } else if (kind === 'boss') {                                // an angry bolt head
+      hexPath(ctx, 0, 0, 9.5); ctx.fillStyle = '#d0402e'; ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fff7ea'; ctx.beginPath(); ctx.moveTo(-6, -2.5); ctx.lineTo(-1.5, -0.5); ctx.lineTo(-5.5, 1.5); ctx.closePath(); ctx.fill(); ctx.beginPath(); ctx.moveTo(6, -2.5); ctx.lineTo(1.5, -0.5); ctx.lineTo(5.5, 1.5); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#17120e'; ctx.fillRect(-4, 4, 8, 1.6);
+    } else if (kind === 'down') {                                // an open hatch with an arrow
+      ctx.beginPath(); ctx.ellipse(0, 3, 9, 5, 0, 0, TAU); ctx.fillStyle = '#0d0a08'; ctx.fill(); ctx.strokeStyle = '#8a847c'; ctx.lineWidth = 1.6; ctx.stroke();
+      ctx.strokeStyle = '#ffd36b'; ctx.lineWidth = 2.6; ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(0, 2); ctx.moveTo(-4, -2); ctx.lineTo(0, 2.5); ctx.lineTo(4, -2); ctx.stroke();
+    } else if (kind === 'note') {
+      ctx.rotate(-0.12); ctx.beginPath(); rrect(ctx, -7, -9, 14, 18, 1.5); ctx.fillStyle = '#f1e5d3'; ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = '#8a7d6c'; ctx.lineWidth = 1.2; for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.moveTo(-4, -5 + i * 3.6); ctx.lineTo(i === 3 ? 1 : 4, -5 + i * 3.6); ctx.stroke(); }
+    } else if (kind === 'glitch' || kind === 'malign') {        // a mod chip; glitched ones are cut through, corrupted ones cracked red
+      ctx.beginPath(); rrect(ctx, -8, -8, 16, 16, 2); ctx.fillStyle = kind === 'glitch' ? '#8e6bc0' : '#a83a2c'; ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = '#17120e'; for (let i = -1; i <= 1; i++) { ctx.beginPath(); ctx.moveTo(-11, i * 5); ctx.lineTo(-8, i * 5); ctx.moveTo(8, i * 5); ctx.lineTo(11, i * 5); ctx.stroke(); }
+      ctx.strokeStyle = kind === 'glitch' ? '#f0e4ff' : '#ffd0c4'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(-5, -5); ctx.lineTo(0, -1); ctx.lineTo(-2, 1); ctx.lineTo(5, 5); ctx.stroke();
+    } else if (kind === 'start') {
+      ctx.fillStyle = '#8a847c'; ctx.fillRect(-5, -9, 2, 18); ctx.beginPath(); ctx.moveTo(-3, -9); ctx.lineTo(8, -5); ctx.lineTo(-3, -1); ctx.closePath(); ctx.fillStyle = '#ffb547'; ctx.fill(); ctx.stroke();
+    } else if (kind === 'unknown') {
+      ctx.font = '800 15px Rajdhani, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#cdbda5'; ctx.fillText('?', 0, 5.5);
+    }
+    ctx.restore();
+  }
+  // things still lying in a room: small round badges (items, gadget, gun, health)
+  function leftBadges(r) {
+    const L = r.left; if (!L) return null; const out = [];
+    if (num(L.items) > 0) out.push(['items', num(L.items)]); if (L.gadget) out.push(['gadget', 0]); if (L.weapon) out.push(['weapon', 0]); if (L.health) out.push(['health', 0]);
+    return out.length ? out : null;
+  }
+  function leftIcon(ctx, kind, n, x, y) {
+    ctx.save(); ctx.translate(x, y);
+    ctx.beginPath(); ctx.arc(0, 0, 8.5, 0, TAU); ctx.fillStyle = '#f1e5d3'; ctx.fill(); ctx.strokeStyle = '#17120e'; ctx.lineWidth = 1.4; ctx.stroke();
+    ctx.fillStyle = '#17120e'; ctx.strokeStyle = '#17120e';
+    if (kind === 'items') { ctx.font = '800 11px Rajdhani, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(String(Math.min(9, n)), 0, 4); }
+    else if (kind === 'health') { ctx.fillStyle = '#d0402e'; ctx.fillRect(-1.6, -5, 3.2, 10); ctx.fillRect(-5, -1.6, 10, 3.2); }
+    else if (kind === 'gadget') { ctx.beginPath(); ctx.arc(0, 1, 4, 0, TAU); ctx.fill(); ctx.fillRect(-1, -6, 2, 3); }
+    else { ctx.fillRect(-5.5, -2.5, 9, 3.4); ctx.fillRect(-4.5, 0, 3, 4.5); }
+    ctx.restore();
+  }
+  function leftWords(r) {
+    const L = r.left || {}, w = [];
+    if (num(L.items) > 0) w.push(L.items + (L.items === 1 ? ' item' : ' items')); if (L.gadget) w.push('a gadget'); if (L.weapon) w.push('a gun'); if (L.health) w.push('health');
+    return w.join(' · ');
+  }
+  function mapKeys(v) {
+    const k = v && v.keys;
+    if (Array.isArray(k)) return k;
+    const o = k || {};
+    return [[o.move || 'WASD', 'move'], [o.turn || 'Drag', 'turn'], [o.zoom || 'Wheel', 'zoom'], [o.travel || 'Enter', 'travel'], [o.close || 'M / Esc', 'close']];
+  }
+
+  function mapScreen(ctx, v, t) {
+    t = num(t); v = v || {}; const W = VW(), H = VH(), rooms = ROOMS_OF(v), c = mapCam(v, rooms);
+    const key = (x, y) => x * 1000 + y, at = new Map(); for (const r of rooms) at.set(key(r.gx, r.gy), r);
+    const sel = v.sel ? at.get(key(v.sel.gx, v.sel.gy)) : null;
+    ctx.save();
+    backdrop(ctx, t, { lamp: false });
+    ctx.fillStyle = 'rgba(16,11,7,0.35)'; ctx.fillRect(0, 0, W, H);
+    // the base: a steel plate with the blueprint pinned on top
+    const m = 0.85, bx0 = c.gx0 - m, bx1 = c.gx1 + m, by0 = c.gy0 - m, by1 = c.gy1 + m;
+    mbox(ctx, c, bx0 - 0.12, by0 - 0.12, bx1 + 0.12, by1 + 0.12, -0.2, -0.02, '#6d665f');
+    mbox(ctx, c, bx0, by0, bx1, by1, -0.02, 0, '#2c5f8a', { side: '#c9c0b2' });
+    ctx.strokeStyle = 'rgba(210,232,255,0.16)'; ctx.lineWidth = 1; ctx.beginPath();
+    for (let gx = Math.ceil(bx0 * 4) / 4; gx <= bx1; gx += 0.25) { mproj(c, gx, by0, 0); ctx.moveTo(P.X, P.Y); mproj(c, gx, by1, 0); ctx.lineTo(P.X, P.Y); }
+    for (let gy = Math.ceil(by0 * 4) / 4; gy <= by1; gy += 0.25) { mproj(c, bx0, gy, 0); ctx.moveTo(P.X, P.Y); mproj(c, bx1, gy, 0); ctx.lineTo(P.X, P.Y); }
+    ctx.stroke();
+    for (const [px, py] of [[bx0 + 0.15, by0 + 0.15], [bx1 - 0.15, by0 + 0.15], [bx1 - 0.15, by1 - 0.15], [bx0 + 0.15, by1 - 0.15]]) { mproj(c, px, py, 0); ctx.beginPath(); ctx.arc(P.X, P.Y, 4, 0, TAU); ctx.fillStyle = '#d0402e'; ctx.fill(); ctx.strokeStyle = '#17120e'; ctx.lineWidth = 1.2; ctx.stroke(); }
+    // corridors: short bridges between rooms, stubs toward rooms not seen yet
+    const DIRS = { e: [1, 0], s: [0, 1], w: [-1, 0], n: [0, -1] };
+    for (const r of rooms) {
+      const d = r.doors || {}, [w, h] = roomSize(r);
+      for (const k in DIRS) {
+        if (!d[k]) continue; const [dx, dy] = DIRS[k], nb = at.get(key(r.gx + dx, r.gy + dy));
+        if (nb && (k === 'w' || k === 'n')) continue;
+        const lit = (r.visited || r.current) && nb && (nb.visited || nb.current), hw = 0.07, z = lit ? 0.06 : 0.015;
+        const a = dx ? r.gx + dx * w / 2 : r.gy + dy * h / 2, b = nb ? (dx ? nb.gx - dx * roomSize(nb)[0] / 2 : nb.gy - dy * roomSize(nb)[1] / 2) : a + (dx || dy) * 0.14;
+        if (dx) mbox(ctx, c, Math.min(a, b), r.gy - hw, Math.max(a, b), r.gy + hw, 0, z, lit ? '#9c958c' : '#5a7f9f');
+        else mbox(ctx, c, r.gx - hw, Math.min(a, b), r.gx + hw, Math.max(a, b), 0, z, lit ? '#9c958c' : '#5a7f9f');
+      }
+    }
+    // rooms, back to front
+    const order = rooms.slice().sort((a, b) => (a.gx * c.sY + a.gy * c.cY) - (b.gx * c.sY + b.gy * c.cY));
+    for (const r of order) {
+      const [w, h] = roomSize(r), z = roomZ(r), col = MAPCOL[r.type] || MAPCOL.combat;
+      if (r.visited || r.current) {
+        mbox(ctx, c, r.gx - w / 2, r.gy - h / 2, r.gx + w / 2, r.gy + h / 2, 0, z, col, { side: '#8f8880' });
+        // a thin steel rim and, on the floor of a cleared room, nothing; an uncleared one gets a hatched band
+        topPath(ctx, c, r, z); ctx.strokeStyle = 'rgba(255,246,228,0.35)'; ctx.lineWidth = 1; ctx.stroke();
+      } else {
+        topPath(ctx, c, r, 0.012); ctx.fillStyle = 'rgba(200,225,250,0.10)'; ctx.fill();
+        ctx.setLineDash([5, 4]); ctx.strokeStyle = 'rgba(220,236,255,0.75)'; ctx.lineWidth = 1.6; ctx.stroke(); ctx.setLineDash([]);
+      }
+      if (r.current) {                                             // lit by a small lamp
+        topPath(ctx, c, r, z); ctx.save(); ctx.clip(); mproj(c, r.gx, r.gy, z);
+        ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = 'rgba(255,200,120,0.32)'; ctx.beginPath(); ctx.ellipse(P.X, P.Y, w * c.S * 0.55, h * c.S * 0.55 * c.sT + 4, 0, 0, TAU); ctx.fill(); ctx.restore();
+      }
+      if (r === sel) { topPath(ctx, c, r, z + 0.002); ctx.strokeStyle = '#ffb547'; ctx.lineWidth = 3.2; ctx.stroke(); ctx.strokeStyle = 'rgba(255,240,210,0.9)'; ctx.lineWidth = 1; ctx.stroke(); }
+    }
+    // icons, figures and words, always upright; nearer ones last
+    const s = clamp(c.S * 0.15, 10, 16), boxes = [];
+    const free = (x, y, w, h) => { for (const b of boxes) if (x < b[0] + b[2] && x + w > b[0] && y < b[1] + b[3] && y + h > b[1]) return false; boxes.push([x, y, w, h]); return true; };
+    const labels = [];
+    for (const r of order) {
+      const z = roomZ(r); mproj(c, r.gx, r.gy, z); const X = P.X, Y = P.Y;
+      const word = roomWord(r), kind = wayDown(r) ? 'down' : MAPT[r.type] ? MAPT[r.type].icon : hasNote(r) ? 'note' : !(r.visited || r.current) ? 'unknown' : null;
+      let iy = Y - s - 4;
+      if (r.current) {                                             // the lamp above, the players' little figures on the floor
+        const ly = Y - c.S * 0.55 * c.cT - 26;
+        ctx.strokeStyle = '#1d1714'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(X, ly - 30); ctx.lineTo(X, ly); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(X - 4, ly); ctx.lineTo(X + 4, ly); ctx.lineTo(X + 11, ly + 8); ctx.lineTo(X - 11, ly + 8); ctx.closePath(); ctx.fillStyle = '#e08a2c'; ctx.fill(); ctx.strokeStyle = '#17120e'; ctx.stroke();
+        ctx.beginPath(); ctx.arc(X, ly + 9, 3.2, 0, Math.PI); ctx.fillStyle = '#fff6d8'; ctx.fill();
+        const ps = (v.players || []).filter((p) => p && p.gx === r.gx && p.gy === r.gy);
+        ps.forEach((p, i) => {
+          const fx = X + (ps.length > 1 ? (i ? 9 : -9) : 0) * clamp(c.S / 90, 0.8, 1.3), fy = Y + 2, k = clamp(c.S / 90, 0.85, 1.35);
+          ctx.save(); ctx.translate(fx, fy); ctx.scale(k, k);
+          ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(0, 0, 6, 2, 0, 0, TAU); ctx.fill();
+          ctx.fillStyle = p.color || '#ffb547'; ctx.strokeStyle = '#17120e'; ctx.lineWidth = 1.4;
+          ctx.beginPath(); rrect(ctx, -4, -15, 8, 14, 3.5); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(0, -19, 4.2, 0, TAU); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = '#9fe8ff'; ctx.fillRect(-2.4, -20, 4.8, 1.6);
+          ctx.restore();
+        });
+        iy = Y - s - 26;
+        free(X - 14, Y - 26, 28, 28);
+      }
+      if (kind) { if (free(X - s, iy - s, s * 2, s * 2) || r === sel || r.current) mapIcon(ctx, kind, X, iy, s, kind === 'unknown' ? '#cdbda5' : (MAPT[r.type] || {}).col || '#ffd36b'); }
+      const lb = leftBadges(r);
+      if (lb) lb.forEach((b, i) => leftIcon(ctx, b[0], b[1], X + (kind ? s + 6 : -((lb.length - 1) * 9)) + i * 18, iy + (kind ? 0 : 0)));
+      if (word || r.current) labels.push([r, X, iy + s + 4, r.current ? (word ? word : 'YOU ARE HERE') : word]);
+    }
+    // words last, most important first, each only where it fits
+    labels.sort((a, b) => (b[0] === sel) - (a[0] === sel) || (b[0].current ? 1 : 0) - (a[0].current ? 1 : 0));
+    for (const [r, X, Y, word] of labels) {
+      const w = tw(ctx, word, 12, 800, 1.2) + 12;
+      for (const dy of [0, 16, -2 * s - 30]) {
+        if (!free(X - w / 2, Y + dy, w, 17)) continue;
+        ctx.fillStyle = 'rgba(20,14,9,0.86)'; ctx.beginPath(); rrect(ctx, X - w / 2, Y + dy, w, 17, 4); ctx.fill();
+        txt(ctx, word, X, Y + dy + 13, 12, r.current ? '#ffb547' : (MAPT[r.type] || {}).col || '#fff7ea', 'center', 800, 1.2);
+        break;
+      }
+    }
+    // the look point and the compass (which way is up on the real floor)
+    ctx.strokeStyle = 'rgba(255,240,210,0.7)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(c.ox, c.oy, 7, 0, TAU); ctx.moveTo(c.ox - 12, c.oy); ctx.lineTo(c.ox - 4, c.oy); ctx.moveTo(c.ox + 4, c.oy); ctx.lineTo(c.ox + 12, c.oy); ctx.stroke();
+    {
+      const cx = 66, cy = H - 96, ux = Math.sin(c.yaw), uy = -Math.cos(c.yaw) * c.sT, l = Math.hypot(ux, uy) || 1;
+      ctx.beginPath(); ctx.arc(cx, cy, 30, 0, TAU); ctx.fillStyle = 'rgba(28,20,14,0.9)'; ctx.fill(); ctx.strokeStyle = '#8a847c'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(Math.atan2(uy / l, ux / l) + Math.PI / 2);
+      ctx.beginPath(); ctx.moveTo(0, -22); ctx.lineTo(7, 2); ctx.lineTo(0, -3); ctx.lineTo(-7, 2); ctx.closePath(); ctx.fillStyle = '#ffb547'; ctx.fill(); ctx.strokeStyle = '#17120e'; ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, 22); ctx.lineTo(5, 4); ctx.lineTo(-5, 4); ctx.closePath(); ctx.fillStyle = '#6d665f'; ctx.fill(); ctx.stroke();
+      ctx.restore(); txt(ctx, 'UP', cx, cy + 46, 11, C.dim, 'center', 800, 2);
+    }
+    // title plate and legend
+    plate(ctx, 18, 16, 250, 46, C.p1, { r: 8 });
+    txt(ctx, 'FLOOR MAP', 34, 46, 20, C.white, 'left', 800, 3);
+    if (v.floor != null) txt(ctx, 'FLOOR ' + v.floor, 254, 46, 13, C.p1, 'right', 700, 1.5);
+    {
+      const items = [['shop', 'Shop', '#ffd36b'], ['chest', 'Chest', '#ffd36b'], ['note', 'Note', '#ffd36b'], ['boss', 'Boss', '#ff6a55'], ['down', 'Way down', '#ffd36b'], ['unknown', 'Not visited', '#cdbda5']];
+      const lx = 18, ly = 76, lh = 26;
+      plate(ctx, lx, ly, 150, items.length * lh + 18, null, { r: 8, rivets: false, stripe: false });
+      items.forEach(([k, w, col], i) => { mapIcon(ctx, k, lx + 22, ly + 22 + i * lh, 10, col); txt(ctx, w, lx + 40, ly + 27 + i * lh, 13, C.text, 'left', 700); });
+    }
+    // the card for the selected room
+    if (sel) {
+      const cw = 300, ch = 150, x = W - cw - 18, y = H - ch - 56, kind = wayDown(sel) ? 'down' : MAPT[sel.type] ? MAPT[sel.type].icon : hasNote(sel) ? 'note' : !(sel.visited || sel.current) ? 'unknown' : null;
+      plate(ctx, x, y, cw, ch, C.p1, { r: 10 });
+      if (kind) mapIcon(ctx, kind, x + 30, y + 32, 15, kind === 'unknown' ? '#cdbda5' : (MAPT[sel.type] || {}).col || '#ffd36b');
+      txt(ctx, fit(ctx, roomName(sel).toUpperCase(), cw - (kind ? 70 : 36), 18, 800, 1.5), x + (kind ? 54 : 18), y + 38, 18, C.white, 'left', 800, 1.5);
+      const st = sel.current ? 'You are here' : !(sel.visited) ? 'Not visited yet' : sel.cleared ? 'Cleared' : 'Not cleared yet';
+      txt(ctx, st, x + 18, y + 66, 14, sel.current ? C.p1 : C.dim, 'left', 700);
+      const lw = leftWords(sel);
+      txt(ctx, fit(ctx, lw ? 'Still here: ' + lw : hasNote(sel) ? 'A note is waiting here' : '', cw - 36, 14, 600), x + 18, y + 88, 14, C.text, 'left', 600);
+      const by = y + ch - 46, kk = mapKeys(v).find((q) => /travel/i.test(q[1]));
+      if (v.canTravel) { paintPlate(ctx, x + 14, by, cw - 28, 34, 7, C.p1, true); txt(ctx, (kk ? '[' + kk[0] + ']  ' : '') + 'TRAVEL HERE', x + cw / 2, by + 23, 16, C.ink, 'center', 800, 2); }
+      else { slotPlate(ctx, x + 14, by, cw - 28, 34, 7); txt(ctx, fit(ctx, v.reason || (sel.current ? 'You are already here' : "Can't travel there"), cw - 50, 14, 700), x + cw / 2, by + 22, 14, C.dim, 'center', 700); }
+    }
+    // button hints for the device in use
+    {
+      const ks = mapKeys(v); let w = 0; const parts = ks.map(([k, l]) => { const a = tw(ctx, k, 12, 800, 1) + 14, b = tw(ctx, l, 12, 600, 1); w += a + b + 26; return [k, l, a, b]; });
+      let x = (W - w) / 2 + 10; const y = H - 30;
+      ctx.fillStyle = 'rgba(20,14,9,0.85)'; ctx.beginPath(); rrect(ctx, x - 14, y - 6, w + 8, 26, 6); ctx.fill();
+      for (const [k, l, a, b] of parts) { slotPlate(ctx, x, y - 2, a, 18, 4); txt(ctx, k, x + a / 2, y + 11, 12, C.p1, 'center', 800, 1); txt(ctx, l, x + a + 6, y + 11, 12, C.text, 'left', 600, 1); x += a + b + 26; }
+    }
+    ctx.restore();
+  }
+  // the room nearest the look point; it keeps the current choice unless another is clearly nearer, so turning never flips it
+  function mapPick(v) {
+    const rooms = ROOMS_OF(v); if (!rooms.length) return null; const c = mapCam(v, rooms);
+    let best = null, bd = Infinity, cur = null, cd = Infinity;
+    for (const r of rooms) { const d = Math.hypot(r.gx - c.x, (r.gy - c.y)); if (d < bd) { bd = d; best = r; } if (v.sel && r.gx === v.sel.gx && r.gy === v.sel.gy) { cur = r; cd = d; } }
+    const pick = cur && cd < bd + 0.2 && cd < 0.75 ? cur : best;
+    return pick ? { gx: pick.gx, gy: pick.gy } : null;
+  }
+  // the room under a screen point (mouse click), nearest the viewer first
+  function mapAt(v, x, y) {
+    const rooms = ROOMS_OF(v); if (!rooms.length) return null; const c = mapCam(v, rooms);
+    const order = rooms.slice().sort((a, b) => (b.gx * c.sY + b.gy * c.cY) - (a.gx * c.sY + a.gy * c.cY));
+    for (const r of order) {
+      const [w, h] = roomSize(r), z = roomZ(r), q = [];
+      for (const [dx, dy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { mproj(c, r.gx + dx * w / 2, r.gy + dy * h / 2, z); q.push([P.X, P.Y]); }
+      let inside = false; for (let i = 0, j = 3; i < 4; j = i++) { const [xi, yi] = q[i], [xj, yj] = q[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside; }
+      if (inside) return { gx: r.gx, gy: r.gy };
+    }
+    return null;
+  }
+
   const T = themed;
-  G.ui = { hud, banner, title: T(title), terminal: T(terminal), locker: T(locker), pause: T(pause), saves: T(saves), options: T(options), death: T(death), win: T(win), cursor,
+  G.ui = { hud, banner, title: T(title), map: T(mapScreen), mapPick, mapAt, titleCtl: { replay(seed, first) { TS.t0 = null; TS.bag = first ? [first] : []; TS.fx.length = 0; TS.two = null; if (seed != null) TS.seed = seed >>> 0; }, set still(v) { TS.still = v; }, get still() { return stillNow(); }, get scene() { return TS.scene && TS.scene.id; }, play(id) { if (TS.scene) endScene(); TS.bag = [id]; TS.next = TS.clk; } }, terminal: T(terminal), locker: T(locker), pause: T(pause), saves: T(saves), options: T(options), death: T(death), win: T(win), cursor,
     promptCard: (ctx, pr, t, cx, bottom) => { ctx.save(); drawPrompt(ctx, pr, num(t), cx, bottom); ctx.restore(); },
     backdrop: T((ctx, t, o) => backdrop(ctx, num(t), o || {})), overlay: T((ctx, a) => overlay(ctx, a == null ? 0.92 : a)),
     plate: T((ctx, x, y, w, h, acc, o) => plate(ctx, x, y, w, h, acc || SHOP.p1, o || {})),

@@ -49,8 +49,12 @@ G.steer = (e, tx, ty, speed, dt, accel = 4) => {
 };
 
 // ---------------------------------------------------------------- save
-const SAVE_KEY = 'loopborn.save.v1';
-const RUN_KEY = 'loopborn.run.v1';
+// Three separate games. Each keeps everything to itself: unlocks, achievements, upgrades, robots, story and its saved loop.
+// Deleting one deletes all of that. Only the options (light, shake, sound) belong to the PC. Game 1 uses the oldest key names.
+const FILES = [1, 2, 3], META_KEY = 'loopborn.files.v1';
+const saveKey = n => n === 1 ? 'loopborn.save.v1' : `loopborn.save${n}.v1`;
+const runKey = (n = file) => n === 1 ? 'loopborn.run.v1' : `loopborn.run${n}.v1`;       // automatic copy of the loop, for crashes and quitting
+const slotKey = (n = file) => 'loopborn.slot.' + n;                                       // the loop the player saved by hand
 // Desktop build saves to files on disk; the browser build uses localStorage.
 const DESK = window.loopbornDesktop && window.loopbornDesktop.save ? window.loopbornDesktop : null;
 const store = {
@@ -59,22 +63,33 @@ const store = {
   has: k => { try { return !!store.get(k); } catch (e) { return false; } },
   del: k => { if (DESK) DESK.remove(k); else localStorage.removeItem(k); },
 };
-function loadSave() {                                   // falls back to the backup copy if the main one is damaged
-  for (const k of [SAVE_KEY, SAVE_KEY + '.bak']) { try { const o = JSON.parse(store.get(k)); if (o && typeof o === 'object') return o; } catch (e) {} }
-  return {};
+function readSave(n) {                                  // falls back to the backup copy if the main one is damaged
+  for (const k of [saveKey(n), saveKey(n) + '.bak']) { try { const o = JSON.parse(store.get(k)); if (o && typeof o === 'object') return o; } catch (e) {} }
+  return null;
 }
-const save = G.save = Object.assign({ vestige: 0, up: {}, loops: 0, bestFloor: 0, wins: 0, kills: 0, deaths: 0, prof: {}, players: 1, looks: null, story: {} }, loadSave());
-delete save.autoAim;
+const meta = (() => { try { const o = JSON.parse(store.get(META_KEY)); if (o && typeof o === 'object') return o; } catch (e) {} return null; })() || {};
+if (!meta.last) {                                       // from the time of one shared progress and three saved loops: each saved loop becomes a game with that progress
+  meta.last = 1;
+  try { const old = readSave(1); if (old) for (const n of [2, 3]) if (store.has(slotKey(n)) && !store.has(saveKey(n))) store.set(saveKey(n), JSON.stringify(old)); if (old && old.opts) meta.opts = old.opts; } catch (e) {}
+}
+let file = FILES.includes(meta.last) ? meta.last : 1;
+const opts = meta.opts = Object.assign({ light: 'auto', shake: 1 }, meta.opts);
+function writeMeta() { try { meta.last = file; store.set(META_KEY, JSON.stringify(meta)); } catch (e) {} }
+const save = G.save = {};                               // always the same object, refilled when another game is chosen
 // Each player owns their vestige, upgrades and gun mastery. Player 1's sit on the save itself, player 2's in save.p2.
-if (!save.p2 || typeof save.p2 !== 'object') save.p2 = {};
-save.p2 = Object.assign({ vestige: 0, up: {}, prof: {} }, save.p2);
+function fillSave(o) {
+  for (const k in save) delete save[k];
+  Object.assign(save, { vestige: 0, up: {}, loops: 0, bestFloor: 0, wins: 0, kills: 0, deaths: 0, prof: {}, players: 1, looks: null, story: {} }, o);
+  delete save.autoAim; delete save.opts;
+  save.p2 = Object.assign({ vestige: 0, up: {}, prof: {} }, save.p2 && typeof save.p2 === 'object' ? save.p2 : null);
+  if (!Array.isArray(save.looks) || save.looks.length !== 2 || save.looks.some(l => !l || !['head', 'body', 'color'].every(k => Number.isInteger(l[k]) && l[k] >= 0))) save.looks = [{ head: 0, body: 0, color: 0 }, { head: 1, body: 1, color: 1 }];
+}
+fillSave(readSave(file));
 const prof = who => who ? save.p2 : save;
-save.opts = Object.assign({ light: 'auto', shake: 1 }, save.opts);
-function applyOpts() { const L = G.light, o = save.opts.light; if (!L) return; L.auto = o === 'auto'; L.quality = o === 'off' ? 0 : o === 'low' ? 1 : 2; }
-if (!Array.isArray(save.looks) || save.looks.length !== 2 || save.looks.some(l => !l || !['head', 'body', 'color'].every(k => Number.isInteger(l[k]) && l[k] >= 0))) save.looks = [{ head: 0, body: 0, color: 0 }, { head: 1, body: 1, color: 1 }];
+function applyOpts() { const L = G.light, o = opts.light; if (!L) return; L.auto = o === 'auto'; L.quality = o === 'off' ? 0 : o === 'low' ? 1 : 2; }
 let saveOk = true;
 function writeSave() {
-  try { const old = store.get(SAVE_KEY); if (old) store.set(SAVE_KEY + '.bak', old); store.set(SAVE_KEY, JSON.stringify(save)); saveOk = true; }
+  try { const k = saveKey(file), old = store.get(k); if (old) store.set(k + '.bak', old); save.when = Date.now(); store.set(k, JSON.stringify(save)); saveOk = true; }
   catch (e) { if (saveOk) { saveOk = false; logOnce(e); G.toast && G.toast('Could not save progress'); } }
 }
 G.writeSave = writeSave;
@@ -309,7 +324,7 @@ function freeSpot(x, y, r = 30) {
 }
 
 // ---------------------------------------------------------------- effects
-G.shake = a => { shakeAmt = Math.max(shakeAmt, a * save.opts.shake); };
+G.shake = a => { shakeAmt = Math.max(shakeAmt, a * opts.shake); };
 G.particles = (x, y, n, color, speed = 200, life = 0.5, size = 3) => {
   for (let i = 0; i < n && parts.length < 1800; i++) { const a = Math.random() * TAU, s = speed * rand(0.2, 1); parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: life * rand(0.6, 1.2), max: life, c: color, s: size * rand(0.6, 1.3) }); }
 };
@@ -984,10 +999,9 @@ function updFade(dt) {
 // ---------------------------------------------------------------- suspend save (quit mid-loop, continue later)
 const SKIP = new Set(['sprite', 'fade', 'walls', 'low', 'stats', 'w_', 'wst', 'near', 'trail', 'vault', 'aimPt', 'tgt', 'theme', 'boss', 'waves', 'oh', 'botted']);
 const strip = (k, v) => SKIP.has(k) || typeof v === 'function' ? undefined : v instanceof Set || v instanceof WeakMap ? undefined : v;
-// Two kinds of save: three MANUAL slots the player controls (loading or dying never removes them), and one automatic
+// Every game has two saved loops: the one saved by hand (loading or dying never removes it), and an automatic
 // copy written on every room change, only there in case the game or the PC goes down.
-const SLOTS = [1, 2, 3], slotKey = n => 'loopborn.slot.' + n;
-function saveRun(k = RUN_KEY) {
+function saveRun(k = runKey()) {
   if (!run || !room) return false;
   try {
     const { map, ...rest } = run;
@@ -995,9 +1009,9 @@ function saveRun(k = RUN_KEY) {
     store.set(k, JSON.stringify(data, strip)); return true;
   } catch (e) { logOnce(e); return false; }
 }
-function clearRun() { try { store.del(RUN_KEY); } catch (e) {} }
-function peekRun(k = RUN_KEY) { try { const d = JSON.parse(store.get(k)); return d && d.v === 1 && d.rooms && d.players ? d : null; } catch (e) { return null; } }
-function resumeRun(k = RUN_KEY) {
+function clearRun() { try { store.del(runKey()); } catch (e) {} }
+function peekRun(k = runKey()) { try { const d = JSON.parse(store.get(k)); return d && d.v === 1 && d.rooms && d.players ? d : null; } catch (e) { return null; } }
+function resumeRun(k = runKey()) {
   const d = peekRun(k); if (!d) return false;
   try {
     run = G.run = Object.assign(d.run, { boss: null, theme: THEMES[d.run.floor] });
@@ -1010,12 +1024,33 @@ function resumeRun(k = RUN_KEY) {
     S.coop = run.coop; S.screen = 'play'; banners.length = 0; fade = fadeDir = 0;
     enterRoom(rooms.get(key(d.at[0], d.at[1])), d.from); G.music(run.floor);
     G.banner('LOOP ' + run.loop, 'Resuming on ' + run.theme.name); return true;
-  } catch (e) { logOnce(e); if (k === RUN_KEY) clearRun(); run = G.run = null; S.screen = 'terminal'; G.toast('That saved loop could not be loaded'); return false; }
+  } catch (e) { logOnce(e); if (k === runKey()) clearRun(); run = G.run = null; S.screen = 'terminal'; G.toast('That saved loop could not be loaded'); return false; }
 }
 
 const runLine = d => `Floor ${d.run.floor + 1} · ${d.run.rooms} rooms · ${d.players.length === 2 ? '2 players' : '1 player'}`;
 function whenLine(ms) { const m = Math.round((Date.now() - ms) / 60000); return !ms ? '' : m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : new Date(ms).toLocaleDateString(); }
-function openSaves(mode) { S.savesFrom = S.screen; S.saveMode = mode; S.slots = SLOTS.map(n => peekRun(slotKey(n))); S.confirm = 0; S.screen = 'saves'; S.menu = null; S.menuSel = mode === 'load' ? Math.max(0, S.slots.findIndex(x => x)) : 0; }
+// ---- choosing, starting and deleting games
+function fileInfo(n) {                                  // null: nothing there yet
+  const o = n === file ? save : readSave(n), d = peekRun(slotKey(n)) || peekRun(runKey(n));
+  if (!d && !(o && o.loops > 0)) return null;
+  const q = o || {}, f = q.feats && q.feats.done;
+  return { n, loops: q.loops || 0, wins: q.wins || 0, best: q.bestFloor || 0, unlocks: f && typeof f === 'object' ? Object.keys(f).length : 0, when: Math.max(q.when || 0, d ? d.when || 0 : 0), looks: q.looks || null, coop: q.players === 2, run: d ? d.run : null, players: d ? d.players : null };
+}
+function readFiles() { S.slots = FILES.map(fileInfo); S.confirm = 0; S.menu = null; }
+function openFiles() { S.savesFrom = 'title'; S.saveMode = 'files'; readFiles(); S.screen = 'saves'; S.menuSel = file - 1; }
+function useFile(n) {
+  if (n !== file) {
+    writeSave(); const old = { looks: save.looks.map(l => ({ ...l })) }, o = readSave(n);
+    file = n; fillSave(o || old);                      // a new game keeps the robots picked on the title screen, as far as it may
+    run = G.run = null; S.saved = undefined; S.suit = [false, false];
+  }
+  save.players = S.coop ? 2 : 1; fixLooks(); writeSave(); writeMeta();
+}
+function deleteFile(n) {
+  for (const k of [saveKey(n), saveKey(n) + '.bak', runKey(n), slotKey(n)]) { try { store.del(k); } catch (e) {} }
+  if (n === file) { fillSave(null); run = G.run = null; S.saved = undefined; save.players = S.coop ? 2 : 1; }
+}
+function enterGame() { if (G.story && G.story.intro && safe(() => G.story.intro.needed())) openScene(G.story.intro, toTerminal); else toTerminal(); }
 // Permanent currency is paid once per loop, so reloading a save and dying again can't farm it.
 function bank(amount) { const b = save.banked = save.banked || {}, k = run.id || run.loop, had = b[k] || 0, add = Math.max(0, amount - had); b[k] = Math.max(had, amount); const ks = Object.keys(b); if (ks.length > 60) delete b[ks[0]]; save.vestige += add; if (run.coop) save.p2.vestige += add; run.vestigeBanked = add; }
 
@@ -1240,14 +1275,18 @@ function buildMenu() {
     items.push({ kind: 'locker', id: 'locker', label: 'Robot locker', enabled: true });
     if (G.feats && G.feats.screen) items.push({ kind: 'feats', id: 'feats', label: 'Achievements', enabled: true });
     items.push({ kind: 'options', id: 'options', label: 'Options', enabled: true });
-    items.push({ kind: 'load', id: 'load', label: 'Load game', enabled: SLOTS.some(n => store.has(slotKey(n))) });
+    items.push({ kind: 'load', id: 'load', label: 'Load game', enabled: store.has(slotKey()) });
     if (G.story && G.story.codex) items.push({ kind: 'codex', id: 'codex', label: 'Archive', enabled: true });
     items.push({ kind: 'back', id: 'back', label: 'Title', enabled: true });
     return { items };
   }
   if (S.screen === 'pause') return { items: [{ label: 'Resume', id: 'resume', enabled: true }, { label: 'Save game', id: 'save', enabled: true }, { label: 'Robot locker', id: 'locker', enabled: true }, { label: 'Options', id: 'options', enabled: true }, { label: 'Quit to menu', id: 'savequit', enabled: true }, { label: 'Abandon loop', id: 'abandon', enabled: true }] };
-  if (S.screen === 'saves') return { items: [...SLOTS.map((n, i) => { const d = S.slots[i], sure = S.confirm === n;
-    return { kind: 'slot', id: 'slot', n, label: sure ? 'Overwrite slot ' + n + '? Press again' : d ? 'Slot ' + n + ' · Loop ' + d.run.loop : 'Slot ' + n + ' · Empty', sub: d ? runLine(d) + ' · ' + whenLine(d.when) : S.saveMode === 'save' ? 'Save here' : '', empty: !d, confirm: sure, enabled: S.saveMode === 'save' || !!d }; }), { kind: 'back', id: 'savesBack', label: 'Back', enabled: true }] };
+  if (S.screen === 'saves') {
+    const any = S.slots.some(Boolean); if (S.confirm && S.menuSel !== S.confirm - 1) S.confirm = 0;
+    return { items: [...FILES.map((n, i) => { const d = S.slots[i], sure = S.confirm === n;
+      return { kind: 'slot', id: 'file', n, label: sure ? `Delete game ${n} and all its unlocks? Press again` : d ? `Game ${n} · Loop ${Math.max(1, d.loops)}` : `Game ${n} · New game`, sub: d ? `${d.unlocks} achievements · ${whenLine(d.when)}` : '', empty: !d, confirm: sure, enabled: !S.fileDel || !!d }; }),
+      { kind: 'delete', id: 'fileDel', label: S.fileDel ? 'Keep them all' : 'Delete a game', enabled: any }, { kind: 'back', id: 'savesBack', label: 'Back', enabled: true }] };
+  }
   if (S.screen === 'options') return { items: [...optionRows(), { kind: 'back', id: 'optBack', label: 'Back', enabled: true }] };
   return { items: [] };
 }
@@ -1259,8 +1298,8 @@ function optionRows() {
   const pick = (key, label, list, v, sub) => ({ kind: 'setting', id: 'setting', key, label, value: (list.find(x => x[0] === v) || list[0])[1], sub, enabled: true }), rows = [];
   if (G.getVolume) rows.push(vol('volume', 'Master volume', G.isMuted && G.isMuted() ? 0 : G.getVolume()));
   if (G.getMusicVolume) rows.push(vol('music', 'Music', G.getMusicVolume()), vol('sfx', 'Sound effects', G.getSfxVolume()));
-  if (G.light) rows.push(pick('light', 'Lighting', LIGHTS, save.opts.light, 'Lower it if the game runs slowly'));
-  rows.push(pick('shake', 'Screen shake', SHAKES, save.opts.shake));
+  if (G.light) rows.push(pick('light', 'Lighting', LIGHTS, opts.light, 'Lower it if the game runs slowly'));
+  rows.push(pick('shake', 'Screen shake', SHAKES, opts.shake));
   if (window.loopbornDesktop && window.loopbornDesktop.toggleFullscreen || document.fullscreenEnabled) rows.push({ kind: 'setting', id: 'setting', key: 'full', label: 'Fullscreen', value: isFull() ? 'On' : 'Off', enabled: true });
   return rows;
 }
@@ -1271,8 +1310,8 @@ function setBar(key, v) {
 function stepSetting(it, d, press) {
   const cyc = (list, v) => list[(Math.max(0, list.findIndex(x => x[0] === v)) + d + list.length) % list.length][0];
   if (it.bar != null) setBar(it.key, press && it.bar >= 0.999 ? 0 : it.bar + d * 0.1);
-  else if (it.key === 'light') { save.opts.light = cyc(LIGHTS, save.opts.light); applyOpts(); writeSave(); }
-  else if (it.key === 'shake') { save.opts.shake = cyc(SHAKES, save.opts.shake); writeSave(); G.shake(8); }
+  else if (it.key === 'light') { opts.light = cyc(LIGHTS, opts.light); applyOpts(); writeMeta(); }
+  else if (it.key === 'shake') { opts.shake = cyc(SHAKES, opts.shake); writeMeta(); G.shake(8); }
   else if (it.key === 'full') { if (window.loopbornDesktop && window.loopbornDesktop.toggleFullscreen) window.loopbornDesktop.toggleFullscreen(); else { const q = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); if (q && q.catch) q.catch(() => {}); } }
 }
 const stepItem = (it, d, press) => it.kind === 'setting' ? stepSetting(it, d, press) : stepLook(it, d);
@@ -1295,15 +1334,16 @@ function menuAction(it) {
   if (!it) return;
   sfx('menu_ok');
   switch (it.id) {
-    case 'go': if (G.story && G.story.intro && safe(() => G.story.intro.needed())) openScene(G.story.intro, toTerminal); else toTerminal(); break;
+    case 'go': S.fileDel = false; openFiles(); if (!S.slots.some(Boolean)) { useFile(file); enterGame(); } break;          // the very first time there is nothing to choose
     case 'continue': S.saved = undefined; resumeRun(); break;
-    case 'save': openSaves('save'); break;
-    case 'load': openSaves('load'); break;
+    case 'save': if (saveRun(slotKey())) { writeSave(); G.toast('Game saved'); sfx('item'); } else G.toast('Could not save'); break;
+    case 'load': S.saved = undefined; if (!resumeRun(slotKey())) toTerminal(); break;
     case 'savesBack': S.screen = S.savesFrom; S.menuSel = 0; S.menu = null; if (S.screen === 'terminal') toTerminal(); break;
-    case 'slot':
-      if (S.saveMode === 'load') { S.saved = undefined; if (!resumeRun(slotKey(it.n))) toTerminal(); break; }
-      if (!it.empty && S.confirm !== it.n) { S.confirm = it.n; break; }
-      S.confirm = 0; if (saveRun(slotKey(it.n))) { writeSave(); G.toast('Saved to slot ' + it.n); sfx('item'); } else G.toast('Could not save'); S.slots = SLOTS.map(n => peekRun(slotKey(n))); break;
+    case 'file':
+      if (!S.fileDel) { useFile(it.n); enterGame(); break; }
+      if (S.confirm !== it.n) { S.confirm = it.n; S.menu = null; break; }
+      deleteFile(it.n); readFiles(); S.fileDel = false; G.toast('Game ' + it.n + ' deleted'); break;
+    case 'fileDel': S.fileDel = !S.fileDel; S.confirm = 0; S.menu = null; if (S.fileDel) S.menuSel = Math.max(0, S.slots.findIndex(Boolean)); break;
     case 'savequit': saveRun(); writeSave(); G.music('menu'); G.musicIntensity(0); toTerminal(); break;
     case 'locker': S.lockFrom = S.screen; S.lockP = 0; fixLooks(); S.screen = 'locker'; S.menuSel = 0; S.menu = null; break;
     case 'lookRandom': dropSuit(S.lockP || 0); for (const k of ['head', 'body', 'color']) { const o = lookOpts(k).map((_, i) => i).filter(i => !lookLocked(k, i) && !(k === 'color' && colorTaken(S.lockP || 0, i))); if (o.length) save.looks[S.lockP || 0][k] = choice(o); } writeSave(); break;
@@ -1579,8 +1619,8 @@ function pauseInfo() {
 function endInfo() { return { floor: run.floor + 1, rooms: run.rooms, kills: run.kills, time: run.time, echoes: players.map(p => Math.floor(p.echoes)).join(' / '), coop: run.coop, vestigeBanked: run.vestigeBanked || 0, loop: run.loop, cause: run.cause || '', line: S.deathLine || '', depth: S.screen === 'win' ? run.depth : save.wins }; }
 function savesScreen(menu, info) {
   ctx.fillStyle = 'rgba(4,8,18,0.86)'; ctx.fillRect(0, 0, VW, VH); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#eaffff'; ctx.font = '700 38px Rajdhani, system-ui, sans-serif'; ctx.fillText(info.mode === 'options' ? 'OPTIONS' : info.mode === 'save' ? 'SAVE GAME' : 'LOAD GAME', VW / 2, 92);
-  ctx.fillStyle = 'rgba(190,220,235,0.7)'; ctx.font = '500 16px Rajdhani, system-ui, sans-serif'; ctx.fillText(info.mode === 'options' ? '' : info.mode === 'save' ? 'Saves are kept until you overwrite them. Saving mid-fight restarts that fight when you load.' : 'Loading never uses up a save.', VW / 2, 126);
+  ctx.fillStyle = '#eaffff'; ctx.font = '700 38px Rajdhani, system-ui, sans-serif'; ctx.fillText(info.mode === 'options' ? 'OPTIONS' : 'YOUR GAMES', VW / 2, 92);
+  ctx.fillStyle = 'rgba(190,220,235,0.7)'; ctx.font = '500 16px Rajdhani, system-ui, sans-serif'; ctx.fillText(info.mode === 'options' ? '' : 'Each game keeps its own unlocks, achievements, upgrades and robots.', VW / 2, 126);
   menu.items.forEach((it, i) => {
     const w = 520, h = it.kind === 'slot' ? 84 : 48, x = (VW - w) / 2, y = 164 + i * (info.mode === 'options' ? 58 : 98), on = i === S.menuSel; it.rect = { x, y, w, h };
     ctx.globalAlpha = it.enabled ? 1 : 0.4; ctx.fillStyle = on ? 'rgba(60,150,170,0.42)' : 'rgba(16,30,44,0.85)'; ctx.fillRect(x, y, w, h);
@@ -1594,7 +1634,7 @@ function ui(fn, ...a) { if (G.ui && G.ui[fn]) { ctx.save(); safe(() => G.ui[fn](
 function draw() {
   ctx.setTransform(K, 0, 0, K, 0, 0);
   ctx.fillStyle = '#05060a'; ctx.fillRect(0, 0, VW, VH);
-  const inGame = run && room && (S.screen === 'play' || S.screen === 'pause' || (S.screen === 'saves' && S.savesFrom === 'pause') || (S.screen === 'options' && S.optFrom === 'pause') || S.screen === 'log' || S.screen === 'dead' || S.screen === 'win');
+  const inGame = run && room && (S.screen === 'play' || S.screen === 'pause' || (S.screen === 'options' && S.optFrom === 'pause') || S.screen === 'log' || S.screen === 'dead' || S.screen === 'win');
   if (inGame) {
     drawWorld();
     if (G.light && G.light.post) { ctx.save(); safe(() => G.light.post(ctx, lightView())); ctx.restore(); }
@@ -1605,7 +1645,7 @@ function draw() {
   }
   if (S.screen === 'title') ui('title', S.t, S.menu || buildMenu());
   else if (S.screen === 'terminal') ui('terminal', S.t, S.menu || buildMenu(), { vestige: prof(S.coop ? S.upP : 0).vestige, vestiges: [save.vestige, save.p2.vestige], who: S.coop ? S.upP || 0 : 0, coop: S.coop, colors: lookColors(), loops: save.loops, bestFloor: save.bestFloor, wins: save.wins, kills: save.kills, playersLabel: S.coop ? '2 PLAYERS' : '1 PLAYER', pads: pads.length, progress: story('progress') });
-  else if (S.screen === 'saves') { const m = S.menu || buildMenu(), info = { mode: S.saveMode, inRun: S.savesFrom === 'pause', slots: S.slots }; if (!ui('saves', S.t, m, info)) savesScreen(m, info); }
+  else if (S.screen === 'saves') { const m = S.menu || buildMenu(), info = { mode: S.saveMode, inRun: false, slots: S.slots, deleting: !!S.fileDel }; if (!ui('saves', S.t, m, info)) savesScreen(m, info); }
   else if (S.screen === 'locker') ui('locker', S.t, S.menu || buildMenu(), { player: S.lockP || 0, coop: S.coop, looks: save.looks, lockedNext: nextLocked(), colors: lookColors(), keys: !pads.length ? ['Q', 'E'] : pads[0].xbox ? ['LB', 'RB'] : ['L1', 'R1'] });
   else if (S.screen === 'options') { const m = S.menu || buildMenu(), info = { inRun: S.optFrom === 'pause' }; if (!ui('options', S.t, m, info)) savesScreen(m, { mode: 'options' }); }
   else if (S.screen === 'log' && logCard) { ctx.save(); safe(() => G.story.logCard(ctx, logCard.log, Math.min(1, logCard.t * 4))); ctx.restore(); }
@@ -1632,6 +1672,6 @@ G.start = () => {
 };
 // debug/test hooks
 // Closing the window keeps progress and the automatic copy of the current loop.
-addEventListener('beforeunload', () => { writeSave(); if (run && room && (['play', 'pause', 'log'].includes(S.screen) || S.screen === 'saves' && S.savesFrom === 'pause' || S.screen === 'options' && S.optFrom === 'pause' || S.screen === 'locker' && S.lockFrom === 'pause')) saveRun(); });
-G._dbg = { openSaves, buildMenu, saveRun, resumeRun, peekRun, save, toTerminal, step(dt) { update(dt); }, render() { draw(); }, errs, win,  get run() { return run; }, get room() { return room; }, S, players, enemies, ebul, pbul, cam, newRun, enterRoom, startFloor, die, clearRoom, spawnBoss, keys, pressed, mouse };
+addEventListener('beforeunload', () => { writeSave(); if (run && room && (['play', 'pause', 'log'].includes(S.screen) || S.screen === 'options' && S.optFrom === 'pause' || S.screen === 'locker' && S.lockFrom === 'pause')) saveRun(); });
+G._dbg = { openFiles, useFile, deleteFile, fileInfo, get file() { return file; }, buildMenu, saveRun, resumeRun, peekRun, save, toTerminal, step(dt) { update(dt); }, render() { draw(); }, errs, win,  get run() { return run; }, get room() { return room; }, S, players, enemies, ebul, pbul, cam, newRun, enterRoom, startFloor, die, clearRoom, spawnBoss, keys, pressed, mouse };
 })();

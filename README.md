@@ -28,7 +28,8 @@ When a gun overheats, press fire again inside the bright window to Overclock it.
 
 ## Saving
 
-Pause and choose **Save game** at any time. There are three slots, and loading or dying never removes a save.
+Pause and choose **Save game** at any time. Loading or dying never removes a save.
+There are three separate games. Each keeps its own unlocks, so a new game starts with nothing, and deleting a game deletes its unlocks too.
 Saving mid-fight restarts that fight when you load. The game also keeps one automatic copy in case it closes unexpectedly.
 
 ## Desktop version (Windows .exe)

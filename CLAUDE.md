@@ -43,6 +43,7 @@ These are settled. Don't reopen them; build on them.
 - **Sound:** never chaotic, even when a room is. Few sounds at once, the important ones on top (danger to you first), many equal sounds merged into one, nothing harsh.
   **No horns of any kind.** No metal clinking that sounds like wind chimes: metal is low, dull and short. (Real wind chimes, meant as wind chimes, are fine.) The same goes for the trailer.
 - **Trailer:** a short movie in "Michael Bay style", with a 3D film look and no gameplay. A story without words, about 30 to 45 seconds; music is allowed.
+  It must look **realistic, like real machines in a film**; the drawings of the characters are only the basis.
   It stars Drifter and Duelist, **only in the trailer** (because they look cool): the game's own starters and brothers stay as they are. It does not have to wait for the finished game. See `docs/TRAILER.md`.
 - **Items theme:** *Mods* are pure upside. *Glitched Mods* have a strong upside and a catch. *Faults* are temporary problems.
   They are bought in the *Mod Shop*. All player-facing words come from `G.TERMS`.
@@ -50,7 +51,9 @@ These are settled. Don't reopen them; build on them.
   (enemy bullets, health drops). `tools/coop-fairness.js` checks this.
 - **Story:** light and fun, with a clear goal the players are trying to reach. Not deep or heavy. The two heroes are **two brother robots**
   (both guys) made by the same **mother bot**, Tally.
-- **Saving:** manual saves in slots. Loading or dying never deletes a save. (There is also a hidden crash backup.)
+- **Saving:** three separate games. **Everything unlocked belongs to that game only** (characters, achievements, items, upgrades, robots, story);
+  a new game starts with nothing, and deleting a game deletes its unlocks. Only the options belong to the PC. Each game has one loop saved by hand
+  (loading or dying never deletes it) and a hidden crash backup.
 - **Achievements** unlock new items and new characters.
 - **Delivery:** a Windows .exe. It must not crash, and it must load fast (the owner has had trouble with load times). The trailer is separate and never ships in the game.
 
@@ -74,7 +77,7 @@ Or open `index.html` in a browser. The tools need Playwright (preinstalled in Cl
 |---|---|
 | `playthrough.js <coop> <runs>` | Full loops by a bot: crashes, stalls, bad numbers |
 | `aim.js` | Auto-aim, manual override, fire and alt-fire buttons |
-| `saves.js`, `slots.js` | Automatic backup, damaged saves, the three manual slots |
+| `saves.js`, `slots.js` | Automatic backup, damaged saves, the three separate games and deleting one |
 | `intro.js` | The studio intro plays, ends on the title, can be skipped, never blocks the game |
 | `vault.js` | Vaulting low boxes, never crossing tall ones |
 | `coop-doors.js` | The partner is brought along through doors |
