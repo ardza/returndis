@@ -2115,14 +2115,10 @@
     for (const l of wrap(ctx, 'Dash into low cover to vault it. Hold interact by a downed partner to revive.', w - 32, 11, 600)) {
       txt(ctx, l, x + 16, oy + 8, 11, C.dim, 'left', 600); oy += 14;
     }
-    oy += 4;
-    const ocl = wrap(ctx, 'Overheated? Tap fire again inside the bright window to OVERCLOCK.', w - 52, 12, 600);
-    const obh = 10 + ocl.length * 15;
-    chamfer(ctx, x + 16, oy, w - 32, obh, 5);
-    ctx.fillStyle = A(C.gold, 0.12); ctx.fill();
-    ctx.strokeStyle = A(C.gold, 0.4); ctx.lineWidth = 1; ctx.stroke();
-    ocl.forEach((l, i) => txt(ctx, l, x + 26, oy + 17 + i * 15, 12, '#ffe7ad', 'left', 600));
-    oy += obh + 8;
+    for (const l of wrap(ctx, 'Gun overheated? Tap fire again inside the bright window to overclock it.', w - 32, 11, 600)) {
+      txt(ctx, l, x + 16, oy + 8, 11, C.dim, 'left', 600); oy += 14;
+    }
+    oy += 8;
     // P2 keyboard
     txt(ctx, 'P2 ON KEYBOARD', x + 16, oy + 10, 11, C.p2, 'left', 700, 2);
     txt(ctx, 'auto-aim', x + w - 16, oy + 10, 11, C.dim, 'right', 600, 1);
