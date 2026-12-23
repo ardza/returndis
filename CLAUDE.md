@@ -44,6 +44,8 @@ These are settled. Don't reopen them; build on them.
   The suit stays on until the game is closed or that player changes robots.
 - **Character sheet (after the trailer, once the characters are finished):** a glossary *outside* the game with every character, head, body and item, and what unlocks each.
 - **Co-op is separate:** each player has their own echoes, vestige, upgrades, gun mastery, Faults, rebuilds and their own copy of every item on the ground.
+  **Guns are the exception:** in couch play two *different* guns appear side by side and each belongs to whoever takes it, so the brothers don't end up with the same gun.
+  The old gun stays on the floor for either player, so they can trade.
   A pickup pays both players in full, so nobody races for it. **Only character unlocks (and the achievement list) are shared.**
 - **Start-up:** the Ardza Studios intro (rocket launch, `src/intro.js`, the owner's own, with its "dark" sound) plays first; any button skips it. Then the main menu, which is a gently animated workshop scene.
 - **Options menu** instead of an aim setting: aiming is always automatic with manual override, so it needs no switch.
