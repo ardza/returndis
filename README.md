@@ -19,7 +19,8 @@ It is plain JavaScript and Canvas: no build step, and all art and sound are made
 | Dash, vault low cover | Space or Shift | Cross or Circle / A or B | `.` or Right Shift |
 | Melee (cuts bullets) | V or middle click | Square / X when nothing is near | K |
 | Interact, or hold to revive your partner | F | Square / X when something is near | Enter |
-| Use gadget (a one-use ability you found) | Q | Triangle / Y | L |
+| Use a gadget (one-use abilities you found, up to four, one per slot) | 1 2 3 4 | D-pad up, right, down, left | 7 8 9 0 |
+| Quick gadget (the first one you have, without letting go of the stick) | Q | Triangle / Y | L |
 | Pause | Esc | Options / Menu | Esc |
 
 When a gun overheats, press fire again inside the bright window to Overclock it.

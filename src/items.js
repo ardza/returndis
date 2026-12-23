@@ -456,7 +456,7 @@
   };
 
   // =====================================================================
-  // CONSUMABLES — single-use gadgets, one carried at a time
+  // CONSUMABLES — single-use gadgets, up to four carried, one per slot
   // =====================================================================
   const C = G.CONSUMABLES;
 

@@ -94,7 +94,17 @@
   }
 
   // ---------------------------------------------------------------- cast
+  // each brother wears what that player picked in the Robot Locker; in solo play Two never copies One's color
+  const lookOf = (i) => {
+    const k = (Array.isArray(G.save && G.save.looks) ? G.save.looks : [])[i], int = (v, d) => (Number.isInteger(v) && v >= 0 ? v : d);
+    const l = { head: int(k && k.head, i), body: int(k && k.body, i), color: int(k && k.color, i) };
+    const n = (G.art && G.art.LOOKS && G.art.LOOKS.color || []).length;
+    if (i && n > 1 && l.color === lookOf(0).color) l.color = (l.color + 1) % n;
+    return l;
+  };
   const heroCol = (i) => {
+    const pick = ((G.art && G.art.LOOKS && G.art.LOOKS.color) || [])[lookOf(i).color];
+    if (pick && typeof pick.ui === 'string' && pick.ui[0] === '#') return pick.ui;
     const p = G.players && G.players[i];
     return (p && typeof p.color === 'string' && p.color[0] === '#' && p.color) || (i ? '#9dff7a' : '#7ff7ff');
   };
@@ -996,8 +1006,48 @@
     if (o.bag) ctx.fillRect(7, -10, 8, 9);
     ctx.restore();
   }
+  // The brothers themselves: the real robots from hero.js, one stand-in player object each so their springs and steps carry on
+  // from frame to frame. (x, y) is the ground between the feet. o.aim = where he faces (0 right, PI/2 toward us),
+  // o.pose = 'ride' (one hand up on the line), 'sit' or 'leap' (o.k = 0..1), o.move = legs follow x, o.tint / o.dim = scene light.
+  const BRO = [0, 1].map((id) => ({ id, x: 0, y: 0, vx: 0, vy: 0, aim: 0, look: null, color: '#fff', sinceFire: 9, meleeCd: 0, dashT: 0, inv: 0, hurtT: 0, shield: 0, z: 0, landT: 0, downed: false, trail: [], r: 10 }));
+  const broArt = [null, null];
+  let broBad = false;
   function robot(ctx, x, y, s, col, o) {
-    // salvage robot: dark body, colored edge light. The brothers share a square-jawed head; ONE has a straight aerial, TWO a bent one.
+    o = o || {};
+    const i = o.two ? 1 : 0, a = o.alpha == null ? 1 : o.alpha;
+    if (a <= 0) return;
+    if (!broBad && G.art && typeof G.art.drawPlayer === 'function') {
+      try { realRobot(ctx, i, x, y, s, o, a); light(ctx, x, y - 34 * s, 24 * s, col, 0.14 * a); return; } catch (err) { broBad = true; warn(err); }
+    }
+    ctx.save(); ctx.globalAlpha *= a; lineRobot(ctx, x, y, s, col, o); ctx.restore();
+  }
+  function realRobot(ctx, i, x, y, s, o, a) {
+    const p = BRO[i], t = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000, dt = clamp(t - (p.t || 0), 0, 0.05), k = o.k == null ? 0.5 : o.k, dir = o.flip ? -1 : 1;
+    p.t = t;
+    const nx = x / s, ny = y / s - 11, vx = o.move && dt > 0.001 ? clamp((nx - p.x) / dt, -300, 300) : 0;
+    p.vx = o.move ? lerp(p.vx, vx, 0.3) : 0; p.x = nx; p.y = ny;
+    p.look = lookOf(i); p.color = heroCol(i); p.aim = o.aim != null ? o.aim : o.flip ? Math.PI - 0.85 : 0.85;
+    p.vault = o.pose === 'ride' ? { k: 0.42 + Math.sin(t * 1.7 + i * 2) * 0.07, dx: dir, dy: 0, style: 'hurdle', side: dir }
+      : o.pose === 'sit' ? { k: 0.5 + Math.sin(t * 0.9 + i) * 0.02, dx: dir, dy: 0.5, style: 'slide', side: i ? -1 : 1 }
+      : o.pose === 'leap' && k > 0 && k < 1 ? { k, dx: dir, dy: 0, style: 'hurdle', side: dir } : null;
+    // painted on his own little canvas first, so the scene's light can fall on him and nothing else
+    const m = ctx.getTransform ? ctx.getTransform() : { a: 1, b: 0 }, q = clamp(s * Math.hypot(m.a, m.b), 1, 9), W0 = 112, H0 = 92, w = Math.ceil(W0 * q), h = Math.ceil(H0 * q);
+    const c = broArt[i] || (broArt[i] = document.createElement('canvas'));
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    const g = c.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, w, h);
+    g.setTransform(q, 0, 0, q, (W0 / 2 - nx) * q, (H0 - 26 - ny) * q);
+    g.save(); G.art.drawPlayer(g, p, t); g.restore();
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-atop';
+    if (o.tint) { g.fillStyle = A(o.tint, o.dim == null ? 0.22 : o.dim); g.fillRect(0, 0, w, h); }
+    const sh = g.createLinearGradient(0, h * 0.35, 0, h * 0.85); sh.addColorStop(0, 'rgba(8,6,18,0)'); sh.addColorStop(1, 'rgba(8,6,18,0.34)'); g.fillStyle = sh; g.fillRect(0, 0, w, h);
+    ctx.save(); ctx.globalAlpha *= a;
+    if (o.pose !== 'ride' && !o.noShadow) { ctx.fillStyle = 'rgba(0,0,0,0.38)'; ctx.beginPath(); ctx.ellipse(x, (o.ground || y) - s * 0.5, 13 * s, 3.6 * s, 0, 0, TAU); ctx.fill(); }
+    ctx.drawImage(c, x - W0 / 2 * s, y - (H0 - 15) * s, W0 * s, H0 * s);
+    ctx.restore();
+  }
+  function lineRobot(ctx, x, y, s, col, o) {
+    // plain fallback when hero.js cannot draw. Salvage robot: dark body, colored edge light. The brothers share a square-jawed head; ONE has a straight aerial, TWO a bent one.
     o = o || {};
     const body = o.body || '#0b131c', two = !!o.two;
     ctx.save(); ctx.translate(x, y); ctx.scale(s * (o.flip ? -1 : 1), s); ctx.rotate(o.rot || 0);
@@ -1111,20 +1161,19 @@
   function terminal(ctx, x, y, s, t, o) {
     // Tally's cabinet; (x, y) is the middle of its base
     o = o || {};
-    const col = o.col || C.p1;
+    const col = '#a9b8ff', body = '#141c30';      // Mom looks the same wherever she is drawn, and matches her radio portrait
     ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
     ctx.lineJoin = 'round'; ctx.lineWidth = 2.5;
-    ctx.fillStyle = o.body || '#0b1620'; ctx.strokeStyle = A(col, 0.7);
+    ctx.fillStyle = body; ctx.strokeStyle = A(col, 0.7);
     ctx.beginPath(); ctx.moveTo(-62, 0); ctx.lineTo(-52, -78); ctx.lineTo(52, -78); ctx.lineTo(62, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.fillStyle = A(col, 0.28); for (let r = 0; r < 3; r++) for (let i = 0; i < 8; i++) ctx.fillRect(-41 + i * 10.6 - r, -58 + r * 11, 7.4, 6.4);
     ctx.fillStyle = A(C.gold, 0.8); ctx.fillRect(36, -18, 9, 5); ctx.fillStyle = A(C.danger, 0.8); ctx.fillRect(-45, -18, 9, 5);
-    ctx.fillStyle = o.body || '#0b1620';
+    ctx.fillStyle = body;
     ctx.beginPath(); ctx.moveTo(-60, -86); ctx.lineTo(-54, -178); ctx.lineTo(54, -178); ctx.lineTo(60, -86); ctx.closePath(); ctx.fill(); ctx.stroke();
     const g = ctx.createRadialGradient(0, -132, 4, 0, -132, 62);
     g.addColorStop(0, A(col, o.dim ? 0.25 : 0.6)); g.addColorStop(1, A(col, o.dim ? 0.06 : 0.16));
     ctx.fillStyle = '#041018'; ctx.fillRect(-46, -170, 92, 76); ctx.fillStyle = g; ctx.fillRect(-46, -170, 92, 76);
     tallyFace(ctx, 0, -132, 58, o.dim ? A(col, 0.8) : '#eaffff', t, { talk: o.talk == null ? 0.5 : o.talk, rest: o.rest });
-    if (o.crack) { ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(46, -168); ctx.lineTo(26, -150); ctx.lineTo(32, -138); ctx.lineTo(8, -118); ctx.moveTo(26, -150); ctx.lineTo(10, -156); ctx.stroke(); }
     ctx.fillStyle = 'rgba(0,0,0,0.16)'; for (let i = -168; i < -95; i += 4) ctx.fillRect(-46, i, 92, 1.4);
     ctx.strokeStyle = A(col, 0.5); ctx.lineWidth = 2; ctx.strokeRect(-46, -170, 92, 76);
     ctx.beginPath(); ctx.moveTo(40, -178); ctx.lineTo(50, -204); ctx.stroke(); ctx.beginPath(); ctx.arc(51, -207, 4, 0, TAU); ctx.fillStyle = Math.sin(t * 4) > 0 ? C.gold : A(C.gold, 0.35); ctx.fill();
@@ -1292,13 +1341,13 @@
         g.strokeStyle = 'rgba(120,160,190,0.14)'; g.lineWidth = 2; for (let y = 56; y < 490; y += 24) { g.beginPath(); g.moveTo(418, y); g.lineTo(542, y); g.stroke(); }
         g.fillStyle = '#04060b'; g.fillRect(0, 0, VW, 50);
       });
-      const cols = [heroCol(0), heroCol(1)], go = smooth(t / 5), ys = [lerp(96, 176, go), lerp(120, 218, go)];
+      const cols = [heroCol(0), heroCol(1)], go = smooth(t / 5), ys = [lerp(200, 296, go), lerp(100, 160, go)];
       cols.forEach((c, i) => {
         const x = i ? 507 : 453, y = ys[i] + Math.sin(t * 2 + i) * 2;
         ctx.strokeStyle = A(c, 0.28); ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(x, 40); ctx.lineTo(x, 498); ctx.stroke();
         ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, 40); ctx.lineTo(x, 498); ctx.stroke();
         light(ctx, x, y, 90, c, 0.3);
-        robot(ctx, x + (i ? 5 : -5), y + 30, 1.5, c, { climb: 1, two: i, flip: !i });
+        robot(ctx, x + (i ? -12 : 12), y + 56, 2, c, { climb: 1, pose: 'ride', two: i, flip: i, tint: i ? '#1f6a50' : '#8a5a20', dim: 0.16 });
       });
       bands.forEach(([y0, y1, , col], b) => {
         const cx = b === 1 ? 700 : 260, cy = (y0 + y1) / 2 + 6, a = clamp((t - 0.5 - b * 0.7) * 2.2);
@@ -1327,9 +1376,9 @@
       const op = ease(t / 6) * (o && o.open != null ? o.open : 1);
       light(ctx, 480, 240, 400, '#ff9ae8', 0.24 + 0.1 * Math.sin(t)); light(ctx, 480, 240, 150, '#fff0c0', 0.75 * op);
       rings(ctx, 480, 240, 180, t * 2.2, '#c77dff', 6, op);
-      if (o && o.tally) { terminal(ctx, 480, 320, 0.62, t, { talk: 0.8, crack: 1, col: '#cfa6ff' }); }
+      if (o && o.tally) { terminal(ctx, 480, 320, 0.62, t, { talk: 0.8 }); }
       else { const kb = Math.sin(t * 1.6) * 5; light(ctx, 480, 240 + kb, 90, C.gold, 0.9); hourKey(ctx, 480, 236 + kb, 1.7, '#4a2c0c'); }
-      [0, 1].forEach((i) => robot(ctx, i ? 640 : 318, 470, 2.2, heroCol(i), { two: i, flip: i, reach: 0.6 }));
+      [0, 1].forEach((i) => robot(ctx, i ? 668 : 292, 470, 2.7, heroCol(i), { two: i, flip: i, reach: 0.6, tint: '#b070ff' }));
       motes(ctx, t, 50, '#ffd6f4', { x0: 200, w: 560, y0: 420, y1: 20, a: 0.9 });
     },
     clock613(ctx, t) {
@@ -1365,7 +1414,7 @@
       ctx.strokeStyle = '#2c2a3e'; ctx.lineWidth = 2; for (let i = 0; i < 6; i++) { const x = 460 + i * 26 + t * 14, y = 170 + Math.sin(i * 2) * 20, w = 5 + Math.sin(t * 7 + i) * 3; ctx.beginPath(); ctx.moveTo(x - 7, y - w); ctx.quadraticCurveTo(x - 3, y - 3, x, y); ctx.quadraticCurveTo(x + 3, y - 3, x + 7, y - w); ctx.stroke(); }
       // the whole town out in the square, hands up
       for (let i = 0; i < 22; i++) { const x = 150 + i * 31 + (i * 37 % 13), jump = Math.max(0, Math.sin(t * 5 + i * 1.9)) * 9; person(ctx, x, 462 + (i * 29 % 22) - jump, 1 + (i % 3) * 0.12, ['#1b1826', '#241f33', '#17141f'][i % 3], { hat: i % 4 === 0, arm: 1.1 + Math.sin(t * 6 + i) * 0.3, arm2: i % 3 ? 1.2 : null }); }
-      [0, 1].forEach((i) => robot(ctx, i ? 548 : 500, 484, 1.55, heroCol(i), { two: i, flip: i, body: '#1a2430' }));
+      [0, 1].forEach((i) => { const k = clamp(((t * 0.62 + i * 0.45) % 1) / 0.5); robot(ctx, i ? 556 : 444, 474 - Math.sin(k * Math.PI) * 34, 2.3, heroCol(i), { two: i, flip: i, body: '#1a2430', pose: 'leap', k, ground: 474, tint: '#ffd9a0', dim: 0.12 }); });
       for (let i = 0; i < 40; i++) { const f = (i * 0.618) % 1, l = (t * 0.16 + f * 5) % 1; ctx.fillStyle = [C.gold, C.danger, C.p1, C.p2][i % 4]; ctx.save(); ctx.translate((f * 1213 + i * 31) % VW, l * 480 - 10); ctx.rotate(t * 3 + i); ctx.fillRect(-3, -1.5, 6, 3); ctx.restore(); }
     },
     waking(ctx, t) {
@@ -1375,7 +1424,7 @@
       light(ctx, 440, 250, 330 * lit + 60, '#ffd98a', 0.22 + lit * 0.4, 0.5);
       partsRow(ctx, t);
       for (const [x, f] of [[180, 0], [214, 1], [760, 0], [806, 1]]) person(ctx, x, 444, 1, '#010304', { flip: f, hat: x % 4 === 0, arm: 1.2 });
-      [0, 1].forEach((i) => robot(ctx, i ? 548 : 412, 452, 1.7, heroCol(i), { two: i, flip: !i }));
+      [0, 1].forEach((i) => robot(ctx, i ? 566 : 394, 464, 2.4, heroCol(i), { two: i, flip: i, aim: i ? -2.2 : -0.9, tint: '#1f7a66' }));
       motes(ctx, t, 34, '#8fffc8', { y0: 450, y1: 80, a: 0.6 });
     },
     cavern(ctx) {
@@ -1407,8 +1456,8 @@
       const lx = 480 + Math.sin(t * 0.5) * (old ? 90 : 160), ly = 240 + Math.cos(t * 0.7) * 30;
       ctx.save(); ctx.globalCompositeOperation = 'multiply'; const g = ctx.createRadialGradient(lx, ly, 60, lx, ly, old ? 430 : 620); g.addColorStop(0, '#fff6dc'); g.addColorStop(1, old ? '#0a1014' : '#26323c'); ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH); ctx.restore();
       light(ctx, lx, ly, 300, '#ffd98a', 0.28);
-      if (old) { person(ctx, 150, 505, 3.4, '#05090a', { hat: 1, arm: 0.55 }); [0, 1].forEach((i) => robot(ctx, i ? 860 : 780, 505, 2.6, heroCol(i), { two: i, flip: 1 })); }
-      else { person(ctx, 128, 505, 3.2, '#070c11', { hat: 1, arm: 0.9 }); person(ctx, 850, 505, 3.1, '#070c11', { flip: 1, arm: 1.0 }); robot(ctx, 758, 505, 2.7, heroCol(0), { flip: 1, reach: 1 }); robot(ctx, 236, 505, 2.5, heroCol(1), { two: 1, reach: 0.8 }); }
+      if (old) { person(ctx, 150, 505, 3.4, '#05090a', { hat: 1, arm: 0.55 }); [0, 1].forEach((i) => robot(ctx, i ? 868 : 760, 476, 2.9, heroCol(i), { two: i, flip: 1, tint: '#0a1a18', dim: 0.4 })); }
+      else { person(ctx, 128, 505, 3.2, '#070c11', { hat: 1, arm: 0.9 }); person(ctx, 850, 505, 3.1, '#070c11', { flip: 1, arm: 1.0 }); robot(ctx, 650, 476, 2.9, heroCol(0), { flip: 1, reach: 1, tint: '#ffd98a', dim: 0.1 }); robot(ctx, 322, 476, 2.6, heroCol(1), { two: 1, reach: 0.8, tint: '#ffd98a', dim: 0.1 }); }
     },
     launch(ctx, t, o) {
       const ghost = o && o.ghost;
@@ -1431,7 +1480,7 @@
       ship(ctx, 480 + sh, y, 0.92, -0.05, { rim: '#ffe2a8', body: '#2a2a3a', top: '#6a6478', fin: '#38344a', lit: 1, patches: 9, win: '#fff0c0' });
       ctx.restore();
       if (!ghost && t > 1) for (let i = 0; i < 60; i++) { const f = (i * 0.618) % 1, l = (t * 0.7 + f * 9) % 1, dir = i % 2 ? 1 : -1; ctx.fillStyle = A(i % 3 ? '#ffcf80' : '#fff6dc', (1 - l) * 0.8); ctx.fillRect(480 + dir * (60 + l * 470 * (0.4 + f)), 412 - Math.sin(l * Math.PI) * 60 * f, 3 + f * 5, 2 + f * 3); }
-      if (ghost) [0, 1].forEach((i) => robot(ctx, i ? 236 : 176, 480, 2.3, heroCol(i), { two: i, reach: i ? 0 : 1 }));
+      if (ghost) [0, 1].forEach((i) => robot(ctx, i ? 252 : 156, 472, 2.7, heroCol(i), { two: i, reach: i ? 0 : 1, aim: -0.7, tint: '#ff9a5a' }));
     },
     list(ctx, t) {
       ART.cavern(ctx);
@@ -1443,7 +1492,7 @@
       ctx.save(); ctx.translate(760, 330); ctx.rotate(0.05); ctx.fillStyle = '#f2e6c4'; ctx.fillRect(-52, -78, 104, 150); ctx.fillStyle = 'rgba(40,26,10,0.75)';
       for (let i = 0; i < 8; i++) { ctx.fillRect(-26, -58 + i * 16, 56 - (i * 17) % 24, 2.4); if (i < 7) { ctx.strokeStyle = '#2f8f5a'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(-42, -58 + i * 16); ctx.lineTo(-38, -54 + i * 16); ctx.lineTo(-31, -63 + i * 16); ctx.stroke(); } } ctx.restore();
       person(ctx, 690, 468, 2.6, '#020506', { arm: 0.5 }); person(ctx, 178, 468, 2.4, '#020506', { hat: 1, arm: 1.6 });
-      [0, 1].forEach((i) => robot(ctx, i ? 372 : 288, 470, 2.3, heroCol(i), { two: i, reach: i }));
+      [0, 1].forEach((i) => robot(ctx, i ? 396 : 292, 472, 2.6, heroCol(i), { two: i, reach: i, tint: '#1f7a66' }));
     },
     boarding(ctx, t) {
       layer(ctx, 'board', (g) => {
@@ -1458,6 +1507,8 @@
       for (let i = 0; i < 16; i++) { const q = (i / 16 + t * 0.018) % 1, bob = Math.abs(Math.sin(t * 5 + i)) * 2.5; let x, y; if (q < 0.7) { x = lerp(80, 752, q / 0.7); y = 456; } else { const k = (q - 0.7) / 0.3; x = lerp(752, 590, k); y = lerp(446, 334, k); } person(ctx, x, y - bob, 1.12 - (q > 0.7 ? (q - 0.7) * 1.2 : 0), '#07060c', { bag: q < 0.7, hat: i % 3 === 0, flip: q > 0.7 }); }
       // Harlan's four bags
       person(ctx, 860, 462, 1.5, '#07060c', { hat: 1, flip: 1, arm: 1.3, arm2: 1.3 }); ctx.fillStyle = '#07060c'; ctx.fillRect(826, 446, 20, 16); ctx.fillRect(830, 430, 15, 16); ctx.fillRect(880, 444, 26, 18); ctx.fillRect(884, 428, 16, 16);
+      // the brothers come running in last, then stop to look up at her
+      [0, 1].forEach((i) => { const e = ease((t - 0.4 - i * 0.35) / 2.6); robot(ctx, lerp(-90, i ? 236 : 340, e), 474, 2.5, heroCol(i), { two: i, move: 1, aim: e > 0.985 ? -0.75 : 0.12, tint: '#ff9f77', dim: 0.16 }); });
       partsRow(ctx, t);
     },
     alone(ctx, t) {
@@ -1470,8 +1521,8 @@
       });
       rings(ctx, 480, 260, 190, t * 1.2, '#8f63d8', 5, 0.06);
       light(ctx, 480, 250, 300, '#b48cff', 0.34);
-      terminal(ctx, 480, 400, 1.02, t, { talk: 0.9, crack: 1, col: '#cfa6ff', body: '#120c22' });
-      ctx.save(); ctx.globalAlpha = 0.25; ctx.translate(0, 806); ctx.scale(1, -1); terminal(ctx, 480, 402, 1.02, t, { talk: 0.9, crack: 1, col: '#cfa6ff', body: '#120c22', dim: 1 }); ctx.restore();
+      terminal(ctx, 480, 400, 1.02, t, { talk: 0.9 });
+      ctx.save(); ctx.globalAlpha = 0.25; ctx.translate(0, 806); ctx.scale(1, -1); terminal(ctx, 480, 402, 1.02, t, { talk: 0.9, dim: 1 }); ctx.restore();
       ctx.strokeStyle = 'rgba(180,140,255,0.4)'; ctx.lineWidth = 2; for (let i = 0; i < 4; i++) { const q = (t * 0.22 + i / 4) % 1; ctx.globalAlpha = 1 - q; ctx.beginPath(); ctx.ellipse(480, 404, 60 + q * 380, 8 + q * 44, 0, 0, TAU); ctx.stroke(); } ctx.globalAlpha = 1;
       const n = Math.floor(clamp(t / 6) * 406); txt(ctx, n + ' / 406 CLEAR', 480, 60, 20, A('#e6d4ff', 0.9), 'center', 700, 4);
     },
@@ -1492,7 +1543,7 @@
         ctx.fillStyle = A(l < 0.5 ? '#ffd98a' : cols[side], Math.sin(l * Math.PI) * 0.95); const z = 2 + f * 2.4; ctx.fillRect(x, y, z, z);
       }
       ctx.restore();
-      cols.forEach((c, i) => { light(ctx, i ? 556 : 404, 390, 150, c, 0.38); robot(ctx, i ? 556 : 404, 444, 3, c, { two: i, flip: i, reach: 0.5 }); });
+      cols.forEach((c, i) => { light(ctx, i ? 556 : 404, 390, 150, c, 0.38); robot(ctx, i ? 556 : 404, 449, 3.1, c, { two: i, flip: i, reach: 0.5, alpha: clamp((t - 0.4 - i * 1.5) / 1.1), tint: '#ffd98a', dim: 0.1 }); });
       // odds and ends floating in: kettle, bicycle wheel, piano keys
       ctx.strokeStyle = '#ffe2a8'; ctx.lineWidth = 2.5; const b = (p) => Math.sin(t * 1.4 + p) * 6;
       ctx.save(); ctx.translate(268, 356 + b(0)); ctx.beginPath(); ctx.moveTo(-18, 14); ctx.lineTo(-14, -12); ctx.lineTo(14, -12); ctx.lineTo(18, 14); ctx.closePath(); ctx.moveTo(17, 4); ctx.lineTo(30, -8); ctx.moveTo(-12, -14); ctx.quadraticCurveTo(0, -36, 12, -14); ctx.stroke(); ctx.restore();
@@ -1513,7 +1564,7 @@
       light(ctx, 480, y, 380, '#ffe0a0', 0.35, 0.5);
       for (let i = 0; i < 9; i++) person(ctx, 420 + i * 16, y - 77 + Math.pow((i - 1) / 8, 2) * 14, 0.42, '#05070c', { arm: 1.2 + Math.sin(t * 5 + i) * 0.4 });
       const go = smooth(t / 7);
-      [0, 1].forEach((i) => { const x = i ? 507 : 453, ry = lerp(y + 110, 400, go) + i * 14; ctx.strokeStyle = A(heroCol(i), 0.3); ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(x, y + 56); ctx.lineTo(x, 450); ctx.stroke(); ctx.strokeStyle = heroCol(i); ctx.lineWidth = 2; ctx.stroke(); robot(ctx, x + (i ? 4 : -4), ry, 1.35, heroCol(i), { climb: 1, two: i, flip: !i }); });
+      [0, 1].forEach((i) => { const x = i ? 540 : 420, ry = lerp(y + 140, 376, go) + (i ? 0 : 50); ctx.strokeStyle = A(heroCol(i), 0.3); ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(x, y + 56); ctx.lineTo(x, 450); ctx.stroke(); ctx.strokeStyle = heroCol(i); ctx.lineWidth = 2; ctx.stroke(); robot(ctx, x + (i ? -13 : 13), ry, 2.1, heroCol(i), { climb: 1, pose: 'ride', two: i, flip: i, tint: '#ffd9a0', dim: 0.12 }); });
     },
     climb(ctx, t) {
       layer(ctx, 'climb', (g) => {
@@ -1525,8 +1576,8 @@
       const y = lerp(372, 300, smooth(t / 8)), sw = Math.sin(t * 1.3) * 0.04;
       ctx.save(); ctx.translate(480, 0); ctx.rotate(sw); ctx.translate(-480, 0);
       [0, 1].forEach((i) => { const x = i ? 590 : 370; ctx.strokeStyle = heroCol(i); ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(x, -40); ctx.lineTo(x, y + 60); ctx.moveTo(x, y - 20); ctx.lineTo(i ? 530 : 430, y - 62); ctx.stroke(); });
-      terminal(ctx, 480, y + 66, 0.8, t, { talk: 1, crack: 1 });
-      [0, 1].forEach((i) => robot(ctx, i ? 598 : 362, y + 72, 2.3, heroCol(i), { climb: 1, two: i, flip: i === 0 }));
+      terminal(ctx, 480, y + 66, 0.8, t, { talk: 1 });
+      [0, 1].forEach((i) => robot(ctx, i ? 606 : 354, y + 92, 2.8, heroCol(i), { climb: 1, pose: 'ride', two: i, flip: i === 0, tint: '#ffe9b0', dim: 0.12 }));
       ctx.restore();
       motes(ctx, t, 50, '#ffe9b0', { x0: 260, w: 440, y0: 520, y1: -20, a: 0.8 });
     },
@@ -1544,9 +1595,9 @@
           for (let i = 0; i < 16; i++) { const a = r() * TAU, d = Math.sqrt(r()) * 58 * s, px = x + Math.cos(a) * d, py = y - 104 * s + Math.sin(a) * d * 0.72; g.fillStyle = '#8a3a9a'; g.beginPath(); g.arc(px, py, 4.6 * s, 0, TAU); g.fill(); g.fillStyle = 'rgba(255,220,255,0.7)'; g.fillRect(px - 2 * s, py - 2 * s, 1.6 * s, 1.6 * s); }
         }
       });
-      terminal(ctx, 610, 470, 0.72, t, { talk: 0.8, col: C.p1, body: '#1a2a36' });
+      terminal(ctx, 610, 470, 0.72, t, { talk: 0.8 });
       ctx.fillStyle = '#8a3a9a'; ctx.beginPath(); ctx.arc(600, 337, 5, 0, TAU); ctx.fill();
-      [0, 1].forEach((i) => robot(ctx, i ? 722 : 500, 474, 2, heroCol(i), { sit: 1, two: i, flip: i, body: '#1c2a36' }));
+      [0, 1].forEach((i) => robot(ctx, i ? 730 : 486, 474, 2.7, heroCol(i), { sit: 1, pose: 'sit', two: i, flip: i, body: '#1c2a36', tint: '#ffe0b0', dim: 0.1 }));
       for (const [x, s, o] of [[330, 1.3, { hat: 1, arm: 1.2 }], [372, 1.25, { arm: 0.6, flip: 1 }], [150, 1.1, { bag: 1 }], [196, 1.1, { hat: 1 }], [800, 1.35, { arm: 1.5 + Math.sin(t * 3) * 0.2 }]]) person(ctx, x, 460, s, '#14241c', o);
       for (let i = 0; i < 16; i++) { const f = (i * 0.618) % 1, l = (t * 0.07 + f) % 1; ctx.fillStyle = 'rgba(255,240,250,0.8)'; ctx.fillRect((f * 1500 + l * 220) % VW, 200 + l * 270, 3, 2); }
     },
@@ -1581,7 +1632,7 @@
         ctx.strokeStyle = done ? '#bff4ff' : '#c79bff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.stroke(); light(ctx, x, y, r * 1.5, done ? '#8fe8ff' : '#a040ff', 0.2);
         if (s > 0.55) { ctx.globalAlpha = clamp((s - 0.5) * 3); txt(ctx, done ? 'TUESDAY' : 'MONDAY  6:12', x, y + r + 24, 13, done ? '#bff4ff' : '#d9b8ff', 'center', 700, 2); ctx.globalAlpha = 1; }
       }
-      [0, 1].forEach((i) => robot(ctx, i ? 530 : 430, 476, 2.2, heroCol(i), { two: i, flip: i })); terminal(ctx, 330, 480, 0.45, t, { talk: 0.7 });
+      [0, 1].forEach((i) => robot(ctx, i ? 322 : 92, 474, 2.7, heroCol(i), { two: i, flip: i, tint: '#6a5ad0' })); terminal(ctx, 207, 474, 0.62, t, { talk: 0.7 });
     },
   };
   const NAMES = [

@@ -497,20 +497,12 @@
     chamfer(ctx, cx, cy, cw, 20, 5);
     ctx.fillStyle = 'rgba(255,255,255,0.04)';
     ctx.fill();
-    const cons = p.consumable;
-    ctx.strokeStyle = cons ? A(cons.color || C.gold, 0.7) : 'rgba(255,255,255,0.12)';
+    const have = (p.gadgets || []).filter((g) => g && g.id), full = have.length === 4;
+    ctx.strokeStyle = have.length ? A(full ? C.gold : col, 0.6) : 'rgba(255,255,255,0.12)';
     ctx.lineWidth = 1;
     ctx.stroke();
-    if (cons) {
-      const cc = cons.color || C.gold;
-      const ref = cons.id ? { kind: 'consumable', id: cons.id } : findByName(cons.name);
-      if (!(ref && icon(ctx, cx + 10, cy + 10, 16, ref, t))) {
-        glowAt(ctx, cc, cx + 10, cy + 10, 4, 0.5);
-        ctx.beginPath(); ctx.moveTo(cx + 10, cy + 4); ctx.lineTo(cx + 15, cy + 10); ctx.lineTo(cx + 10, cy + 16); ctx.lineTo(cx + 5, cy + 10); ctx.closePath();
-        ctx.fillStyle = cc; ctx.fill();
-      }
-      txt(ctx, cons.key ? 'READY' : fit(ctx, cons.name, cw - 23, 11, 700), cx + 20, cy + 14, 11, C.text, 'left', 700, 0.5);
-    } else txt(ctx, 'NO GADGET', cx + cw / 2, cy + 14, 9, C.faint, 'center', 700, 0.3);
+    if (have.length) txt(ctx, 'GADGETS ' + have.length + '/4', cx + cw / 2, cy + 13.5, 10, full ? C.gold : C.text, 'center', 700, 0.3);
+    else txt(ctx, 'NO GADGET', cx + cw / 2, cy + 14, 9, C.faint, 'center', 700, 0.3);
 
     // owned mods (clean, then glitched), max 10 then +N
     if (mods.length) {
@@ -554,14 +546,24 @@
     if (rc) { reconGlyph(ctx, x0 + w - 28, y + 10, 5, '#ff9fd8'); txt(ctx, '×' + rc, x0 + w - 7, y + 14.5, 12, '#ffc6e8', 'right', 700); }
     ctx.restore(); return w;
   }
-  // The gadget you carry, by full name, with the button that uses it
-  function gadgetTag(ctx, p, x, y, i, used) {
-    const c = p.consumable; if (!c || p.downed) return;
-    const col = c.color || C.gold, k = String(c.key || ''), n = String(c.name).toUpperCase(), kw = tw(ctx, k, 12, 700) + 12, w = kw + tw(ctx, n, 12, 700, 0.5) + 16, x0 = i ? x + PW - used - w : x + used;
+  // The four gadget slots, laid out like the D-pad that uses them: up, right, down, left
+  function gadgetPad(ctx, p, x, y, i, t) {
+    const g = p.gadgets || []; if (!g.some((q) => q && q.id) || p.downed) return;
+    const s = 26, st = 25, x0 = i ? x + PW - s - st * 2 : x, at = [[st, 0], [st * 2, st], [st, st * 2], [0, st]];
     ctx.save();
-    chamfer(ctx, x0, y, w, 20, 5); ctx.fillStyle = C.glass; ctx.fill(); ctx.strokeStyle = A(col, 0.6); ctx.lineWidth = 1; ctx.stroke();
-    ctx.fillStyle = col; ctx.fillRect(x0 + 4, y + 3, kw, 14); txt(ctx, k, x0 + 4 + kw / 2, y + 14.5, 12, '#071018', 'center', 700);
-    txt(ctx, n, x0 + kw + 10, y + 14.5, 12, C.text, 'left', 700, 0.5);
+    ctx.fillStyle = C.glass; ctx.fillRect(x0 + st, y + st, s, s);
+    at.forEach(([dx, dy], k) => {
+      const q = g[k] || {}, gx = x0 + dx, gy = y + dy, cc = q.color || C.gold;
+      rrect(ctx, gx, gy, s, s, 5); ctx.fillStyle = C.glass; ctx.fill();
+      if (q.id) { ctx.fillStyle = A(cc, 0.16); ctx.fill(); }
+      ctx.strokeStyle = q.id ? A(cc, 0.85) : 'rgba(255,255,255,0.16)'; ctx.lineWidth = q.id ? 1.4 : 1; ctx.stroke();
+      if (q.id) { if (!icon(ctx, gx + s / 2, gy + s / 2, 22, { kind: 'consumable', id: q.id }, t)) glowAt(ctx, cc, gx + s / 2, gy + s / 2, 5, 0.8); }
+      else {                                                                  // an empty slot shows which way it is
+        ctx.save(); ctx.translate(gx + s / 2, gy + s / 2); ctx.rotate(k * Math.PI / 2); ctx.fillStyle = 'rgba(255,255,255,0.2)';
+        ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(4, 3); ctx.lineTo(-4, 3); ctx.closePath(); ctx.fill(); ctx.restore();
+      }
+      if (q.key) { ctx.fillStyle = 'rgba(4,8,14,0.9)'; ctx.fillRect(gx + s - 9, gy + s - 11, 9, 11); txt(ctx, q.key, gx + s - 4.5, gy + s - 1.5, 11, q.id ? C.white : C.dim, 'center', 700); }
+    });
     ctx.restore();
   }
   function abilityChip(ctx, x, y, s, f, col, kind) {
@@ -679,7 +681,7 @@
     const coop = !!v.coop || players.length > 1;
     if (players[0]) playerPanel(ctx, players[0], 12, 12, t, 0);
     if (players[1]) playerPanel(ctx, players[1], VW() - 12 - PW, 12, t, 1);
-    players.slice(0, 2).forEach((p, i) => { const x = i ? VW() - 12 - PW : 12, y = 12 + panelH(p) + 3; gadgetTag(ctx, p, x, y, i, coop ? walletTag(ctx, p, x, y, i) + 4 : 0); });
+    players.slice(0, 2).forEach((p, i) => { const x = i ? VW() - 12 - PW : 12, y = 12 + panelH(p) + 3; if (coop) walletTag(ctx, p, x, y, i); gadgetPad(ctx, p, x, y + (coop ? 24 : 2), i, t); });
 
     // status strip (top centre)
     const sw = 255, sx = (VW() - sw) / 2, sy = 12;
@@ -721,7 +723,7 @@
     // faults (left, under P1)
     const faults = v.faults || [];
     if (faults.length) {
-      let fy = 12 + panelH(players[0]) + 10 + (coop || players[0] && players[0].consumable ? 22 : 0);
+      let fy = 12 + panelH(players[0]) + 10 + (coop ? 22 : 0) + (players[0] && (players[0].gadgets || []).some((g) => g && g.id) ? 80 : 0);
       const fw = 214;
       txt(ctx, 'ACTIVE FAULTS', 14, fy + 10, 11, C.danger, 'left', 700, 2);
       fy += 16;
@@ -1811,9 +1813,9 @@
       ['Fire', 'LMB', 'R2', 'RT'],
       ['Alt-fire', 'RMB / E', 'L2 / R1', 'LT / RB'],
       ['Dash · Vault', 'Space / Shift', 'Cross / Circle', 'A / B'],
-      ['Interact', 'F', 'Square', 'X'],
-      ['Melee', 'V / MMB', 'Square', 'X'],
-      ['Use gadget', 'Q', 'Triangle', 'Y'],
+      ['Interact · Melee', 'F  ·  V / MMB', 'Square', 'X'],
+      ['Gadgets (4)', '1 2 3 4', 'D-Pad', 'D-Pad'],
+      ['Quick gadget', 'Q', 'Triangle', 'Y'],
       ['Pause', 'Esc', 'Options', 'Menu'],
     ];
     const cA = x + 16, cK = x + Math.round(w * 0.3), cP = x + Math.round(w * 0.565), cX = x + w - 16;
@@ -1849,7 +1851,7 @@
     // P2 keyboard
     txt(ctx, 'P2 ON KEYBOARD', x + 16, oy + 10, 11, C.p2, 'left', 700, 2);
     txt(ctx, 'auto-aim', x + w - 16, oy + 10, 11, C.dim, 'right', 600, 1);
-    const p2 = [['Arrows', 'move'], ['/', 'fire'], ['. / R-Shift', 'dash · vault'], [',', 'alt'], ['K', 'melee'], ['Enter', 'interact'], ['L', 'use gadget']];
+    const p2 = [['Arrows', 'move'], ['/', 'fire'], ['. / R-Shift', 'dash · vault'], [',', 'alt'], ['K', 'melee'], ['Enter', 'interact'], ['7 8 9 0', 'gadgets']];
     let px = x + 16, pyy = oy + 16;
     for (const [k, a] of p2) {
       const need = tw(ctx, k, 11, 700) + 10 + 4 + tw(ctx, a, 12, 600) + 11;
@@ -2588,6 +2590,10 @@
     A1.push({ name: (wp.name || 'Unarmed') + (/\bMk\b/.test(wp.name || '') ? '' : '  ·  Mk ' + ROM[grade]), desc: '', nc: C.white, big: true });
     if (wp.alt) A1.push({ name: 'ALT  ' + wp.alt.name, desc: wp.alt.desc, nc: col });
     for (const tr of wp.traits || []) A1.push({ name: tr.name || tr, desc: tr.desc || '', nc: '#ffe7ad', dot: C.gold });
+    if ((p.gadgets || []).length) {
+      A1.push({ head: 'GADGETS', col: C.good || '#9fffb0' });
+      for (const g of p.gadgets) A1.push({ name: g.name + '  ·  ' + g.key, desc: g.desc, nc: C.white, ref: { kind: 'consumable', id: g.id } });
+    }
     if ((p.faults || []).length) {
       A1.push({ head: TERM('faults', 'Faults').toUpperCase(), col: C.danger });
       for (const f of p.faults) A1.push({ name: f.name, desc: f.desc, nc: '#ffd0dc', dot: C.danger });

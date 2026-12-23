@@ -213,6 +213,14 @@ function autoAim(p, inp, dt) {
   } else if (Math.hypot(inp.mx, inp.my) > 0.2) want = Math.atan2(inp.my, inp.mx);
   if (want != null) p.aim += angDiff(p.aim, want) * (e && !was ? 1 : 1 - Math.exp(-dt * (e ? 30 : 14)));
 }
+// Four gadget slots, one gadget each: up, right, down, left on the D-pad (1-4 on the keyboard, 7 8 9 0 for a second player there).
+const PAD_SLOT = [12, 15, 13, 14], SLOT_WAY = ['up', 'right', 'down', 'left'];
+const gadgetSlotKey = (p, i) => onPad(p) ? 'D-pad ' + SLOT_WAY[i] : p.id === 1 && devicesFor(1, players.length).kb2 ? '7890'[i] : String(i + 1);
+const fixGadgets = (g, old) => { const a = [0, 1, 2, 3].map(i => Array.isArray(g) && G.CONSUMABLES[g[i]] ? g[i] : null); if (old && G.CONSUMABLES[old] && !a.some(Boolean)) a[0] = old; return a; };
+function useGadget(p, i) {
+  const c = G.CONSUMABLES[p.gadgets[i]]; if (!c) return false;
+  p.gadgets[i] = null; safe(() => c.use(p)); sfx('item'); G.text(p.x, p.y - 24, c.name, c.color || '#9fffb0'); return true;
+}
 function readPlayerInput(p) {
   const d = devicesFor(p.id, players.length);
   const inp = { mx: 0, my: 0, fire: false, firePress: false, aimA: null, dash: false, alt: false, melee: false, interact: false, use: false };
@@ -221,7 +229,7 @@ function readPlayerInput(p) {
     if (players.length === 1) { inp.mx += (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0); inp.my += (keys.ArrowDown ? 1 : 0) - (keys.ArrowUp ? 1 : 0); }
     inp.fire ||= mouse.down; inp.firePress ||= mouse.clicked;
     inp.alt ||= mouse.right || keys.KeyE; inp.dash ||= pressed.Space || pressed.ShiftLeft;
-    inp.melee ||= pressed.KeyV || mouse.mclicked; inp.interact ||= pressed.KeyF; inp.hold ||= keys.KeyF; inp.use ||= pressed.KeyQ;
+    inp.melee ||= pressed.KeyV || mouse.mclicked; inp.interact ||= pressed.KeyF; inp.hold ||= keys.KeyF; inp.use ||= pressed.KeyQ; for (let i = 0; i < 4; i++) if (pressed['Digit' + (i + 1)]) inp.slot = i;
     inp.mouseAim = Math.atan2(mouse.y + cam.y - p.y, mouse.x + cam.x - p.x);
     if (mouse.moved || mouse.down || Object.keys(pressed).length) p.dev = 'kbm';                                  // which device the hints on screen should name
     if (mouse.moved || p.aimSrc !== 'pad') { inp.aimA = Math.atan2(mouse.y + cam.y - p.y, mouse.x + cam.x - p.x); if (mouse.moved) p.aimSrc = 'mouse'; }
@@ -230,21 +238,21 @@ function readPlayerInput(p) {
     inp.mx += (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0); inp.my += (keys.ArrowDown ? 1 : 0) - (keys.ArrowUp ? 1 : 0);
     inp.fire ||= keys.Slash || keys.Numpad0; inp.firePress ||= pressed.Slash || pressed.Numpad0;
     inp.dash ||= pressed.Period || pressed.ShiftRight; inp.alt ||= keys.Comma; inp.melee ||= pressed.KeyK;
-    inp.interact ||= pressed.Enter || pressed.NumpadEnter; inp.hold ||= keys.Enter || keys.NumpadEnter; inp.use ||= pressed.KeyL;
+    inp.interact ||= pressed.Enter || pressed.NumpadEnter; inp.hold ||= keys.Enter || keys.NumpadEnter; inp.use ||= pressed.KeyL; [7, 8, 9, 0].forEach((n, i) => { if (pressed['Digit' + n]) inp.slot = i; });
     p.aimSrc = 'auto';
   }
   if (d.pad != null && pads[d.pad]) {
     const P = pads[d.pad];
     if (Math.hypot(P.lx, P.ly) > 0.22) { inp.mx += P.lx; inp.my += P.ly; }
     const rm = Math.hypot(P.rx, P.ry);
-    if (rm > 0.3 || P.rt > 0.3 || Math.hypot(P.lx, P.ly) > 0.3 || [0, 1, 2, 3, 4, 5, 6, 7].some(i => P.btn(i))) p.dev = 'pad';
+    if (rm > 0.3 || P.rt > 0.3 || Math.hypot(P.lx, P.ly) > 0.3 || [0, 1, 2, 3, 4, 5, 6, 7, 12, 13, 14, 15].some(i => P.btn(i))) p.dev = 'pad';
     if (rm > 0.3) { inp.aimA = Math.atan2(P.ry, P.rx); p.aimSrc = 'pad'; }
     const rtDown = P.rt > 0.3 || P.btn(7);
     const twin = false; inp.hint = rm > 0.35 ? Math.atan2(P.ry, P.rx) : null;
     inp.fire ||= rtDown || twin; inp.firePress ||= P.edge(7) || (twin && !p._rsHeld);
     p._rsHeld = rm > 0.75;
     inp.alt ||= P.btn(5) || P.btn(6); inp.dash ||= P.edge(0) || P.edge(1) || P.edge(4);
-    if (P.edge(2)) { if (p.near || p.canRev) inp.interact = true; else inp.melee = true; } inp.hold ||= P.btn(2); inp.use ||= P.edge(3);     // Square: interact when there is something to use, melee otherwise 
+    if (P.edge(2)) { if (p.near || p.canRev) inp.interact = true; else inp.melee = true; } inp.hold ||= P.btn(2); inp.use ||= P.edge(3); PAD_SLOT.forEach((b, i) => { if (P.edge(b)) inp.slot = i; });     // Square: interact when there is something to use, melee otherwise 
     if (p.aimSrc === 'pad' && rm <= 0.3 && !d.kbm) { const e = G.nearestEnemy(p.x, p.y, 120); if (e) inp.aimA = angTo(p, e); }
   }
   return inp;
@@ -528,7 +536,7 @@ function makePlayer(id) {
   const p = { id, label: 'P' + (id + 1), x: 0, y: 0, r: 10, vx: 0, vy: 0, hp: 100, maxHp: 100, bonusHp: 0, growth: 0, color: PCOLORS[id], bulletColor: PBUL[id],
     weapon: { id: 'carbine', grade: 1, alt: null, traits: [] }, w: null, fireCd: 0, heat: 0, oh: null, overclockT: 0, sinceFire: 9,
     dashCd: 0, dashT: 0, dashDx: 0, dashDy: 0, inv: 0, hurtT: 0, altCd: 0, meleeCd: 0, flow: 0, flowProg: 0,
-    relics: [], grafts: [], faults: [], consumable: null, aim: 0, aimSrc: 'mouse', trail: [], downed: false, revive: 0,
+    relics: [], grafts: [], faults: [], gadgets: [null, null, null, null], aim: 0, aimSrc: 'mouse', trail: [], downed: false, revive: 0,
     shield: 0, tempDmg: null, tempMagnet: null, buffs: {}, z: 0, vault: null, landT: 0, wst: {}, stats: null, near: null, kills: 0, echoes: 0, recon: 0 };
   applyLook(p);
   const alts = openIds('alt', G.ALTS); p.weapon.alt = alts.length ? choice(alts) : null;
@@ -637,7 +645,7 @@ function updPlayer(p, dt) {
   // melee
   if (inp.melee && !p.vault && p.meleeCd <= 0 && p.dashT <= 0) melee(p);
   // consumable
-  if (inp.use && p.consumable && G.CONSUMABLES[p.consumable]) { const c = G.CONSUMABLES[p.consumable]; p.consumable = null; safe(() => c.use(p)); sfx('item'); G.text(p.x, p.y - 24, c.name, c.color || '#9fffb0'); }
+  if (inp.slot != null) useGadget(p, inp.slot); else if (inp.use) useGadget(p, p.gadgets.findIndex(Boolean));      // the D-pad picks one; Triangle uses the first you have, so you can keep moving
   // interaction
   p.near = null; let bd = 50;
   for (const it of room.items) { if (it.gone || claimed(it, p)) continue; const d = Math.hypot(it.x - p.x, it.y - p.y); if (d < bd) { bd = d; p.near = it; } }
@@ -763,10 +771,12 @@ function resolveItem(it) {
 }
 // Words for the item systems. Changing the theme means changing this table (and the item names in items.js).
 const TERMS = G.TERMS = Object.assign({ relic: 'Mod', relics: 'Mods', graft: 'Glitched Mod', grafts: 'Glitched Mods', fault: 'Fault', faults: 'Faults', malign: 'Corrupted', money: 'echoes', meta: 'vestige', shop: 'Mod Shop', post: 'Supply post', heal: 'Integrity Cell', recon: 'Reconstitutor' }, G.TERMS || {});
+const freeSlot = p => { const i = p.gadgets.indexOf(null); return i < 0 ? 0 : i; };                                       // all four full: the new one takes the first slot
+const gadgetHint = p => { if (!p) return 'One use. You can carry four'; const i = freeSlot(p), old = p.gadgets[i]; return old ? 'All four slots full. Replaces your ' + (G.CONSUMABLES[old] || {}).name : 'One use. Goes on ' + (onPad(p) ? '' : 'key ') + gadgetSlotKey(p, i); };
 function itemInfo(it, p) {
   if (it.kind === 'relic') { const d = G.RELICS[it.id] || {}; return { title: d.name || TERMS.relic, lines: [d.desc || ''] }; }
   if (it.kind === 'graft') { const d = G.GRAFTS[it.id] || {}; return { title: (d.name || TERMS.graft) + ' (' + TERMS.graft.toLowerCase() + ')', lines: ['+ ' + (d.up || ''), '− ' + (d.down || '')] }; }
-  if (it.kind === 'consumable') { const d = G.CONSUMABLES[it.id] || {}; return { title: d.name || 'Gadget', lines: [d.desc || '', p && p.consumable ? 'Replaces your ' + (G.CONSUMABLES[p.consumable] || {}).name : 'One use. Press ' + gadgetKey(p)] }; }
+  if (it.kind === 'consumable') { const d = G.CONSUMABLES[it.id] || {}; return { title: d.name || 'Gadget', lines: [d.desc || '', gadgetHint(p)] }; }
   if (it.kind === 'heal') return { title: TERMS.heal, lines: ['Restore 40 integrity'] };
   if (it.kind === 'log') return { title: 'Recorded log', lines: ['Read it'] };
   if (it.kind === 'recon') return { title: TERMS.recon, lines: [players.length > 1 ? 'If you both fall, you get rebuilt once' : 'If you fall, you get rebuilt once'] };
@@ -792,7 +802,7 @@ function takeItem(p, it) {
   if (it.kind === 'log') { it.gone = true; story('collect', it.log.id); save.logsFound = (save.logsFound || 0) + 1; feat('log_found', { total: save.logsFound }); logCard = { log: it.log, t: 0 }; S.screen = 'log'; sfx('item'); saveRun(); return; }
   if (it.kind === 'relic') { p.relics.push(it.id); feat('mods', { count: p.relics.length }); recalc(p); const d = G.RELICS[it.id]; if (d && d.gain) safe(() => d.gain(p)); recalc(p); }
   else if (it.kind === 'graft') { p.grafts.push(it.id); story('event', 'graft'); feat('glitched', { count: p.grafts.length }); recalc(p); const d = G.GRAFTS[it.id]; if (d && d.gain) safe(() => d.gain(p)); recalc(p); }
-  else if (it.kind === 'consumable') { const old = p.consumable; p.consumable = it.id; if (old) { leaveOld(p, it, { kind: 'consumable', id: old }); G.banner(info.title, info.lines[0]); sfx('item'); return; } }
+  else if (it.kind === 'consumable') { const i = freeSlot(p), old = p.gadgets[i]; p.gadgets[i] = it.id; if (old) { leaveOld(p, it, { kind: 'consumable', id: old }); G.banner(info.title, info.lines[0]); sfx('item'); return; } }
   else if (it.kind === 'heal') { G.heal(p, 40); }
   else if (it.kind === 'recon') { p.recon = (p.recon || 0) + 1; }
   else if (it.kind === 'weapon') { const old = p.weapon; p.weapon = JSON.parse(JSON.stringify(wpnFor(it, p))); feat('weapon', { id: p.weapon.id, grade: p.weapon.grade }); p.wst = {}; leaveOld(p, it, { kind: 'weapon', wpn: old }); p.heat = 0; p.oh = null; recalc(p); G.banner(info.title, info.lines[0]); sfx('item'); return; }
@@ -967,7 +977,7 @@ function resumeRun(k = RUN_KEY) {
     const rooms = new Map(); for (const r of d.rooms) rooms.set(key(r.gx, r.gy), r);
     run.map = { rooms, start: rooms.get(key(4, 4)), N: 9 };
     players.length = 0;
-    for (const q of d.players) { const p = Object.assign(makePlayer(q.id), q); applyLook(p); if (!WEAPONS[p.weapon.id]) p.weapon = { id: 'carbine', grade: 1, alt: p.weapon.alt, traits: [] }; p.weapon.traits = p.weapon.traits.filter(t => G.TRAITS[t]); p.echoes = Math.max(0, +q.echoes || 0); players.push(p); recalc(p); p.hp = Math.min(q.hp, p.maxHp); p.dashT = 0; p.inv = 1.5; }
+    for (const q of d.players) { const p = Object.assign(makePlayer(q.id), q); p.gadgets = fixGadgets(q.gadgets, q.consumable); delete p.consumable; applyLook(p); if (!WEAPONS[p.weapon.id]) p.weapon = { id: 'carbine', grade: 1, alt: p.weapon.alt, traits: [] }; p.weapon.traits = p.weapon.traits.filter(t => G.TRAITS[t]); p.echoes = Math.max(0, +q.echoes || 0); players.push(p); recalc(p); p.hp = Math.min(q.hp, p.maxHp); p.dashT = 0; p.inv = 1.5; }
     if (run.recon) { players[0].recon += run.recon; run.recon = 0; }
     S.coop = run.coop; S.screen = 'play'; banners.length = 0; fade = fadeDir = 0;
     enterRoom(rooms.get(key(d.at[0], d.at[1])), d.from); G.music(run.floor);
@@ -993,7 +1003,7 @@ function newRun() {
     const up = prof(p.id).up;
     if (up.arms) p.weapon = rollWeapon(0, { grade: 2, who: p.id });
     if (up.kit) { const id = drawPool('relic'); if (id) { p.relics.push(id); recalc(p); safe(() => G.RELICS[id].gain && G.RELICS[id].gain(p)); } }
-    if (up.cell) p.consumable = choice(openIds('consumable', G.CONSUMABLES)) || null;
+    if (up.cell) p.gadgets[0] = choice(openIds('consumable', G.CONSUMABLES)) || null;
     recalc(p); p.hp = p.maxHp;
   }
   feat('loop_start'); story('event', 'loop_start', { loop: run.loop, depth: run.depth, coop });
@@ -1514,11 +1524,11 @@ function drawRevive(p) {
 function hudView() {
   const v = {
     players: players.map(p => ({ label: p.label || 'P' + (p.id + 1), color: p.color, hp: p.hp, maxHp: p.maxHp, growth: p.growth, flow: p.flow, flowProg: p.flowProg, mods: [...p.relics.map(id => ({ id, glitched: false })), ...p.grafts.map(id => ({ id, glitched: true }))], echoes: Math.floor(p.echoes), recon: p.recon || 0, downed: p.downed, reviveFrac: p.revive, shield: p.shield || 0,
-      weapon: { name: WEAPONS[p.weapon.id].name, grade: p.weapon.grade, traits: p.weapon.traits.map(t => (G.TRAITS[t] || {}).name || t) },
+      weapon: { id: p.weapon.id, color: WEAPONS[p.weapon.id].color, name: WEAPONS[p.weapon.id].name, grade: p.weapon.grade, traits: p.weapon.traits.map(t => (G.TRAITS[t] || {}).name || t) },
       heat: p.heat, overheat: p.oh ? { prog: p.oh.t / p.oh.dur, winA: p.oh.a, winB: p.oh.b } : null, overclockT: Math.max(0, p.overclockT),
       altName: p.weapon.alt && G.ALTS[p.weapon.alt] ? G.ALTS[p.weapon.alt].name : '—', altFrac: p.weapon.alt && G.ALTS[p.weapon.alt] ? clamp(1 - p.altCd / ((G.ALTS[p.weapon.alt].cd || 8) * p.stats.altCd), 0, 1) : 0,
       dashFrac: clamp(1 - p.dashCd / p.stats.dashCd, 0, 1), meleeFrac: clamp(1 - p.meleeCd / 0.65, 0, 1),
-      consumable: p.consumable && G.CONSUMABLES[p.consumable] ? { name: G.CONSUMABLES[p.consumable].name, color: G.CONSUMABLES[p.consumable].color || '#9fffb0', key: gadgetKey(p) } : null })),
+      gadgets: p.gadgets.map((id, i) => ({ id, name: id ? (G.CONSUMABLES[id] || {}).name : '', color: id && (G.CONSUMABLES[id] || {}).color || '#9fffb0', key: onPad(p) ? '' : gadgetSlotKey(p, i) })), gadgetKey: gadgetKey(p) })),
     echoes: Math.floor(players[0].echoes), vestige: Math.floor(run.vestige), floorIdx: run.floor, floorName: run.theme.name, loop: run.loop, recon: players[0].recon || 0,
     boss: run.boss && run.boss.spawnT <= 0 ? { name: run.boss.def.name, title: run.boss.def.title || '', frac: Math.max(0, run.boss.hp / run.boss.maxHp), phase: run.boss.phase || 0 } : null,
     faults: [].concat(...players.map(p => p.faults.map(f => { const d = G.FAULTS[f.id] || {}; return { name: d.name, desc: d.desc, prog: Math.floor(f.prog), n: d.clear ? d.clear.n : 1, type: d.clear ? d.clear.type : 'kills' }; }))),
@@ -1534,6 +1544,7 @@ function pauseInfo() {
     relics: p.relics.map(id => ({ id, name: (G.RELICS[id] || {}).name, desc: (G.RELICS[id] || {}).desc })),
     grafts: p.grafts.map(id => ({ id, name: (G.GRAFTS[id] || {}).name, up: (G.GRAFTS[id] || {}).up, down: (G.GRAFTS[id] || {}).down })),
     faults: p.faults.map(f => ({ name: (G.FAULTS[f.id] || {}).name, desc: (G.FAULTS[f.id] || {}).desc })),
+    gadgets: p.gadgets.map((id, i) => id && ({ id, name: (G.CONSUMABLES[id] || {}).name, desc: (G.CONSUMABLES[id] || {}).desc, key: gadgetSlotKey(p, i) })).filter(Boolean),
     weapon: { id: p.weapon.id, color: (WEAPONS[p.weapon.id] || {}).color, name: weaponName(p.weapon), grade: p.weapon.grade, traits: p.weapon.traits.map(t => ({ name: (G.TRAITS[t] || {}).name, desc: (G.TRAITS[t] || {}).desc })), alt: { name: (G.ALTS[p.weapon.alt] || {}).name || '—', desc: (G.ALTS[p.weapon.alt] || {}).desc || '' } } })) };
 }
 function endInfo() { return { floor: run.floor + 1, rooms: run.rooms, kills: run.kills, time: run.time, echoes: players.map(p => Math.floor(p.echoes)).join(' / '), coop: run.coop, vestigeBanked: run.vestigeBanked || 0, loop: run.loop, cause: run.cause || '', line: S.deathLine || '', depth: S.screen === 'win' ? run.depth : save.wins }; }
