@@ -460,8 +460,15 @@
   const base = new Float64Array(NP);
 
   const newFoot = () => ({ x: 0, y: 0, yaw: 0, s: 1, fx: 0, fy: 0, fyaw: 0, z: 0 });
-  const newState = (p, t) => ({ t, x: num(p.x), y: num(p.y), phase: 0, mv: 0, sx: 0, sy: 0, back: false, pyaw: null, cyaw: 0, hyaw: 0, breathe: (num(p.id) * 1.7) % TAU,
-    feet: [newFoot(), newFoot()], init: false, eye: 1, blinkT: 1.5 + num(p.id) * 0.9, dash: 0, down: 0, swing: null, fin: 0, finV: 0, jet: 0, soles: [null, null], palm: null, swx: 0, swy: 0, sw2x: 0, sw2y: 0, legs: [], svx: 0, svy: 0 });
+  const newState = (p, t) => ({ t, x: num(p.x), y: num(p.y), phase: 0, mv: 0, sx: 0, sy: 0, back: false, pyaw: null, breathe: (num(p.id) * 1.7) % TAU,
+    feet: [newFoot(), newFoot()], init: false, eye: 1, blinkT: 1.5 + num(p.id) * 0.9, dash: 0, down: 0, sp: new Float64Array(NS), sv: new Float64Array(NS), dashA: 9, brake: 0, swing: null, fin: 0, finV: 0, jet: 0, soles: [null, null], palm: null, swx: 0, swy: 0, sw2x: 0, sw2y: 0, legs: [], svx: 0, svy: 0 });
+
+  // Servo springs: position + speed pairs, slightly underdamped so parts overshoot a touch and settle.
+  let J = 0; const S_PYAW = J++, S_CYAW = J++, S_HYAW = J++, S_LX = J++, S_LY = J++, S_HX = J++, S_HY = J++, S_Z = J++, NS = J;
+  function spring(st, i, want, k, c, dt) {
+    const q = st.sp, v = st.sv, n = Math.ceil(dt / 0.0085); for (let j = 0; j < n; j++) { const h = dt / n; v[i] += ((want - q[i]) * k - v[i] * c) * h; q[i] += v[i] * h; } return q[i];
+  }
+  const turnTo = (st, i, want, k, c, dt) => spring(st, i, st.sp[i] + wrap(want - st.sp[i]), k, c, dt);
 
   // Foot path over one gait cycle. Returns [offset along travel, height, pitch] for stride length S.
   function gait(ph, duty, S, run) {
@@ -482,8 +489,8 @@
     // hips follow the travel direction, up to a twist limit; past ~100 degrees the legs run backwards instead
     const rel = wrap(st.move - yA); if (st.back ? abs(rel) < 1.6 : abs(rel) > 1.95) st.back = !st.back;
     const twist = clamp(st.back ? wrap(rel + PI) : rel, -0.95, 0.95), wantP = yA + lerp(0.3, twist, st.mv);
-    if (st.pyaw === null) { st.pyaw = wantP; st.cyaw = yA + 0.35; st.hyaw = yA; }
-    st.pyaw += wrap(wantP - st.pyaw) * damp(15, dt); st.cyaw += wrap(yA + 0.36 + twist * 0.12 * st.mv - st.cyaw) * damp(26, dt); st.hyaw += wrap(yA + 0.04 - st.hyaw) * damp(30, dt);
+    if (st.pyaw === null) { st.sp[S_PYAW] = wantP; st.sp[S_CYAW] = yA + 0.36; st.sp[S_HYAW] = yA + 0.04; }
+    st.pyaw = turnTo(st, S_PYAW, wantP, 330, 24, dt); st.cyaw = turnTo(st, S_CYAW, yA + 0.36 + twist * 0.12 * st.mv, 780, 36, dt); st.hyaw = turnTo(st, S_HYAW, yA + 0.04, 1000, 40, dt);
 
     const F0 = cos(yA), F1 = sin(yA), R0 = -F1, R1 = F0, br = sin(st.breathe), r1 = min(1, scr / 270);
     st.breathe += dt * 2.1;
@@ -510,15 +517,18 @@
     const bob = -cos(2 * TAU * (st.phase - duty / 2)), sway = sin(TAU * (st.phase - duty / 2 + 0.25)), mv = st.mv;
     // lean into travel, plus a kick from acceleration
     const nl = 1 / 270, ax = clamp((vx - st.sx) * nl, -0.6, 0.6), ay = clamp((vy - st.sy) * nl, -0.6, 0.6), lean = st.back ? 0.08 : 0.3;
-    const lx = clamp(st.sx * nl, -1.1, 1.1) * lean + ax * 0.3, ly = clamp(st.sy * nl * KY, -1.1, 1.1) * lean * 1.2 + ay * 0.2;
+    const wx = clamp(st.sx * nl, -1.1, 1.1) * lean + ax * 0.34, wy = clamp(st.sy * nl * KY, -1.1, 1.1) * lean * 1.2 + ay * 0.24;
+    const lx = clamp(spring(st, S_LX, wx, 210, 15, dt), -0.8, 0.8), ly = clamp(spring(st, S_LY, wy, 210, 15, dt), -0.8, 0.8);          // chest swings past upright on a stop, then settles
+    const hx = clamp(spring(st, S_HX, lx, 300, 17, dt), -0.8, 0.8), hy = clamp(spring(st, S_HY, ly, 300, 17, dt), -0.8, 0.8);           // the head follows a beat later
+    const dip = spring(st, S_Z, -min(1, hypot(ax, ay)) * 2.6, 260, 17, dt);
     P[X_] = -R0 * br * 0.12 + M0 * mv * 0.6 - sway * ps * 0.6 * mv; P[Y_] = -R1 * br * 0.12 + M1 * mv * 0.6 + sway * pc * 0.6 * mv;
-    P[Z_] = lerp(22.6 + br * 0.16, 21.4 + bob * 1.4 * r1, mv);
+    P[Z_] = lerp(22.6 + br * 0.16, 21.4 + bob * 1.4 * r1, mv) + min(0.2, dip);
     P[PYAW] = st.pyaw + sin(TAU * st.phase) * 0.18 * mv; P[PTX] = lx * 0.6; P[PTY] = ly * 0.6;
     P[CYAW] = st.cyaw - sin(TAU * st.phase) * 0.14 * mv; P[CTX] = lx + F0 * (0.06 + br * 0.012); P[CTY] = ly + F1 * (0.06 + br * 0.012);
-    P[HYAW] = st.hyaw; P[HTX] = lx * 0.3 + F0 * 0.02; P[HTY] = ly * 0.3 + F1 * 0.02;
+    P[HYAW] = st.hyaw; P[HTX] = lx * 0.3 + (hx - lx) * 1.1 + F0 * 0.02; P[HTY] = ly * 0.3 + (hy - ly) * 1.1 + F1 * 0.02;
     // gun: exactly along the aim; recoil shoves it back and rocks the shoulders
     const sf = num(p.sinceFire, 9), kick = sf < 0.4 ? exp(-sf * 17) : 0, gfw = 4.8 - kick * 3, gr = 2.1;
-    P[GX] = P[X_] * 0.7 + lx * 7 + F0 * gfw + R0 * gr; P[GY] = P[Y_] * 0.7 + ly * 7 + F1 * gfw + R1 * gr; P[GZ] = 22.4 + br * 0.25 + bob * 0.75 * r1 * mv; P[GYAW] = yA; P[GPIT] = kick * 0.05;
+    P[GX] = P[X_] * 0.7 + lx * 7 + F0 * gfw + R0 * gr; P[GY] = P[Y_] * 0.7 + ly * 7 + F1 * gfw + R1 * gr; P[GZ] = 22.4 + br * 0.25 + bob * 0.75 * r1 * mv + min(0.2, dip) * 0.7; P[GYAW] = yA; P[GPIT] = kick * 0.05;
     P[CTX] -= F0 * kick * 0.1; P[CTY] -= F1 * kick * 0.1; P[HTX] -= F0 * kick * 0.05; P[HTY] -= F1 * kick * 0.05; P[CYAW] += kick * 0.07;
     P[LH] = P[LH + 1] = P[RH] = P[RH + 1] = 0; P[LH + 2] = P[RH + 2] = 18; P[LH + 3] = P[RH + 3] = 1; P[KNEE] = 0.16;
   }
@@ -534,8 +544,9 @@
   const root = { a: 0, x: 1, y: 0, z: 17, dz: 0 };
   function actions(P, p, st, dt, yA, fly) {
     const F0 = cos(yA), F1 = sin(yA), R0 = -F1, R1 = F0; root.a = 0; root.dz = 0; st.swing = null;
-    // dash: long low lunge
-    const dashing = p.dashT > 0; st.dash += ((dashing ? 1 : 0) - st.dash) * damp(dashing ? 38 : 13, dt);
+    // dash: coil onto the back foot, stretch into a long low lunge, then plant the front foot and brake
+    const dashing = p.dashT > 0; if (dashing && st.dash < 0.3 && st.dashA > 0.1) st.dashA = 0; st.dashA += dt; st.dash += ((dashing ? 1 : 0) - st.dash) * damp(dashing ? 46 : 15, dt);
+    if (dashing) st.brake = 1; else { st.brake = max(0, st.brake - dt / 0.3); if (p.vault || p.downed) st.brake = 0; }
     if (dashing) st.dyaw = worldYaw(atan2(num(p.dashDy), num(p.dashDx, 1)));
     { const h = min(dt, 0.033), want = dashing || p.vault ? 1 : 0; st.finV += ((want - st.fin) * 420 - st.finV * 19) * h; st.fin = clamp(st.fin + st.finV * h, -0.2, 1.25); }   // back plates pop open with a little bounce
     st.jet += ((dashing ? 1 : 0) - st.jet) * damp(dashing ? 60 : 16, dt);
@@ -544,8 +555,13 @@
       P[PTX] += D0 * 0.35 * w; P[PTY] += D1 * 0.35 * w; foot(P, LF, -D0 * 21 - S0 * 2.4, -D1 * 21 - S1 * 2.4, 13, 1.5, m, w); foot(P, RF, -D0 * 18.5 + S0 * 2.4, -D1 * 18.5 + S1 * 2.4, 9.5, 1.4, m, w);
       P[GX] += D0 * 9 * w; P[GY] += D1 * 9 * w; P[GZ] -= 2 * w; hand(P, LH, -D0 * 7 - S0 * 9, -D1 * 7 - S1 * 9, 15, w);
     } else if (st.dash > 0.01 && !p.vault) {
-      const w = st.dash, m = st.dyaw || 0, D0 = cos(m), D1 = sin(m), rel = wrap(m - yA), py = yA + clamp(rel, -1.3, 1.3); P[Z_] -= 4.6 * w; P[X_] += D0 * 2 * w; P[Y_] += D1 * 2 * w; turn(P, PYAW, py, w); tilt(P, D0 * 0.62, D1 * 0.62, w, 0.3);
-      foot(P, LF, D0 * 10, D1 * 10, 5, -0.2, py, w); foot(P, RF, -D0 * 15, -D1 * 15, 3.5, 1.1, py, w); P[GX] += D0 * 7 * w; P[GY] += D1 * 7 * w; P[GZ] -= 5.5 * w;
+      const w = st.dash, go = smooth(st.dashA / 0.075), m = st.dyaw || 0, D0 = cos(m), D1 = sin(m), rel = wrap(m - yA), py = yA + clamp(rel, -1.3, 1.3), ln = lerp(0.3, 0.72, go); P[Z_] -= lerp(8, 4.4, go) * w; P[X_] += D0 * lerp(-3, 2.5, go) * w; P[Y_] += D1 * lerp(-3, 2.5, go) * w; turn(P, PYAW, py, w); tilt(P, D0 * ln, D1 * ln, w, 0.25);
+      foot(P, LF, D0 * lerp(3, 12, go), D1 * lerp(3, 12, go), lerp(1.5, 5.5, go), lerp(0.1, -0.35, go), py, w); foot(P, RF, -D0 * lerp(9, 18, go), -D1 * lerp(9, 18, go), lerp(0.4, 5, go), lerp(0.5, 1.25, go), py, w); P[GX] += D0 * lerp(1, 8, go) * w; P[GY] += D1 * lerp(1, 8, go) * w; P[GZ] -= lerp(6.5, 5, go) * w;
+    }
+    if (!dashing && st.brake > 0 && !p.vault) {            // recovery: weight thrown back against the slide, rising as it fades
+      const u = 1 - st.brake, w = smooth(u / 0.22) * (1 - smooth((u - 0.4) / 0.6)) * (1 - 0.55 * st.mv), m = st.dyaw || 0, D0 = cos(m), D1 = sin(m), py = yA + clamp(wrap(m - yA), -1.3, 1.3);
+      P[Z_] -= 4.2 * w; P[X_] -= D0 * 3 * w; P[Y_] -= D1 * 3 * w; tilt(P, -D0 * 0.34, -D1 * 0.34, w, -0.5); P[GX] += D0 * 1.5 * w; P[GY] += D1 * 1.5 * w; P[GZ] -= 2 * w;
+      if (st.mv < 0.5) { const f = w * (1 - st.mv * 2); foot(P, LF, D0 * 9, D1 * 9, 0, -0.25 * (1 - u), py, f); foot(P, RF, -D0 * 6, -D1 * 6, 0, 0.4, py, f); }
     }
     // vaults over low cover
     const v = p.vault;
@@ -560,9 +576,13 @@
         foot(P, a, M0 * 16, M1 * 16, lerp(15, 6, k), -0.35, m, w); foot(P, b, -M0 * 10 - S0 * 5, -M1 * 10 - S1 * 5, lerp(8, 13, k), 1.1, m, w);
         P[GX] += M0 * 3 * w; P[GY] += M1 * 3 * w; hand(P, LH, -M0 * 6 + M1 * 11, -M1 * 6 - M0 * 11, 33, w);
       } else {
-        const th = lerp(-0.7, 1.15, k), d0 = S0 * cos(th) + M0 * sin(th), d1 = S1 * cos(th) + M1 * sin(th); toward(P, Z_, 12, w); P[X_] -= S0 * 2 * w; P[Y_] -= S1 * 2 * w; turn(P, PYAW, m + s * 0.5, w); tilt(P, -S0 * 0.6 - M0 * 0.1, -S1 * 0.6 - M1 * 0.1, w, -0.4);
-        foot(P, LF, d0 * 16, d1 * 16, 7, 0.2, m, w); foot(P, RF, d0 * 14 + M0 * 4, d1 * 14 + M1 * 4, 9, 0.2, m, w);
-        toward(P, GX, F0 * 5 - S0 * 5, w); toward(P, GY, F1 * 5 - S1 * 5, w); toward(P, GZ, 18, w); hand(P, s > 0 ? LH : RH, -S0 * 10 + M0 * lerp(6, -7, k), -S1 * 10 + M1 * lerp(6, -7, k), 1, w);
+        // hip slide: sit on the edge, lean back on one planted hand and swing both straight legs round from the side to the front
+        const th = lerp(-0.35, 1.5, smooth((k - 0.05) / 0.62)), dir = (a, r) => [S0 * cos(a) * r + M0 * sin(a) * r, S1 * cos(a) * r + M1 * sin(a) * r], drop = smooth((k - 0.7) / 0.3), A = dir(th, 19), B = dir(th - 0.3, 17), near = -S0 * R0 - S1 * R1 > 0 ? RH : LH;
+        if (st.vOf !== v) { st.vOf = v; st.vHand = near; }
+        toward(P, Z_, lerp(4.6, 8, drop), w); toward(P, X_, 0, w); toward(P, Y_, 0, w); turn(P, PYAW, m + s * lerp(1.25, 0.05, smooth((k - 0.05) / 0.62)), w); P[KNEE] = lerp(P[KNEE], 0.1, w);
+        const back = 0.86 - 0.55 * drop; P[CTX] += (-M0 * back - S0 * 0.34) * w; P[CTY] += (-M1 * back - S1 * 0.34) * w; P[HTX] += (M0 * 0.4 + S0 * 0.2) * w; P[HTY] += (M1 * 0.4 + S1 * 0.2) * w; P[PTX] -= M0 * 0.4 * w; P[PTY] -= M1 * 0.4 * w;
+        foot(P, LF, A[0], A[1], lerp(5, 1, drop), -0.35, m + s * (PI / 2 - th), w); foot(P, RF, B[0], B[1], lerp(8.5, 2, drop), -0.35, m + s * (PI / 2 - th), w);
+        toward(P, GX, F0 * 5 - S0 * 3 - M0 * 4, w); toward(P, GY, F1 * 5 - S1 * 3 - M1 * 4, w); toward(P, GZ, 15, w); hand(P, st.vHand, -S0 * 8 - M0 * lerp(4, 11, k), -S1 * 8 - M1 * lerp(4, 11, k), 0.6, w * (1 - drop));
       }
     }
     // landing squash

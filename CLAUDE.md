@@ -14,7 +14,7 @@ These are settled. Don't reopen them; build on them.
   no Returnal names, enemies, bosses, maps, guns, text or art. "Very similar, not the same."
 - **Co-op:** optional, same screen only. No online play.
 - **Rooms:** big, with a scrolling camera. Never small rooms.
-- **Controls:** R2 fires. **Both** R1 and L2 are alt-fire. The right stick only overrides the aim; it never moves the camera.
+- **Controls:** R2 fires, L2 is alt-fire, **R1 is melee** (R3 too). The right stick only overrides the aim; it never moves the camera.
 - **Aiming:** automatic, with manual override while the right stick is held or the mouse moves.
 - **Guns:** start with one, find the others. Each found gun rolls its own alt-fire. The guns are deliberately different from Returnal's.
 - **Melee:** yes. It also cuts bullets.

@@ -19,7 +19,7 @@ const { chromium } = require('playwright');
     for (let i = 0; i < 12; i++) d.step(1 / 60); o.override = { hadTarget: hasT, manual: q.manual, errDeg: +(ang(q.aim, away) * 57.3).toFixed(1) };
     const n0 = G.pbul.length; for (let i = 0; i < 30; i++) d.step(1 / 60); o.stickAloneFires = G.pbul.length > n0;
     pad.buttons[7] = { pressed: true, value: 1 }; q.heat = 0; for (let i = 0; i < 20; i++) d.step(1 / 60); o.r2Fires = q.heat > 0; pad.buttons[7] = { pressed: false, value: 0 };
-    q.altCd = 0; pad.buttons[5] = { pressed: true, value: 1 }; d.step(1 / 60); o.r1Alt = q.altCd > 0; pad.buttons[5] = { pressed: false, value: 0 };
+    q.altCd = 0; q.meleeCd = 0; pad.buttons[5] = { pressed: true, value: 1 }; d.step(1 / 60); o.r1Melee = q.meleeCd > 0 && !(q.altCd > 0); pad.buttons[5] = { pressed: false, value: 0 };
     for (let i = 0; i < 5; i++) d.step(1 / 60); q.altCd = 0; pad.buttons[6] = { pressed: true, value: 1 }; d.step(1 / 60); o.l2Alt = q.altCd > 0; pad.buttons[6] = { pressed: false, value: 0 };
     pad.axes[2] = pad.axes[3] = 0; for (let i = 0; i < 30; i++) d.step(1 / 60); o.afterRelease = { manual: q.manual, target: !!q.tgt };
     // 3. mouse override in co-op: P1 mouse, P2 pad stays auto

@@ -237,8 +237,8 @@ function readPlayerInput(p) {
     const twin = false; inp.hint = rm > 0.35 ? Math.atan2(P.ry, P.rx) : null;
     inp.fire ||= rtDown || twin; inp.firePress ||= P.edge(7) || (twin && !p._rsHeld);
     p._rsHeld = rm > 0.75;
-    inp.alt ||= P.btn(5) || P.btn(6); inp.dash ||= P.edge(0) || P.edge(1) || P.edge(4);
-    if (P.edge(2)) { if (p.near) inp.interact = true; else inp.melee = true; } inp.melee ||= P.edge(11); inp.use ||= P.edge(3);
+    inp.alt ||= P.btn(6); inp.dash ||= P.edge(0) || P.edge(1) || P.edge(4);
+    if (P.edge(2)) { if (p.near) inp.interact = true; else inp.melee = true; } inp.melee ||= P.edge(5) || P.edge(11); inp.use ||= P.edge(3);
     if (p.aimSrc === 'pad' && rm <= 0.3 && !d.kbm) { const e = G.nearestEnemy(p.x, p.y, 120); if (e) inp.aimA = angTo(p, e); }
   }
   return inp;

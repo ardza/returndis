@@ -1172,8 +1172,8 @@
     const kbm = [['WASD', 'Move'], ['Mouse', 'Move to aim by hand'], ['LMB', 'Fire'], ['RMB / E', 'Alt-fire'], ['Space / Shift', 'Dash · Vault'],
       ['V / MMB', 'Melee'], ['F', 'Interact'], ['Q', 'Gadget'], ['Esc', 'Pause']];
     // PlayStation name first, Xbox equivalent shown dim on the right
-    const pad = [['L-Stick', 'Move', ''], ['R-Stick', 'Aim by hand (hold)', ''], ['R2', 'Fire', 'RT'], ['L2 / R1', 'Alt-fire', 'LT / RB'], ['Cross / Circle', 'Dash · Vault', 'A / B'],
-      ['Square', 'Interact', 'X'], ['R3', 'Melee', 'R3'], ['Triangle', 'Gadget', 'Y'], ['Options', 'Pause', 'Menu']];
+    const pad = [['L-Stick', 'Move', ''], ['R-Stick', 'Aim by hand (hold)', ''], ['R2', 'Fire', 'RT'], ['L2', 'Alt-fire', 'LT'], ['Cross / Circle', 'Dash · Vault', 'A / B'],
+      ['Square', 'Interact', 'X'], ['R1 / R3', 'Melee', 'RB / R3'], ['Triangle', 'Gadget', 'Y'], ['Options', 'Pause', 'Menu']];
     const RH = 19;
     const col = (list, cx, head, sub) => {
       txt(ctx, head, cx, y + 44, 11, C.p1, 'left', 700, 2);
