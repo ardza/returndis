@@ -34,6 +34,11 @@ const MOODS = [
   { amb: [0.60, 0.65, 0.78], gain: 0.92, shade: '#02021a', sun: [-0.35, 0.85], pat: 'caustic', patC: '#6fb4ff', patA: 0.42, patS: 440, drift: [11, 8],
     fog: '#4650b4', fogA: 0.18, fog2: '#2f9fb0', ray: '#8fb8ff', rayA: 0.07,
     lights: [['#7a6bff', 170], ['#3fd8ff', 150], ['#d06bff', 140], ['#5affd8', 120]], mote: ['#bcd4ff', '#a8fff0'], moteV: [3, -18] },
+  // The Cold Shift: no sun and nothing growing, only cold white work lamps on the walls, a dull grey haze and
+  // a few flecks of snow in the air. The floor stays dark so pale bullets and muzzle flashes read on it.
+  { amb: [0.66, 0.69, 0.71], gain: 0.95, shade: '#04070a', sun: [0.12, 0.9], pat: 'dapple', patC: '#dfe9ee', patA: 0, patS: 600, drift: [2, 3],
+    fog: '#6e7c82', fogA: 0.11, fog2: '#8f9da3', ray: '#dfe9f0', rayA: 0.035,
+    lights: [['#eef5fa', 200], ['#e2edf3', 180], ['#f4f8fb', 190]], mote: ['#d8e0e4', '#b8c3c8'], moteV: [4, 14], lamps: true },
 ];
 const ITEM_C = { relic: '#ffd36b', graft: '#8dff7a', weapon: '#8fe8ff', consumable: '#9fffb0', heal: '#ff6f91', recon: '#c9a6ff' };
 const PICK_C = { heal: '#ff4f7b', vestige: '#dcaaff', echo: '#9ff4ff' };
@@ -188,10 +193,11 @@ function* bake(room, ti, mood) {
   g.fillStyle = '#ffffff';
   for (const o of obs) {
     const lv = clamp(num(o.level, 2), 1, 3), T = LEVEL * lv; g.clearRect(o.x, o.y - T, o.w, o.h + T);
-    g.globalAlpha = lv === 1 ? 0.14 : 0.07; g.fillRect(o.x, o.y - T, o.w, o.h); g.globalAlpha = lv === 1 ? 0.06 : 0.02; g.fillRect(o.x, o.y + o.h - T, o.w, T);
+    g.globalAlpha = (lv === 1 ? 0.14 : 0.07) * (mood.lamps ? 0.6 : 1); g.fillRect(o.x, o.y - T, o.w, o.h); g.globalAlpha = lv === 1 ? 0.06 : 0.02; g.fillRect(o.x, o.y + o.h - T, o.w, T);
   }
   // seeded ambient lights live on the walls and at the feet of blocks, never in open floor
   props = [];
+  if (mood.lamps) { lampProps(room, mood, r); me.ready = true; return; }
   const n = 5 + Math.floor(r() * 3), used = [];
   for (let i = 0, guard = 0; i < n && guard < 60; guard++) {
     const side = Math.floor(r() * 4), u = 0.08 + r() * 0.84;
@@ -203,6 +209,20 @@ function* bake(room, ti, mood) {
     props.push({ x, y, c: col, r: rad * (0.9 + r() * 0.35), ph: r() * TAU, bits, faulty: ti === 0 && col === '#ff9a4a' }); i++;
   }
   me.ready = true;
+}
+// Work lamps: placed where art.js hangs them (so a fixture and its light always agree), each throwing a cone into the room.
+function lampProps(room, mood, r) {
+  let list = null;
+  try { list = G.art && G.art.coldLamps ? G.art.coldLamps(room) : null; } catch (e) { list = null; }
+  if (!Array.isArray(list) || !list.length) {                   // art.js missing: lamps on the side walls, halfway along
+    const w = num(room.w, VW0), h = num(room.h, VH); list = [{ x: 32, y: h * (0.3 + r() * 0.4), a: 0 }, { x: w - 32, y: h * (0.3 + r() * 0.4), a: Math.PI }];
+  }
+  for (let i = 0; i < list.length && i < 12; i++) {
+    const l = list[i]; if (!l || l.swing || !isFinite(l.x) || !isFinite(l.y)) continue;
+    const [col, rad] = mood.lights[i % mood.lights.length], a = num(l.a, 0), c = Math.cos(a), s = Math.sin(a), bits = [];
+    for (let k = -1; k <= 1; k++) bits.push([c * 15 - s * k * 5, s * 15 + c * k * 5, 1.6, r() * TAU]);
+    props.push({ x: l.x, y: l.y, c: l.faulty ? '#ffd8a8' : col, r: rad * (0.9 + r() * 0.25), ph: r() * TAU, bits, faulty: !!l.faulty, a });
+  }
 }
 function shafts(g, w, h, r) {                  // sun through broken panes: slanted patches split by mullions
   const n = 3 + Math.floor(r() * 2);
@@ -334,16 +354,25 @@ function slowLayer(view, mood, ti, t, q) {
   tile(F, tint(R.noise, 'n', mood.fog), 350 / Q, (ox + t * 9 / Q) / 2, (oy + (t * 4 + Math.sin(t * 0.3) * 12) / Q) / 2, fw, fh);
   if (q > 1) { F.globalCompositeOperation = 'source-over'; F.globalAlpha = mood.fogA * 0.4; tile(F, tint(R.noise, 'n', mood.fog2), 525 / Q, (ox - t * 14 / Q) / 2 + 30, (oy + t * 5 / Q) / 2 + 12, fw, fh); }
   g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.6; g.drawImage(R.F.c, 0, 0, fw * 2, fh * 2);
-  if (q > 1) {                                  // canopy dapple, glass refraction or underwater caustics
+  if (q > 1 && mood.patA > 0) {                 // canopy dapple, glass refraction or underwater caustics
     const N = R.N.g, S = mood.patS / Q, img = R.pats[mood.pat], dx = mood.drift[0] * t / Q, dy = mood.drift[1] * t / Q;
     N.globalAlpha = 1; N.globalCompositeOperation = 'copy'; tile(N, img, S, ox + dx, oy + dy, SW, SH);
     N.globalCompositeOperation = 'destination-in'; tile(N, img, S * 0.83, ox - dy + 31, oy + dx * 0.8 + 17, SW, SH);
     N.globalCompositeOperation = 'source-in'; N.fillStyle = mood.patC; N.fillRect(0, 0, SW, SH);
     g.globalAlpha = mood.patA * mood.gain; g.drawImage(R.N.c, 0, 0);
-    rays(g, mood, ti, t, ox, oy);
   }
+  if (q > 1) rays(g, mood, ti, t, ox, oy);
   g.setTransform(1 / Q, 0, 0, 1 / Q, -ox, -oy);
-  for (const s of props) { const r = s.r * (1 + 0.05 * Math.sin(t * 1.3 + s.ph)); if (s.x + r > slow.x && s.x - r < slow.x + SW * Q && s.y + r > slow.y && s.y - r < slow.y + SH * Q) { g.globalAlpha = propLevel(s, t) * 0.62 * mood.gain; g.drawImage(dot(s.c), s.x - r, s.y - r, r * 2, r * 2); } }
+  for (const s of props) {
+    const r = s.r * (1 + 0.05 * Math.sin(t * 1.3 + s.ph)), reach = s.a == null ? r : r * 2.2;
+    if (s.x + reach > slow.x && s.x - reach < slow.x + SW * Q && s.y + reach > slow.y && s.y - reach < slow.y + SH * Q) {
+      const k = propLevel(s, t) * mood.gain;
+      if (s.a != null) {                        // a work lamp: a small hot spot at the fixture and a long cone onto the floor
+        g.globalAlpha = k * 0.4; g.drawImage(dot(s.c), s.x - r * 0.45, s.y - r * 0.45, r * 0.9, r * 0.9);
+        g.save(); g.translate(s.x, s.y); g.rotate(s.a); g.globalAlpha = k * 0.55; g.drawImage(tint(R.cone, 'c', s.c), -r * 0.15, -r * 0.85, r * 2.1, r * 1.7); g.restore();
+      } else { g.globalAlpha = k * 0.62; g.drawImage(dot(s.c), s.x - r, s.y - r, r * 2, r * 2); }
+    }
+  }
   return true;
 }
 
@@ -368,6 +397,14 @@ function buildMap(view, v, room, ti, mood, accent, t, q) {
   if (room.portal) { const p = room.portal; glow(accent, p.x, p.y, 300 + 18 * Math.sin(t * 2.2), 0.85); glow('#ffffff', p.x, p.y, 90, 0.35); }
   for (const it of arr(room.items)) if (it && !it.gone) glow(it.malign ? '#ff2f7e' : ITEM_C[it.kind] || '#ffd36b', it.x, it.y, 125 + 6 * Math.sin(t * 2 + it.x), it.malign ? 0.55 + 0.15 * Math.sin(t * 6) : 0.6);
   let picks = 0; for (const k of arr(room.pickups)) { if (!k || ++picks > 60) break; glow(PICK_C[k.k] || '#9ff4ff', k.x, k.y, k.k === 'heal' ? 70 : 42, k.k === 'heal' ? 0.6 : 0.35); }
+
+  // the Cold Shift's swinging lamp: its light pool sways with it
+  if (MOODS[ti].lamps && G.art && G.art.swingLamp) {
+    let l = null; try { l = G.art.swingLamp(); } catch (e) { l = null; }
+    if (l && l.seed === (num(room.seed, 0) | 0) && isFinite(l.x) && isFinite(l.y)) {
+      const s = Math.sin(num(l.a, 0)); glow('#eef5fa', l.x, l.y + 6, 55, 0.6); glow('#e6eff4', l.x + s * 140, l.y + 110, 150, 0.55);
+    }
+  }
 
   // --- the fight
   for (const p of arr(v.players)) if (p) playerLight(p, v, view, q, t);
@@ -511,7 +548,7 @@ function speck(i, r, c, K) {
   b = b || { c: canvas(n, n) }; b.n = n; b.col = c; b.c.width = b.c.height = n; b.c.getContext('2d').drawImage(dot(c), 0, 0, n, n); return bokeh[i] = b;
 }
 function particles(ctx, mood, ti, t, camx, camy, q, K) {
-  const n = Math.min(motes.length, Math.round(38 * VW / VW0)), W = VW + 120, H = VH + 120; ctx.globalCompositeOperation = 'lighter';
+  const n = Math.min(motes.length, Math.round((mood.lamps ? 30 : 38) * VW / VW0)), W = VW + 120, H = VH + 120; ctx.globalCompositeOperation = 'lighter';
   for (let i = q > 1 ? 0 : 20; i < n; i++) {
     const m = motes[i], par = 1.08 + m.d * (m.big ? 0.75 : 0.3), sp = 0.6 + m.s;
     const x = mod(m.x + mood.moteV[0] * sp * t + Math.sin(t * 0.7 + m.ph) * 14 - camx * par, W) - 60, y = mod(m.y + mood.moteV[1] * sp * t + Math.cos(t * 0.5 + m.ph) * 9 - camy * par, H) - 60;

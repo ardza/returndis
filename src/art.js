@@ -226,9 +226,9 @@
   function themeIdx(ti, th) {
     if (ti == null) {
       const nm = String((th && th.name) || '');
-      ti = /glass/i.test(nm) ? 1 : /undertow/i.test(nm) ? 2 : 0;
+      ti = /glass/i.test(nm) ? 1 : /undertow/i.test(nm) ? 2 : /cold/i.test(nm) ? 3 : 0;
     }
-    return clamp(ti | 0, 0, 2);
+    return clamp(ti | 0, 0, 3);
   }
 
   // ------------------------------------------------------------------
@@ -454,15 +454,16 @@
     for (let i = 0; i < nDrip; i++) {
       const x = S.T + 30 + R() * (S.w - 2 * S.T - 60);
       if (S.doors.n && Math.abs(x - S.w / 2) < S.D / 2 + 20) continue;
-      if (S.ti !== 1) add({ k: 'drip', x, y0: 14, y1: S.T + 10 + R() * 14, per: 3 + R() * 4, ph: R() * 6, bx: x - 16, by: 10, bw: 32, bh: S.T + 40 });
+      if (S.ti !== 1 && S.ti !== 3) add({ k: 'drip', x, y0: 14, y1: S.T + 10 + R() * 14, per: 3 + R() * 4, ph: R() * 6, bx: x - 16, by: 10, bw: 32, bh: S.T + 40 });
     }
     const nGlint = S.ti === 1 ? Math.round(area / 160000) + 3 : Math.round(area / 400000) + 1;
     for (let i = 0; i < nGlint; i++) {
       const p = freeSpot(S, R, 20, 10);
       if (p) add({ k: 'glint', x: p[0], y: p[1], per: 4 + R() * 5, ph: R() * 9, bx: p[0] - 8, by: p[1] - 8, bw: 16, bh: 16 });
     }
-    // swaying plants: fronds (floor 1), dry grass (floor 2), kelp (floor 3)
-    const nPlant = Math.round(area / 150000) + 2;
+    if (S.ti === 3) coldActors(S, R, add);
+    // swaying plants: fronds (floor 1), dry grass (floor 2), kelp (floor 3); nothing grows in the cold
+    const nPlant = S.ti === 3 ? 0 : Math.round(area / 150000) + 2;
     for (let i = 0; i < nPlant; i++) {
       const p = freeSpot(S, R, 30, 16);
       if (!p) continue;
@@ -472,7 +473,7 @@
       add({ k: 'plant', x: p[0], y: p[1], blades, bx: p[0] - 34, by: p[1] - 34, bw: 68, bh: 40 });
     }
     // drifting motes: spores (1), sand wisps (2), bubbles (3)
-    const nMote = Math.round(area / 300000) + 1;
+    const nMote = S.ti === 3 ? 0 : Math.round(area / 300000) + 1;
     for (let i = 0; i < nMote; i++) {
       const p = freeSpot(S, R, 60, 0);
       if (!p) continue;
@@ -499,7 +500,7 @@
       c.getContext('2d').drawImage(ctx.canvas, a.bx, a.by, a.bw, a.bh, 0, 0, a.bw, a.bh);
       a.patch = c;
     }
-    Object.assign(life, { ctx, actors, seed: opts.seed | 0, w: opts.w, h: opts.h, th: S.th, ti: S.ti, t: 0, last: 0 });
+    Object.assign(life, { lamp: null, ctx, actors, seed: opts.seed | 0, w: opts.w, h: opts.h, th: S.th, ti: S.ti, t: 0, last: 0 });
     drawLife(0, 0); // first frame goes into the picture right away (also for still screenshots)
     if (!life.raf && window.requestAnimationFrame) life.raf = window.requestAnimationFrame(lifeTick);
   }
@@ -543,7 +544,102 @@
     }
     ctx.restore();
   }
+  // The Cold Shift's life: a few slow snowflakes, the swinging work lamp, steam from a pipe now and then.
+  function coldActors(S, R, add) {
+    const { w, h, T } = S;
+    for (let i = 0, n = Math.round(S.area / 450000) + 2; i < n; i++) {
+      const bw = 60, bh = Math.min(240, h - 2 * T - 40);
+      const x = T + 20 + R() * (w - 2 * T - 40 - bw), y = T + 10 + R() * (h - 2 * T - 20 - bh);
+      const flakes = [];
+      for (let k = 0; k < 3; k++) flakes.push({ u: 10 + R() * (bw - 20), per: 7 + R() * 5, ph: R() * 12, sw: 3 + R() * 5, len: bh * (0.55 + R() * 0.4) });
+      add({ k: 'snow', flakes, bx: x, by: y, bw, bh });
+    }
+    const lamp = coldLamps(S).find((l) => l.swing);
+    if (lamp) add({ k: 'lamp', x: lamp.x, y0: 14, len: T - 2, ph: R() * 6, bx: lamp.x - 44, by: 4, bw: 88, bh: T + 34 });
+    // a steam vent on the north wall, away from the door and the lamps
+    for (let g = 0; g < 12; g++) {
+      const x = T + 60 + R() * (w - 2 * T - 120);
+      if (S.doors.n && Math.abs(x - w / 2) < S.D / 2 + 50) continue;
+      if (coldLamps(S).some((l) => l.side === 'n' && Math.abs(l.x - x) < 70)) continue;
+      add({ k: 'steam', x, y: T - 3, per: 6 + R() * 5, ph: R() * 10, bx: x - 40, by: 0, bw: 80, bh: T + 6 });
+      break;
+    }
+  }
   const LIFE = {
+    snow(ctx, a, t) {
+      for (const f of a.flakes) {
+        const p = ((t + f.ph) % f.per) / f.per;
+        const fade = Math.min(1, p * 6, (1 - p) * 8);
+        const x = a.bx + f.u + Math.sin(t * 0.9 + f.ph) * f.sw, y = a.by + p * f.len;
+        // its shadow waits on the floor where it will land
+        ctx.fillStyle = ha('#000000', 0.18 * p * fade);
+        ctx.fillRect(a.bx + f.u - 1, a.by + f.len + 6, 2.4, 1.2);
+        ctx.fillStyle = ha('#cfd7da', 0.55 * fade);
+        ctx.fillRect(x - 0.8, y - 0.8, 1.6, 1.6);
+      }
+    },
+    lamp(ctx, a, t) {
+      // hangs from a bracket on the wall face and swings a little, as if something big walked past
+      const ang = 0.2 * Math.sin(t * 1.15 + a.ph) + 0.05 * Math.sin(t * 2.7 + a.ph * 2);
+      const lx = a.x + Math.sin(ang) * a.len, ly = a.y0 + Math.cos(ang) * a.len;
+      life.lamp = { x: lx, y: ly, a: ang, seed: life.seed };
+      ctx.fillStyle = '#22272a';
+      ctx.fillRect(a.x - 6, a.y0 - 4, 12, 4);
+      ctx.strokeStyle = '#121415';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([2, 1.5]);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y0);
+      ctx.lineTo(lx, ly - 5);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.save();
+      ctx.translate(lx, ly);
+      ctx.rotate(-ang);
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.beginPath();
+      ctx.ellipse(2, 30, 10, 3, 0, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = '#394144';
+      ctx.beginPath();
+      ctx.moveTo(-3, -6);
+      ctx.lineTo(3, -6);
+      ctx.lineTo(9, 4);
+      ctx.lineTo(-9, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = ha('#ffffff', 0.14);
+      ctx.fillRect(-2.5, -5.5, 1.2, 8);
+      ctx.fillStyle = CS.lamp;
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 8, 2.2, 0, 0, TAU);
+      ctx.fill();
+      ctx.globalCompositeOperation = 'lighter';
+      softBlob(ctx, 0, 6, 18, CS.lamp, 0.25, 1.2, 0.9);
+      ctx.restore();
+    },
+    steam(ctx, a, t) {
+      // the stub of pipe, then a soft puff every few seconds that climbs the wall face and thins out
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      ctx.fillRect(a.x - 5, a.y - 12, 11, 14);
+      ctx.fillStyle = '#353c3f';
+      ctx.fillRect(a.x - 4, a.y - 14, 8, 14);
+      ctx.fillStyle = '#23282a';
+      ctx.beginPath();
+      ctx.ellipse(a.x, a.y, 4, 1.8, 0, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = ha(CS.rust, 0.4);
+      ctx.fillRect(a.x - 4, a.y - 8, 8, 2);
+      const f = ((t + a.ph) % a.per) / a.per, span = 2.4 / a.per;
+      if (f > span) return;
+      const s = f / span;
+      for (let k = 0; k < 4; k++) {
+        const q = s * 1.3 - k * 0.12;
+        if (q <= 0 || q >= 1) continue;
+        const y = a.y - 2 - q * (a.y - 6), r = 5 + q * 14;
+        softBlob(ctx, a.x + Math.sin(q * 3 + k) * 5, y, r, '#c4cdd0', 0.16 * Math.sin(q * Math.PI), 1.1, 0.9);
+      }
+    },
     drip(ctx, a, t) {
       const th = life.th;
       const f = ((t + a.ph) % a.per) / a.per;
@@ -577,7 +673,7 @@
       if (f > 0.25) return;
       const s = Math.sin((f / 0.25) * Math.PI);
       ctx.globalCompositeOperation = 'lighter';
-      sparkle(ctx, a.x, a.y, 1.5 + s * 3, life.ti === 1 ? '#fff2c8' : life.th.accent, 0.35 * s);
+      sparkle(ctx, a.x, a.y, 1.5 + s * 3, life.ti === 1 ? '#fff2c8' : life.th.accent, (life.ti === 3 ? 0.2 : 0.35) * s);
       ctx.globalCompositeOperation = 'source-over';
     },
     plant(ctx, a, t) {
@@ -700,11 +796,12 @@
         }
       }
       ctx.stroke();
-      ctx.fillStyle = ti === 0 ? '#1c2a1e' : ti === 1 ? '#3a2a14' : '#231c33';
+      ctx.fillStyle = ti === 0 ? '#1c2a1e' : ti === 1 ? '#3a2a14' : ti === 3 ? '#2a2e30' : '#231c33';
       ctx.beginPath();
       ctx.ellipse(0, 0, 3.6 * s, 2.2 * s, 0, 0, TAU);
       ctx.fill();
-      ctx.fillStyle = ti === 1 ? ha('#e0b060', 0.45) : ha(life.th.accent, 0.3);
+      // (in the Cold Shift these are tiny wind-up repair bots with an amber eye)
+      ctx.fillStyle = ti === 1 ? ha('#e0b060', 0.45) : ti === 3 ? ha('#d08a30', 0.6) : ha(life.th.accent, 0.3);
       ctx.beginPath();
       ctx.ellipse(-0.6 * s, -0.4, 1.8 * s, 1 * s, 0, 0, TAU);
       ctx.fill();
@@ -2004,13 +2101,1155 @@
     ctx.stroke();
     sinkEdge(S, x, y, r + 3, (r + 3) * 0.82);
   }
-  const LANDMARKS = [[lmEngine, lmHullRun, lmGiantRoot], [lmGlassWave, lmDome], [lmClockwork, lmClockFace]];
+  // ---------------- The Cold Shift (3) ----------------
+  // A repair hall deep in the ship whose roof gave out, so it snows indoors. Slate steel deck,
+  // worn hazard paint, black oil, rust, snow heaped along the walls. Everything stays dark and
+  // dull near the floor, so pale bullets and white muzzle flashes always read on top of it.
+  const CS = {
+    snow: '#aeb3b2', snowLit: '#d6d4cb', snowDk: '#6e7676', bone: '#d9d5c9', frost: '#c6d6db', rust: '#7c4422',
+    oil: '#040506', paint: '#a8842c', paintDk: '#141617', lamp: '#eef5fa', ice: '#1a2427',
+  };
+  // Worn yellow and black diagonal hazard paint inside the rectangle x, y, w, h (current transform).
+  function hazardBand(ctx, R, x, y, w, h, a, step) {
+    step = step || 10;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    ctx.fillStyle = ha(CS.paint, a);
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = ha(CS.paintDk, a * 1.1);
+    ctx.beginPath();
+    for (let u = x - h; u < x + w + h; u += step * 2) {
+      ctx.moveTo(u, y + h);
+      ctx.lineTo(u + h, y);
+      ctx.lineTo(u + h + step, y);
+      ctx.lineTo(u + step, y + h);
+      ctx.closePath();
+    }
+    ctx.fill();
+    // chips where the paint wore through to bare metal
+    ctx.fillStyle = 'rgba(30,34,36,0.85)';
+    for (let i = 0, n = Math.max(1, Math.round((w * h) / 90)); i < n; i++) {
+      const cx = x + R() * w, cy = y + R() * h;
+      ctx.fillRect(cx, cy, 1 + R() * 4, 0.8 + R() * 2);
+    }
+    ctx.restore();
+  }
+  function hexNut(ctx, x, y, r, rot, col) {
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    poly(ctx, 6, r, rot, x + 1, y + 1.2);
+    ctx.fill();
+    ctx.fillStyle = col;
+    poly(ctx, 6, r, rot, x, y);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,0.7)';
+    ctx.beginPath();
+    ctx.arc(x, y, r * 0.42, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = ha('#ffffff', 0.12);
+    ctx.fillRect(x - r * 0.5, y - r * 0.8, r, 0.8);
+  }
+  function coldTile(S) {
+    const { ctx, th, w, h, R } = S;
+    // 160 px deck plates; the grid divides the tile, so every variant meets its neighbours cleanly
+    const P = 160;
+    const plate = (x, y, pw, ph) => {
+      const k = R();
+      ctx.fillStyle = mix(th.tile, th.deco, 0.1 + k * 0.22);
+      ctx.fillRect(x, y, pw, ph);
+      // diamond tread on some plates
+      if (R() < 0.3) {
+        ctx.fillStyle = 'rgba(0,0,0,0.22)';
+        for (let v = y + 6; v < y + ph - 4; v += 8) {
+          for (let u = x + 6 + ((v / 8) % 2) * 6; u < x + pw - 6; u += 12) {
+            ctx.save();
+            ctx.translate(u, v);
+            ctx.rotate(((u + v) / 4) % 2 < 1 ? 0.7 : -0.7);
+            ctx.fillRect(-3, -0.7, 6, 1.4);
+            ctx.restore();
+          }
+        }
+      }
+      // seams: dark on the far edges, a faint lit edge on the near ones
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      ctx.fillRect(x, y, pw, 1.6);
+      ctx.fillRect(x, y, 1.6, ph);
+      ctx.fillStyle = ha('#ffffff', 0.035);
+      ctx.fillRect(x + 1.6, y + 1.6, pw - 2, 1);
+      ctx.fillRect(x + 1.6, y + 1.6, 1, ph - 2);
+      // corner bolts, some with a rust bleed
+      for (const [bx, by] of [[x + 8, y + 8], [x + pw - 8, y + 8], [x + 8, y + ph - 8], [x + pw - 8, y + ph - 8]]) {
+        if (R() < 0.25) continue;
+        if (R() < 0.3) softBlob(ctx, bx, by + 5, S.rr(4, 9), CS.rust, 0.22, 0.7, 1.4);
+        ctx.fillStyle = 'rgba(0,0,0,0.5)';
+        ctx.beginPath();
+        ctx.arc(bx + 0.5, by + 0.7, 2.4, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = mix(th.tile, '#8a9396', 0.35);
+        ctx.beginPath();
+        ctx.arc(bx, by, 1.9, 0, TAU);
+        ctx.fill();
+      }
+      // scuffs from feet and dragged parts
+      ctx.strokeStyle = ha('#ffffff', 0.03);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let i = 0, n = (R() * 5) | 0; i < n; i++) {
+        const sx = x + S.rr(10, pw - 10), sy = y + S.rr(10, ph - 10), a = S.rr(-0.4, 0.4), l = S.rr(10, 40);
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + Math.cos(a) * l, sy + Math.sin(a) * l);
+      }
+      ctx.stroke();
+      // oil stain
+      if (R() < 0.2) {
+        const ox = x + S.rr(30, pw - 30), oy = y + S.rr(30, ph - 30), r = S.rr(10, 24);
+        blobPath(ctx, ox, oy, r, R, 9, 0.3, 1.3, 0.8);
+        ctx.fillStyle = 'rgba(0,0,0,0.35)';
+        ctx.fill();
+        ctx.strokeStyle = ha('#9aa6aa', 0.05);
+        ctx.stroke();
+      }
+      // a floor drain
+      if (R() < 0.07 && pw >= 120) {
+        const dx = x + pw / 2, dy = y + ph / 2;
+        ctx.fillStyle = 'rgba(0,0,0,0.55)';
+        ctx.fillRect(dx - 18, dy - 12, 36, 24);
+        ctx.fillStyle = mix(th.tile, '#7d878a', 0.3);
+        for (let k = 0; k < 5; k++) ctx.fillRect(dx - 16, dy - 10 + k * 5, 32, 1.5);
+        ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+        ctx.strokeRect(dx - 18.5, dy - 12.5, 37, 25);
+      }
+    };
+    for (let j = 0; j < h / P; j++) {
+      for (let i = 0; i < w / P; i++) {
+        const x = i * P, y = j * P, sp = R();
+        if (sp < 0.3) {
+          plate(x, y, P / 2, P);
+          plate(x + P / 2, y, P / 2, P);
+        } else if (sp < 0.5) {
+          plate(x, y, P, P / 2);
+          plate(x, y + P / 2, P, P / 2);
+        } else plate(x, y, P, P);
+      }
+    }
+    // a worn hazard strip along one plate edge, now and then
+    for (let i = 0, n = (R() * 3) | 0; i < n; i++) {
+      const gx = ((R() * (w / P)) | 0) * P, gy = ((R() * (h / P)) | 0) * P;
+      if (R() < 0.5) hazardBand(ctx, R, gx + 12, gy + 4, P - 24, 9, 0.28);
+      else hazardBand(ctx, R, gx + 4, gy + 12, 9, P - 24, 0.28);
+    }
+    // fine frost speckle in a few clusters (dim: never brighter than mid grey)
+    for (let c = 0; c < 6; c++) {
+      const cx = S.rr(30, w - 30), cy = S.rr(30, h - 30), cr = S.rr(30, 70);
+      ctx.fillStyle = ha(CS.frost, 0.07);
+      for (let i = 0; i < 40; i++) {
+        const a = R() * TAU, d = Math.sqrt(R()) * cr;
+        ctx.fillRect(cx + Math.cos(a) * d, cy + Math.sin(a) * d * 0.8, 1 + R(), 1);
+      }
+    }
+  }
+
+  // stamps
+  function frostPaint(S, x, y) {
+    const { ctx, R } = S;
+    softBlob(ctx, x, y, 80, CS.frost, 0.05);
+    ctx.strokeStyle = ha(CS.frost, 0.1);
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    for (let i = 0; i < 16; i++) {
+      // feathery frost: short branching strokes
+      let a = R() * TAU, px = x + Math.cos(a) * R() * 50, py = y + Math.sin(a) * R() * 40;
+      for (let k = 0; k < 4; k++) {
+        const l = 6 + R() * 10, na = a + (R() - 0.5) * 1.4;
+        const qx = px + Math.cos(na) * l, qy = py + Math.sin(na) * l;
+        ctx.moveTo(px, py);
+        ctx.lineTo(qx, qy);
+        ctx.moveTo(qx, qy);
+        ctx.lineTo(qx + Math.cos(na + 0.9) * l * 0.4, qy + Math.sin(na + 0.9) * l * 0.4);
+        px = qx;
+        py = qy;
+      }
+    }
+    ctx.stroke();
+    ctx.fillStyle = ha(CS.frost, 0.08);
+    for (let i = 0; i < 60; i++) {
+      const a = R() * TAU, d = Math.sqrt(R()) * 70;
+      ctx.fillRect(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.75, 1, 1);
+    }
+  }
+  function snowMound(ctx, R, x, y, rx, ry, col, a) {
+    // a low heap seen from above: soft body, lit crest toward the back (north), a faint shade on its south side
+    blobPath(ctx, x, y, rx, R, 12, 0.22, 1, ry / rx);
+    ctx.fillStyle = ha(col, a);
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    softBlob(ctx, x - rx * 0.1, y - ry * 0.5, rx * 0.75, CS.snowLit, a * 0.5, 1, ry / rx);
+    softBlob(ctx, x + rx * 0.1, y + ry * 0.9, rx * 0.8, '#000000', 0.25, 1, ry / rx);
+    ctx.restore();
+  }
+  function snowPaint(S, x, y) {
+    const { ctx, R } = S;
+    // a dusting first, then a few lumps of different sizes, then loose grains at the edges
+    softBlob(ctx, x, y, 66, CS.snow, 0.14, 1, 0.5);
+    for (let i = 0; i < 5; i++) snowMound(ctx, R, x + S.rr(-34, 34), y + S.rr(-10, 10), S.rr(8, 22), S.rr(4, 9), CS.snow, 0.3);
+    ctx.fillStyle = ha(CS.snow, 0.22);
+    for (let i = 0; i < 40; i++) {
+      const a = R() * TAU, d = 20 + R() * 50;
+      ctx.fillRect(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.45, 1 + R(), 1);
+    }
+  }
+  function packedPaint(S, x, y) {
+    const { ctx, R } = S;
+    // the patch: overlapping flat lobes, brightest along the windward (north-west) edges
+    for (let i = 0; i < 7; i++) {
+      const px = x + S.rr(-80, 80), py = y + S.rr(-40, 40), r = S.rr(40, 75);
+      blobPath(ctx, px, py, r, R, 12, 0.25, 1, 0.55);
+      ctx.fillStyle = ha(CS.snow, 0.1);
+      ctx.fill();
+    }
+    softBlob(ctx, x - 30, y - 20, 90, CS.bone, 0.08, 1.3, 0.5);
+    // wind streaks
+    ctx.strokeStyle = ha(CS.bone, 0.08);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = 0; i < 30; i++) {
+      const px = x + S.rr(-120, 100), py = y + S.rr(-45, 45), l = S.rr(14, 46);
+      ctx.moveTo(px, py);
+      ctx.lineTo(px + l, py + l * 0.12);
+    }
+    ctx.stroke();
+    // a belt track rolled through it: two bands of cleats
+    if (R() < 0.7) {
+      const ty = y + S.rr(-20, 20), a = S.rr(-0.25, 0.25);
+      ctx.save();
+      ctx.translate(x, ty);
+      ctx.rotate(a);
+      for (const off of [-11, 11]) {
+        ctx.fillStyle = 'rgba(0,0,0,0.16)';
+        ctx.fillRect(-150, off - 4, 300, 8);
+        ctx.fillStyle = 'rgba(0,0,0,0.14)';
+        for (let u = -150; u < 150; u += 6) ctx.fillRect(u, off - 4, 2.5, 8);
+      }
+      ctx.restore();
+    }
+  }
+  function snowDrift(S, x, y, scale) {
+    stamp(S, 'snow', 160, snowPaint, x, y, scale || 1, 0);
+  }
+
+  // Snow heaped along the foot of every wall (doors kept clear).
+  function wallSnow(S) {
+    const { ctx, w, h, T, D, R } = S;
+    const run = (side, L) => {
+      ctx.save();
+      sideFrame(ctx, side, w, h, T);
+      const hT = T / 2, door = !!S.doors[side];
+      ctx.beginPath();
+      let started = false;
+      const pts = [];
+      for (let u = -L / 2 + T - 4; u <= L / 2 - T + 4; u += 12) {
+        const gap = door && Math.abs(u) < D / 2 + 26;
+        // deep in the corners, shallower midway, never in a doorway
+        const edge = Math.min(u + L / 2 - T, L / 2 - T - u);
+        const d = gap ? 0 : 8 + 16 * (0.5 + 0.5 * Math.sin(u * 0.017 + R() * 0.5)) + R() * 6 + Math.max(0, 70 - edge) * 0.35;
+        pts.push([u, hT + d]);
+      }
+      ctx.moveTo(-L / 2 + T - 4, hT - 2);
+      for (const p of pts) ctx.lineTo(p[0], p[1]);
+      ctx.lineTo(L / 2 - T + 4, hT - 2);
+      ctx.closePath();
+      started = true;
+      if (started) {
+        ctx.fillStyle = ha(CS.snowDk, 0.75);
+        ctx.fill();
+        // lit crest close to the wall, darker toward the room
+        const g = ctx.createLinearGradient(0, hT, 0, hT + 34);
+        g.addColorStop(0, ha(CS.bone, 0.55));
+        g.addColorStop(0.55, ha(CS.snow, 0.25));
+        g.addColorStop(1, ha(CS.snow, 0));
+        ctx.fillStyle = g;
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (let i = 0; i < pts.length; i++) {
+          if (pts[i][1] <= hT + 0.5) continue;
+          ctx.moveTo(pts[i][0], pts[i][1] + 0.5);
+          if (pts[i + 1] && pts[i + 1][1] > hT + 0.5) ctx.lineTo(pts[i + 1][0], pts[i + 1][1] + 0.5);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    };
+    run('n', w);
+    run('s', w);
+    run('e', h);
+    run('w', h);
+  }
+  // Big drifts piled in the room's inside corners.
+  function cornerSnow(S) {
+    const { ctx, w, h, T, R } = S;
+    for (const [cx, cy, sx, sy] of [[T, T, 1, 1], [w - T, T, -1, 1], [T, h - T, 1, -1], [w - T, h - T, -1, -1]]) {
+      for (let k = 0; k < 4; k++) {
+        const r = S.rr(26, 48) * (1 - k * 0.15);
+        snowMound(ctx, R, cx + sx * S.rr(10, 50 + k * 18), cy + sy * S.rr(6, 30 + k * 10), r, r * 0.6, CS.snow, 0.42);
+      }
+      softBlob(ctx, cx + sx * 24, cy + sy * 14, 40, CS.bone, 0.22, 1.3, 0.7);
+    }
+  }
+  function cable(S, x0, y0, x1, y1) {
+    const { ctx } = S;
+    const mx = (x0 + x1) / 2 + S.rr(-80, 80), my = (y0 + y1) / 2 + S.rr(-80, 80);
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(0,0,0,0.4)';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(x0 + 1.5, y0 + 2);
+    ctx.quadraticCurveTo(mx + 1.5, my + 2, x1 + 1.5, y1 + 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#0b0d0e';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.quadraticCurveTo(mx, my, x1, y1);
+    ctx.stroke();
+    ctx.strokeStyle = ha('#ffffff', 0.07);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x0 - 1, y0 - 1.5);
+    ctx.quadraticCurveTo(mx - 1, my - 1.5, x1 - 1, y1 - 1.5);
+    ctx.stroke();
+    ctx.lineCap = 'butt';
+  }
+  function setCold(S) {
+    const { ctx, w, h, T, R } = S;
+    // wind-packed snow on the open floor: broad, flat and muted, so shots still read on top of it
+    for (let i = 0, n = Math.round(S.area / 500000) + 1; i < n; i++) {
+      const p = S.pt(140);
+      stamp(S, 'packed', 360, packedPaint, p[0], p[1], S.rr(0.8, 1.25), S.rr(-0.3, 0.3));
+    }
+    // worn lane paint: long, chipped, half gone
+    for (let i = 0, n = 1 + ((R() * 2) | 0); i < n; i++) {
+      const horiz = R() < 0.6;
+      const c = horiz ? S.rr(T + 120, h - T - 120) : S.rr(T + 120, w - T - 120);
+      const L = horiz ? w : h;
+      ctx.fillStyle = ha(CS.paint, 0.16);
+      for (let u = T + 30; u < L - T - 30; u += S.rr(14, 40)) {
+        const len = S.rr(10, 60);
+        if (R() < 0.35) continue;
+        if (horiz) ctx.fillRect(u, c, len, 5);
+        else ctx.fillRect(c, u, 5, len);
+      }
+    }
+    // a power cable or two, from a wall into the room
+    for (let i = 0, n = (R() * 2.2) | 0; i < n; i++) {
+      const side = (R() * 4) | 0;
+      const x0 = side === 0 ? T + 4 : side === 1 ? w - T - 4 : S.rr(T + 60, w - T - 60);
+      const y0 = side === 2 ? T + 6 : side === 3 ? h - T - 4 : S.rr(T + 60, h - T - 60);
+      const p = S.pt(120);
+      cable(S, x0, y0, p[0], p[1]);
+      hexNut(ctx, p[0], p[1], 5, R(), '#2a2f31');
+    }
+  }
+  function decoCold(S) {
+    const { ctx, R, area } = S;
+    for (let i = 0, n = Math.round(area / 140000) + 2; i < n; i++) {
+      const p = S.pt(30);
+      stamp(S, 'frost', 200, frostPaint, p[0], p[1], S.rr(0.6, 1.2), R() * TAU);
+    }
+    for (let i = 0, n = Math.round(area / 300000) + 1; i < n; i++) {
+      const p = S.pt(60);
+      snowDrift(S, p[0], p[1], S.rr(0.6, 1));
+    }
+    // black oil puddles with a dull sheen
+    for (let i = 0, n = Math.round(area / 260000) + 1; i < n; i++) {
+      const p = S.pt(50), r = S.rr(14, 34);
+      blobPath(ctx, p[0], p[1], r, R, 11, 0.32, 1.4, 0.7);
+      ctx.fillStyle = ha(CS.oil, 0.6);
+      ctx.fill();
+      ctx.strokeStyle = ha('#8c9aa0', 0.06);
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.strokeStyle = ha('#b9a0c8', 0.05);
+      ctx.beginPath();
+      ctx.ellipse(p[0] - r * 0.2, p[1] - r * 0.1, r * 0.5, r * 0.18, -0.1, 0, TAU);
+      ctx.stroke();
+    }
+    // spilled hex nuts and bolts
+    for (let i = 0, n = Math.round(area / 90000) + 2; i < n; i++) {
+      const p = S.pt(20);
+      const m = 1 + ((R() * 4) | 0);
+      for (let k = 0; k < m; k++) {
+        const nx = p[0] + S.rr(-16, 16), ny = p[1] + S.rr(-10, 10);
+        if (R() < 0.7) hexNut(ctx, nx, ny, S.rr(2.6, 4), R(), mix('#3a4144', '#5c6467', R()));
+        else {
+          ctx.save();
+          ctx.translate(nx, ny);
+          ctx.rotate(R() * TAU);
+          ctx.fillStyle = 'rgba(0,0,0,0.4)';
+          ctx.fillRect(-4, -0.4, 10, 2.6);
+          ctx.fillStyle = '#4a5255';
+          ctx.fillRect(-5, -1.5, 9, 2.2);
+          ctx.fillStyle = '#5a6366';
+          ctx.fillRect(-6.5, -2.6, 3, 4.4);
+          ctx.restore();
+        }
+      }
+    }
+    // somebody small walked through the snow dust here
+    if (R() < 0.6) {
+      const p = S.pt(160);
+      let x = p[0], y = p[1], a = R() * TAU;
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      for (let k = 0; k < 18; k++) {
+        a += S.rr(-0.25, 0.25);
+        x += Math.cos(a) * 14;
+        y += Math.sin(a) * 14;
+        if (x < S.T + 20 || y < S.T + 20 || x > S.w - S.T - 20 || y > S.h - S.T - 20) break;
+        const sd = k % 2 ? 1 : -1;
+        ctx.save();
+        ctx.translate(x - Math.sin(a) * 4 * sd, y + Math.cos(a) * 4 * sd);
+        ctx.rotate(a);
+        ctx.fillRect(-3, -1.8, 6, 3.6);
+        ctx.fillRect(3.5, -1.8, 1.5, 1.2);
+        ctx.fillRect(3.5, 0.6, 1.5, 1.2);
+        ctx.restore();
+      }
+    }
+  }
+
+  // Landmarks of the Cold Shift: flat pieces of the hall, sunk in the deck.
+  // A turntable for robots under repair, its rim painted in worn hazard stripes.
+  function lmTurntable(S) {
+    const { ctx, th, R } = S;
+    const r = S.rr(100, 140);
+    const [x, y] = landmarkSpot(S, r);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1, 0.84);
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 6, 0, TAU);
+    ctx.fill();
+    // striped rim
+    const n = 28;
+    for (let k = 0; k < n; k++) {
+      const a0 = (k / n) * TAU, a1 = ((k + 1) / n) * TAU;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, a0, a1);
+      ctx.arc(0, 0, r - 9, a1, a0, true);
+      ctx.closePath();
+      ctx.fillStyle = k % 2 ? ha(CS.paint, 0.3 + R() * 0.15) : ha(CS.paintDk, 0.8);
+      ctx.fill();
+    }
+    // deck of the disc: radial plates
+    const metal = mix(th.tile, '#5a6366', 0.25);
+    ctx.fillStyle = metal;
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 11, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * TAU + 0.2;
+      ctx.moveTo(Math.cos(a) * r * 0.22, Math.sin(a) * r * 0.22);
+      ctx.lineTo(Math.cos(a) * (r - 11), Math.sin(a) * (r - 11));
+    }
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.62, 0, TAU);
+    ctx.stroke();
+    // two guide rails across
+    for (const s of [-1, 1]) {
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      ctx.fillRect(-(r - 14), s * r * 0.18 - 3, (r - 14) * 2, 6);
+      ctx.fillStyle = ha('#c0c8cb', 0.12);
+      ctx.fillRect(-(r - 14), s * r * 0.18 - 3, (r - 14) * 2, 1.2);
+    }
+    // hub
+    ctx.fillStyle = shade(metal, -0.35);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.2, 0, TAU);
+    ctx.fill();
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * TAU;
+      hexNut(ctx, Math.cos(a) * r * 0.13, Math.sin(a) * r * 0.13, 2.6, a, '#4a5255');
+    }
+    ctx.restore();
+    // frost creeping over one side and a little snow
+    stamp(S, 'frost', 200, frostPaint, x + S.rr(-r * 0.4, r * 0.4), y + S.rr(-r * 0.3, r * 0.3), r / 110, R() * TAU);
+    snowDrift(S, x + r * S.rr(0.6, 0.9) * (R() < 0.5 ? -1 : 1), y - r * 0.55, 0.7);
+  }
+  // A painted repair bay with its lift pads. Someone drew a chalk outline of the last patient.
+  function lmRepairBay(S) {
+    const { ctx, th, R } = S;
+    const bw = S.rr(250, 330), bh = S.rr(160, 210);
+    const [x, y] = landmarkSpot(S, Math.max(bw, bh) * 0.55);
+    const x0 = x - bw / 2, y0 = y - bh / 2;
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
+    ctx.fillRect(x0, y0, bw, bh);
+    // the bay line, worn through in places
+    ctx.fillStyle = ha(CS.paint, 0.26);
+    const edge = (ax, ay, len, horiz) => {
+      for (let u = 0; u < len; u += 8) {
+        if (R() < 0.18) continue;
+        const l = Math.min(8, len - u);
+        if (horiz) ctx.fillRect(ax + u, ay, l, 4);
+        else ctx.fillRect(ax, ay + u, 4, l);
+      }
+    };
+    edge(x0, y0, bw, true);
+    edge(x0, y0 + bh - 4, bw, true);
+    edge(x0, y0, bh, false);
+    edge(x0 + bw - 4, y0, bh, false);
+    // striped corners
+    for (const [cx, cy, sx, sy] of [[x0, y0, 1, 1], [x0 + bw, y0, -1, 1], [x0, y0 + bh, 1, -1], [x0 + bw, y0 + bh, -1, -1]]) {
+      hazardBand(ctx, R, sx > 0 ? cx : cx - 34, sy > 0 ? cy : cy - 8, 34, 8, 0.4, 6);
+      hazardBand(ctx, R, sx > 0 ? cx : cx - 8, sy > 0 ? cy : cy - 34, 8, 34, 0.4, 6);
+    }
+    // lift pads
+    for (const s of [-1, 1]) {
+      const px = x + s * bw * 0.26, py = y + bh * 0.05, pr = Math.min(30, bh * 0.17);
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      ctx.beginPath();
+      ctx.ellipse(px, py, pr + 4, (pr + 4) * 0.85, 0, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = mix(th.tile, '#5b6467', 0.3);
+      ctx.beginPath();
+      ctx.ellipse(px, py, pr, pr * 0.85, 0, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+      ctx.lineWidth = 1.2;
+      for (let k = 1; k < 3; k++) {
+        ctx.beginPath();
+        ctx.ellipse(px, py, pr * k * 0.3, pr * k * 0.26, 0, 0, TAU);
+        ctx.stroke();
+      }
+      ctx.fillStyle = ha(CS.rust, 0.3);
+      ctx.beginPath();
+      ctx.ellipse(px + pr * 0.3, py + pr * 0.3, pr * 0.3, pr * 0.15, 0.4, 0, TAU);
+      ctx.fill();
+    }
+    // stencilled bay number, half worn away
+    ctx.font = 'bold 44px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = ha(CS.paint, 0.18);
+    ctx.fillText(String(2 + ((R() * 7) | 0)).padStart(2, '0'), x, y0 + bh - 32);
+    ctx.fillStyle = mix(th.tile, th.bg, 0.4);
+    for (let i = 0; i < 26; i++) ctx.fillRect(x - 30 + R() * 60, y0 + bh - 52 + R() * 40, 2 + R() * 6, 1 + R() * 2);
+    // the chalk outline: a robot lying flat on its back, arms out
+    ctx.strokeStyle = ha('#c9cfd1', 0.1);
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    const cx = x + S.rr(-10, 10), cy = y - bh * 0.12;
+    ctx.beginPath();
+    ctx.rect(cx - 9, cy - 42, 18, 15);
+    ctx.rect(cx - 13, cy - 25, 26, 30);
+    ctx.moveTo(cx - 13, cy - 20);
+    ctx.lineTo(cx - 34, cy - 32);
+    ctx.moveTo(cx + 13, cy - 20);
+    ctx.lineTo(cx + 32, cy - 6);
+    ctx.moveTo(cx - 7, cy + 5);
+    ctx.lineTo(cx - 12, cy + 30);
+    ctx.moveTo(cx + 7, cy + 5);
+    ctx.lineTo(cx + 14, cy + 29);
+    ctx.stroke();
+    ctx.restore();
+  }
+  // A coolant pit, frozen over: dark ice, cracks, trapped bubbles, and a wrench stuck fast in it.
+  function lmIcePit(S) {
+    const { ctx, R } = S;
+    const rx = S.rr(110, 150), ry = rx * S.rr(0.55, 0.7);
+    const [x, y] = landmarkSpot(S, rx);
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    blobPath(ctx, x, y, rx + 8, R, 14, 0.06, 1, (ry + 8) / (rx + 8));
+    ctx.fill();
+    blobPath(ctx, x, y, rx, R, 14, 0.06, 1, ry / rx);
+    const g = ctx.createLinearGradient(0, y - ry, 0, y + ry);
+    g.addColorStop(0, '#0a0f11');
+    g.addColorStop(0.5, CS.ice);
+    g.addColorStop(1, '#141c1f');
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    // depth: the far lip throws a shadow onto the ice
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.fillRect(x - rx, y - ry, rx * 2, ry * 0.3);
+    // cracks
+    ctx.strokeStyle = ha(CS.frost, 0.12);
+    ctx.lineWidth = 0.9;
+    const cs = { ctx, R };
+    for (let i = 0; i < 4; i++) crack(cs, x + S.rr(-rx * 0.5, rx * 0.5), y + S.rr(-ry * 0.4, ry * 0.4), S.rr(30, 70), R() * TAU, 2);
+    // trapped bubbles
+    ctx.strokeStyle = ha(CS.frost, 0.1);
+    ctx.lineWidth = 0.8;
+    for (let i = 0; i < 18; i++) {
+      ctx.beginPath();
+      ctx.arc(x + S.rr(-rx * 0.8, rx * 0.8), y + S.rr(-ry * 0.6, ry * 0.7), S.rr(1, 3.5), 0, TAU);
+      ctx.stroke();
+    }
+    // the wrench, frozen in at an angle
+    ctx.translate(x + S.rr(-rx * 0.3, rx * 0.3), y + S.rr(-ry * 0.1, ry * 0.3));
+    ctx.rotate(S.rr(-0.8, 0.8));
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(-20, 2, 44, 6);
+    ctx.fillStyle = '#4a5154';
+    ctx.fillRect(-22, -2, 36, 5);
+    ctx.beginPath();
+    ctx.arc(17, 0.5, 6, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = CS.ice;
+    ctx.fillRect(15, -2, 9, 5);
+    ctx.fillStyle = ha('#ffffff', 0.12);
+    ctx.fillRect(-22, -2, 36, 1);
+    ctx.restore();
+    // frost rim
+    ctx.strokeStyle = ha(CS.frost, 0.16);
+    ctx.lineWidth = 3;
+    blobPath(ctx, x, y, rx + 3, R, 14, 0.05, 1, (ry + 3) / (rx + 3));
+    ctx.stroke();
+    ctx.restore();
+    // guard posts around it, each wearing a little snow hat
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * TAU + 0.3;
+      const px = x + Math.cos(a) * (rx + 18), py = y + Math.sin(a) * (ry + 16);
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.fillRect(px - 3, py - 1, 8, 5);
+      ctx.fillStyle = ha(CS.paint, 0.55);
+      ctx.fillRect(px - 3, py - 14, 6, 14);
+      ctx.fillStyle = CS.paintDk;
+      ctx.fillRect(px - 3, py - 9, 6, 3);
+      ctx.fillStyle = ha(CS.snow, 0.65);
+      ctx.beginPath();
+      ctx.ellipse(px, py - 14, 4, 2, 0, 0, TAU);
+      ctx.fill();
+    }
+    stamp(S, 'frost', 200, frostPaint, x + rx * 0.8, y + ry * 0.4, 0.8, R() * TAU);
+  }
+  // Under a hole in the roof: a heap of snow with a fallen roof truss lying across it.
+  function lmRoofFall(S) {
+    const { ctx, R } = S;
+    const r = S.rr(90, 120);
+    const [x, y] = landmarkSpot(S, r);
+    softBlob(ctx, x, y + 8, r * 1.2, '#000000', 0.35, 1, 0.6);
+    snowDrift(S, x - r * 0.3, y - r * 0.05, 1.35);
+    snowDrift(S, x + r * 0.35, y + r * 0.1, 1.15);
+    softBlob(ctx, x, y - r * 0.1, r * 0.8, CS.bone, 0.12, 1.2, 0.5);
+    // the truss: two chords and a zigzag web, drawn flat
+    const a = S.rr(-0.5, 0.5), L = r * 1.9, tw = 18;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(a);
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.fillRect(-L / 2 + 4, -tw / 2 + 6, L, tw);
+    const steel = '#3d4447';
+    ctx.fillStyle = steel;
+    ctx.fillRect(-L / 2, -tw / 2, L, 3.5);
+    ctx.fillRect(-L / 2, tw / 2 - 3.5, L, 3.5);
+    ctx.strokeStyle = steel;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    for (let u = -L / 2, k = 0; u < L / 2 - 14; u += 14, k++) {
+      ctx.moveTo(u, k % 2 ? -tw / 2 + 2 : tw / 2 - 2);
+      ctx.lineTo(u + 14, k % 2 ? tw / 2 - 2 : -tw / 2 + 2);
+    }
+    ctx.stroke();
+    ctx.fillStyle = ha('#ffffff', 0.08);
+    ctx.fillRect(-L / 2, -tw / 2, L, 1);
+    ctx.fillStyle = ha(CS.rust, 0.35);
+    for (let i = 0; i < 6; i++) ctx.fillRect(S.rr(-L / 2, L / 2), -tw / 2, S.rr(3, 10), 3.5);
+    // snow resting on the upper chord
+    ctx.fillStyle = ha(CS.snow, 0.5);
+    for (let u = -L / 2 + 6; u < L / 2 - 6; u += S.rr(8, 20)) {
+      ctx.beginPath();
+      ctx.ellipse(u, -tw / 2, S.rr(3, 8), 1.6, 0, 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
+    // bits of roof panel scattered around
+    for (let i = 0; i < 4; i++) {
+      const px = x + S.rr(-r, r), py = y + S.rr(-r * 0.6, r * 0.6);
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(R() * TAU);
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.fillRect(-9, -4, 20, 10);
+      ctx.fillStyle = '#2e3436';
+      ctx.fillRect(-10, -6, 20, 10);
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      for (let k = -8; k < 10; k += 4) ctx.fillRect(k, -6, 1, 10);
+      ctx.restore();
+    }
+  }
+
+  // Where the work lamps of a Cold Shift room hang. Shared with light.js (which lights them) and
+  // the swinging lamp of the room's life, so the fixtures and their light always agree.
+  function coldLamps(o) {
+    const w = o.w || G.W || 960, h = o.h || G.H || 640, T = G.T || 40, D = G.DOOR || 112, d = o.doors || {};
+    const R = mulberry32(((o.seed | 0) * 7 + 0x1a3) | 0);
+    const out = [];
+    const along = (L, n, door) => {
+      const us = [];
+      for (let g = 0; g < 40 && us.length < n; g++) {
+        const u = -L / 2 + 90 + R() * (L - 180);
+        if (door && Math.abs(u) < D / 2 + 50) continue;
+        if (us.some((q) => Math.abs(q - u) < 220)) continue;
+        us.push(u);
+      }
+      return us;
+    };
+    for (const u of along(w, w > 1500 ? 3 : 2, d.n)) out.push({ side: 'n', x: w / 2 + u, y: T - 6, a: Math.PI / 2 });
+    for (const u of along(h, h > 1100 ? 2 : 1, d.w)) out.push({ side: 'w', x: T - 8, y: h / 2 - u, a: 0 });
+    for (const u of along(h, h > 1100 ? 2 : 1, d.e)) out.push({ side: 'e', x: w - T + 8, y: h / 2 + u, a: Math.PI });
+    if (R() < 0.5) for (const u of along(w, 1, d.s)) out.push({ side: 's', x: w / 2 - u, y: h - T + 6, a: -Math.PI / 2 });
+    // the first north lamp hangs on a chain and swings a little; one lamp somewhere is on its way out
+    const north = out.filter((l) => l.side === 'n');
+    if (north.length >= 2) north[0].swing = true;
+    const steady = out.filter((l) => !l.swing);
+    if (steady.length > 2 && R() < 0.6) steady[(R() * steady.length) | 0].faulty = true;
+    return out;
+  }
+  // A wall work lamp: a dark shade and a pale lens, seen from above.
+  function workLamp(ctx, len) {
+    // local frame: the lamp points along +x from the wall at the origin
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.fillRect(-2, -9, 6, 18);
+    ctx.fillStyle = '#2b3134';
+    ctx.fillRect(-1, -3, 6, 6);
+    ctx.beginPath();
+    ctx.moveTo(4, -6);
+    ctx.lineTo(4 + len, -9);
+    ctx.lineTo(4 + len, 9);
+    ctx.lineTo(4, 6);
+    ctx.closePath();
+    ctx.fillStyle = '#3a4245';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = ha('#ffffff', 0.12);
+    ctx.fillRect(5, -6, len - 2, 1);
+    ctx.fillStyle = CS.lamp;
+    ctx.fillRect(3 + len, -7.5, 2.4, 15);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    softBlob(ctx, 8 + len, 0, 16, CS.lamp, 0.22, 1, 1.3);
+    ctx.restore();
+  }
+  function drawWallLamps(S) {
+    const { ctx } = S;
+    for (const l of coldLamps(S)) {
+      if (l.swing) continue;
+      ctx.save();
+      ctx.translate(l.x, l.y);
+      ctx.rotate(l.a);
+      workLamp(ctx, 9);
+      ctx.restore();
+    }
+  }
+  // Frost and icicles on the wall tops, a pipe run along them (side frame: +v faces the room).
+  function wallFrost(S, L, inGap) {
+    const { ctx, T, R } = S;
+    const hT = T / 2;
+    // a pipe along the wall top, on brackets, with snow along it
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillRect(-L / 2 + T, -5, L - 2 * T, 9);
+    ctx.fillStyle = '#353c3f';
+    ctx.fillRect(-L / 2 + T, -6, L - 2 * T, 7);
+    ctx.fillStyle = ha('#ffffff', 0.08);
+    ctx.fillRect(-L / 2 + T, -5, L - 2 * T, 1);
+    for (let u = -L / 2 + T + S.rr(20, 60); u < L / 2 - T; u += S.rr(70, 120)) {
+      ctx.fillStyle = '#272c2e';
+      ctx.fillRect(u - 2.5, -8, 5, 11);
+      ctx.fillStyle = ha(CS.rust, 0.4);
+      ctx.fillRect(u - 2.5, 1, 5, S.rr(2, 6));
+    }
+    ctx.fillStyle = ha(CS.snow, 0.45);
+    for (let u = -L / 2 + T; u < L / 2 - T; u += S.rr(10, 30)) {
+      ctx.beginPath();
+      ctx.ellipse(u, -6, S.rr(4, 12), 1.8, 0, 0, TAU);
+      ctx.fill();
+    }
+    // frost streaks on the wall top
+    for (let i = 0, n = Math.round(L / 22); i < n; i++) {
+      const u = S.rr(-L / 2 + T, L / 2 - T);
+      if (inGap(u, 10)) continue;
+      ctx.fillStyle = ha(CS.frost, S.rr(0.04, 0.09));
+      ctx.fillRect(u, -hT + 2, S.rr(1, 2), S.rr(6, hT - 8));
+    }
+    // rime along the inner lip and short icicles over the edge
+    ctx.fillStyle = ha(CS.frost, 0.22);
+    ctx.fillRect(-L / 2 + T, hT - 3, L - 2 * T, 1.5);
+    ctx.beginPath();
+    for (let u = -L / 2 + T + 4; u < L / 2 - T - 4; u += S.rr(5, 16)) {
+      if (inGap(u, 6)) continue;
+      const len = R() < 0.25 ? S.rr(6, 11) : S.rr(2, 5), wd = S.rr(1.2, 2.4);
+      ctx.moveTo(u - wd, hT - 2);
+      ctx.lineTo(u, hT - 2 + len);
+      ctx.lineTo(u + wd, hT - 2);
+      ctx.closePath();
+    }
+    ctx.fillStyle = ha(CS.frost, 0.45);
+    ctx.fill();
+  }
+  // The north wall face of the Cold Shift: corrugated panels, a pipe run, a striped kick plate,
+  // frost on the cap and icicles hanging from it.
+  function northCold(S, top, fh) {
+    const { ctx, w, T, R } = S;
+    ctx.fillStyle = 'rgba(0,0,0,0.16)';
+    for (let x = 0; x < w; x += 6) ctx.fillRect(x, top + 4, 2, fh - 9);
+    ctx.fillStyle = ha('#ffffff', 0.025);
+    for (let x = 3; x < w; x += 6) ctx.fillRect(x, top + 4, 1, fh - 9);
+    // pipe run with brackets
+    const py = top + 12;
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.fillRect(0, py + 2, w, 7);
+    ctx.fillStyle = '#3a4245';
+    ctx.fillRect(0, py, w, 6);
+    ctx.fillStyle = ha('#ffffff', 0.1);
+    ctx.fillRect(0, py + 1, w, 1);
+    for (let x = S.rr(10, 50); x < w; x += S.rr(60, 110)) {
+      ctx.fillStyle = '#23282a';
+      ctx.fillRect(x, py - 1, 4, 8);
+      if (R() < 0.4) {
+        ctx.fillStyle = ha(CS.rust, 0.35);
+        ctx.fillRect(x, py + 7, 3, S.rr(4, 10));
+      }
+    }
+    // striped kick plate
+    hazardBand(ctx, R, 0, T - 9, w, 5, 0.32, 7);
+    // frost on the cap and icicles off it
+    ctx.fillStyle = ha(CS.snow, 0.5);
+    for (let x = 0; x < w; x += S.rr(8, 24)) {
+      ctx.beginPath();
+      ctx.ellipse(x, top + 1, S.rr(5, 14), 2, 0, 0, TAU);
+      ctx.fill();
+    }
+    ctx.beginPath();
+    for (let x = S.rr(2, 10); x < w; x += S.rr(4, 14)) {
+      const len = R() < 0.2 ? S.rr(8, 16) : S.rr(2, 6), wd = S.rr(1, 2.2);
+      ctx.moveTo(x - wd, top + 2);
+      ctx.lineTo(x, top + 2 + len);
+      ctx.lineTo(x + wd, top + 2);
+      ctx.closePath();
+    }
+    ctx.fillStyle = ha(CS.frost, 0.5);
+    ctx.fill();
+  }
+
+  // ---- blocks: machine housings of the Cold Shift ----
+  const STENCIL = ['DO NOT LICK', 'COLD', 'C-12', 'BAY 4', 'KEEP SHUT', 'N-07'];
+  function coldMachineFront(B, i, by) {
+    const { ctx, x, w, base, lvl, low } = B;
+    // a framed panel per level, its seams and rivets
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    rrect(ctx, x + 4, by + 3, w - 8, UNIT - 6, 1.5);
+    ctx.fill();
+    ctx.fillStyle = ha('#ffffff', 0.05);
+    ctx.fillRect(x + 5, by + 3, w - 10, 1);
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    for (let u = x + 40 + ((B.R() * 20) | 0); u < x + w - 20; u += 44 + ((B.R() * 24) | 0)) ctx.fillRect(u, by + 3, 1.5, UNIT - 6);
+    rivets(ctx, x + 6, x + w - 5, by + 1.5, 12, shade(base, 0.35));
+    if (low) {
+      // a one-high housing: a striped step edge right under the lip, so it reads as climbable
+      hazardBand(ctx, B.R, x + 3, by + 3, w - 6, 6, 0.6, 6);
+    } else {
+      // tall housings: a striped corner post down every level, nobody steps on these
+      const cx = B.R() < 0.5 ? x + 2 : x + w - 9;
+      if (i === 0) B.post = cx;
+      hazardBand(ctx, B.R, B.post != null ? B.post : cx, by, 7, UNIT, 0.45, 5);
+      if (i === 0 && w > 50) {
+        // louvres and a dim status light
+        const gx = x + (B.post < x + w / 2 ? 16 : 8), gw = Math.min(30, w * 0.3);
+        for (let k = 0; k < 4; k++) {
+          ctx.fillStyle = 'rgba(0,0,0,0.55)';
+          ctx.fillRect(gx, by + 6 + k * 3, gw, 1.5);
+          ctx.fillStyle = ha('#ffffff', 0.05);
+          ctx.fillRect(gx, by + 7.5 + k * 3, gw, 0.6);
+        }
+        const lx = gx + gw + 8;
+        if (lx < x + w - 14) {
+          ctx.fillStyle = 'rgba(0,0,0,0.7)';
+          ctx.fillRect(lx - 2.5, by + 7, 5, 5);
+          ctx.fillStyle = B.R() < 0.3 ? '#c8862e' : '#7f8d92';
+          ctx.fillRect(lx - 1.5, by + 8, 3, 3);
+        }
+      }
+      if (i === 1 && w > 70 && B.R() < 0.55) {
+        const word = STENCIL[(B.R() * STENCIL.length) | 0];
+        ctx.font = 'bold 7px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = ha('#c9cfd1', 0.3);
+        const tx = B.post < x + w / 2 ? x + w / 2 + 4 : x + w / 2 - 4;
+        ctx.fillText(word, tx, by + UNIT / 2 + 0.5);
+      }
+    }
+    // rust running down from the rivets
+    for (let k = 0, n = 1 + ((B.R() * 2) | 0); k < n; k++) {
+      const rx = x + B.rr(6, w - 6), l = B.rr(5, UNIT - 4);
+      const g = ctx.createLinearGradient(0, by + 2, 0, by + 2 + l);
+      g.addColorStop(0, ha(CS.rust, 0.45));
+      g.addColorStop(1, ha(CS.rust, 0));
+      ctx.fillStyle = g;
+      ctx.fillRect(rx, by + 2, B.rr(1, 2.2), l);
+    }
+    if (i === lvl - 1) {
+      // black oil weeping out at the foot
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.fillRect(x + B.rr(4, w * 0.5), by + UNIT - 5, B.rr(8, 24), 5);
+    }
+  }
+  function coldMachineTop(B) {
+    const { ctx, x, w, h, ty, base, low } = B;
+    // an access hatch and a fan grille, partly under the snow that lands next
+    if (w > 34 && h > 26) {
+      const hw = Math.min(40, w * 0.4), hh = Math.min(26, h * 0.5);
+      const hx = x + w * 0.62 - hw / 2, hy = ty + h * 0.5 - hh / 2;
+      ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(hx, hy, hw, hh);
+      ctx.fillStyle = shade(base, 0.25);
+      ctx.fillRect(hx + 2, hy + 2, 2, 2);
+      ctx.fillRect(hx + hw - 4, hy + 2, 2, 2);
+      ctx.fillRect(hx + 2, hy + hh - 4, 2, 2);
+      ctx.fillRect(hx + hw - 4, hy + hh - 4, 2, 2);
+    }
+    const r = Math.min(12, w * 0.2, h * 0.28);
+    if (r > 5 && !low) {
+      const fx = x + w * 0.24, fy = ty + h * 0.55;
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.beginPath();
+      ctx.arc(fx, fy, r, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = shade(base, 0.1);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      for (let k = -r + 3; k < r; k += 3) {
+        const half = Math.sqrt(r * r - k * k) - 1;
+        ctx.moveTo(fx - half, fy + k);
+        ctx.lineTo(fx + half, fy + k);
+      }
+      ctx.stroke();
+    }
+  }
+  // Snow on any block top in the Cold Shift; on tall tops it stays dim so they still read as tall.
+  function snowCap(B) {
+    const { ctx, x, w, h, ty, low, R } = B;
+    // a soft drift along the back of the top, its front edge a gentle wave (never a jagged line)
+    const depth = h * B.rr(0.42, 0.62);
+    const col = low ? mixHex(CS.snow, CS.snowDk, 0.45) : CS.snowDk;
+    const n = Math.max(2, Math.round(w / 26));
+    const ys = [];
+    for (let k = 0; k <= n; k++) ys.push(ty + depth * (0.82 + R() * 0.3) - (k === 0 || k === n ? depth * 0.25 : 0));
+    ctx.beginPath();
+    ctx.moveTo(x - 1, ty - 1);
+    ctx.lineTo(x + w + 1, ty - 1);
+    ctx.lineTo(x + w + 1, ys[n]);
+    for (let k = n; k > 0; k--) {
+      const xa = x + (w * k) / n, xb = x + (w * (k - 1)) / n;
+      ctx.quadraticCurveTo((xa + xb) / 2, Math.max(ys[k], ys[k - 1]) + depth * 0.12, xb, ys[k - 1]);
+    }
+    ctx.lineTo(x - 1, ty - 1);
+    ctx.closePath();
+    ctx.fillStyle = ha(col, low ? 0.5 : 0.55);
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    softBlob(ctx, x + w * B.rr(0.3, 0.7), ty + 1, Math.max(w, 30) * 0.4, CS.snowLit, low ? 0.18 : 0.1, 1.2, 0.45);
+    ctx.restore();
+    // the drift's lower edge casts a thin shade onto the bare top
+    ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(x + w, ys[n] + 0.8);
+    for (let k = n; k > 0; k--) {
+      const xa = x + (w * k) / n, xb = x + (w * (k - 1)) / n;
+      ctx.quadraticCurveTo((xa + xb) / 2, Math.max(ys[k], ys[k - 1]) + depth * 0.12 + 0.8, xb, ys[k - 1] + 0.8);
+    }
+    ctx.stroke();
+    if (R() < 0.5) {
+      // little prints across the snow
+      ctx.fillStyle = 'rgba(0,0,0,0.2)';
+      for (let k = 0, px = x + B.rr(4, w * 0.3); k < 4 && px < x + w - 4; k++, px += 8) ctx.fillRect(px, ty + 2 + (k % 2) * 3, 3, 2);
+    }
+  }
+  // Spare-parts racking in the Cold Shift: bins of gears, nuts and pipe ends instead of books.
+  function smallGear(ctx, x, y, r, col) {
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    const n = Math.max(6, Math.round(r * 2));
+    for (let k = 0; k < n * 2; k++) {
+      const a = (k / (n * 2)) * TAU, rr = k % 2 ? r * 0.78 : r;
+      ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,0.65)';
+    ctx.beginPath();
+    ctx.arc(x, y, r * 0.3, 0, TAU);
+    ctx.fill();
+  }
+  function partsShelfFront(B, i, by) {
+    const { ctx, x, w, base } = B;
+    ctx.fillStyle = 'rgba(0,0,0,0.65)';
+    ctx.fillRect(x + 3, by + 3, w - 6, UNIT - 5);
+    const metal = ['#59615f', '#4c5456', '#6a6558', '#5d4a3c'];
+    for (let u = x + 5; u < x + w - 8; ) {
+      const pick = B.R(), col = metal[(B.R() * metal.length) | 0];
+      if (pick < 0.3) {
+        // a stack of gears on edge
+        const r = B.rr(4, 7);
+        smallGear(ctx, u + r, by + UNIT - 3 - r, r, col);
+        u += r * 2 + 1.5;
+      } else if (pick < 0.55) {
+        // pipe ends, seen end-on
+        for (let k = 0; k < 2; k++) {
+          const py = by + UNIT - 6 - k * 7;
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(u + 3.5, py, 3.4, 0, TAU);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(0,0,0,0.7)';
+          ctx.beginPath();
+          ctx.arc(u + 3.5, py, 1.8, 0, TAU);
+          ctx.fill();
+        }
+        u += 8;
+      } else if (pick < 0.8) {
+        // a parts bin with a worn label
+        const bw = B.rr(12, 18);
+        ctx.fillStyle = mixHex('#7a4a2a', base, 0.4);
+        ctx.fillRect(u, by + UNIT - 11, bw, 9);
+        ctx.fillStyle = ha('#d8d2c0', 0.35);
+        ctx.fillRect(u + 3, by + UNIT - 8.5, bw - 6, 2.5);
+        ctx.fillStyle = '#3c4244';
+        for (let k = 0; k < 3; k++) ctx.fillRect(u + 2 + k * 4, by + UNIT - 13, 2.5, 2);
+        u += bw + 2;
+      } else u += 5;
+    }
+    ctx.fillStyle = shade(base, 0.08);
+    ctx.fillRect(x, by + UNIT - 2.5, w, 2.5);
+    ctx.fillStyle = shade(base, -0.1);
+    ctx.fillRect(x, by, 3, UNIT);
+    ctx.fillRect(x + w - 3, by, 3, UNIT);
+    // a tag on a wire: the rack's part number
+    if (i === 0 && w > 50) {
+      ctx.fillStyle = ha(CS.paint, 0.6);
+      ctx.fillRect(x + w - 16, by + 2, 9, 5);
+    }
+  }
+  function partsShelfTop(B) {
+    const { ctx, x, w, h, ty, low } = B;
+    ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 3.5, ty + 3.5, w - 7, h - 7);
+    // loose parts lying on top
+    for (let k = 0, n = low ? 3 : 2; k < n; k++) {
+      const px = x + B.rr(8, w - 8), py = ty + B.rr(6, h - 6);
+      if (B.R() < 0.5) smallGear(ctx, px, py, B.rr(3.5, 6), '#5d6567');
+      else hexNut(ctx, px, py, B.rr(2.5, 3.5), B.R(), '#565e60');
+    }
+  }
+  function coldFront(B) {
+    const { ctx, x, w, fy, H, low } = B;
+    // rime creeping up from the floor
+    const g = ctx.createLinearGradient(0, fy + H - 9, 0, fy + H);
+    g.addColorStop(0, ha(CS.frost, 0));
+    g.addColorStop(1, ha(CS.frost, 0.1));
+    ctx.fillStyle = g;
+    ctx.fillRect(x, fy + H - 9, w, 9);
+    // icicles off the front lip; one-high housings keep a clean lip with only a couple of tiny ones
+    const n = low ? (B.R() < 0.5 ? 1 : 0) : Math.max(1, Math.round(w / 16));
+    ctx.beginPath();
+    for (let k = 0; k < n; k++) {
+      const ix = x + B.rr(5, w - 5), len = low ? B.rr(2, 4) : B.rr(3, 10), wd = B.rr(1, 2);
+      ctx.moveTo(ix - wd, fy);
+      ctx.lineTo(ix, fy + len);
+      ctx.lineTo(ix + wd, fy);
+      ctx.closePath();
+    }
+    ctx.fillStyle = ha(CS.frost, 0.5);
+    ctx.fill();
+    // a small bank of snow at the foot
+    ctx.beginPath();
+    ctx.moveTo(x, fy + H);
+    for (let u = x; u <= x + w; u += 8) ctx.lineTo(u, fy + H - 1.5 - Math.abs(Math.sin(u * 0.07 + w)) * 4);
+    ctx.lineTo(x + w, fy + H);
+    ctx.closePath();
+    ctx.fillStyle = ha(CS.snowDk, 0.7);
+    ctx.fill();
+  }
+  function coldClutter(B) {
+    const { ctx, x, w, h, ty, base } = B;
+    const pick = B.R();
+    if (pick < 0.45) {
+      // an exhaust stub with icicles and a snow hat
+      const px = x + w * B.rr(0.65, 0.82), py = ty + h * 0.4;
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.fillRect(px - 3, py - 1, 9, 3);
+      ctx.fillStyle = shade(base, -0.25);
+      ctx.fillRect(px - 3.5, py - 10, 7, 10);
+      ctx.fillStyle = ha('#ffffff', 0.08);
+      ctx.fillRect(px - 3.5, py - 10, 1.2, 10);
+      ctx.fillStyle = ha(CS.snowDk, 0.85);
+      ctx.beginPath();
+      ctx.ellipse(px, py - 10.5, 4.5, 2, 0, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = ha(CS.frost, 0.5);
+      ctx.beginPath();
+      ctx.moveTo(px + 2, py - 9);
+      ctx.lineTo(px + 2.8, py - 4);
+      ctx.lineTo(px + 3.6, py - 9);
+      ctx.fill();
+    } else if (pick < 0.75) {
+      // somebody's toolbox, left on top and snowed on
+      const bx = x + w * B.rr(0.25, 0.6), by = ty + h * B.rr(0.35, 0.55);
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.fillRect(bx - 7, by + 1, 17, 4);
+      ctx.fillStyle = '#6a2e1e';
+      ctx.fillRect(bx - 8, by - 7, 16, 8);
+      ctx.fillStyle = '#86402a';
+      ctx.fillRect(bx - 8, by - 7, 16, 2.5);
+      ctx.strokeStyle = '#1a1c1d';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(bx - 3.5, by - 10, 7, 3);
+      ctx.fillStyle = ha(CS.snowDk, 0.85);
+      ctx.beginPath();
+      ctx.ellipse(bx + 2, by - 7, 5, 1.4, 0, 0, TAU);
+      ctx.fill();
+    } else {
+      // a dead warning beacon
+      const bx = x + w * B.rr(0.2, 0.8), by = ty + h * 0.35;
+      ctx.fillStyle = '#23282a';
+      ctx.fillRect(bx - 4, by - 2, 8, 4);
+      ctx.fillStyle = '#5a3a1c';
+      ctx.beginPath();
+      ctx.ellipse(bx, by - 5, 3.5, 4.5, 0, Math.PI, TAU);
+      ctx.fill();
+      ctx.fillStyle = ha('#ffffff', 0.15);
+      ctx.fillRect(bx - 1.5, by - 8, 1, 3);
+      ctx.fillStyle = ha(CS.snowDk, 0.8);
+      ctx.beginPath();
+      ctx.ellipse(bx, by - 9, 3, 1.3, 0, 0, TAU);
+      ctx.fill();
+    }
+  }
+
+  const LANDMARKS = [[lmEngine, lmHullRun, lmGiantRoot], [lmGlassWave, lmDome], [lmClockwork, lmClockFace], [lmTurntable, lmRepairBay, lmIcePit, lmRoofFall]];
 
   // ---------------- Floor tiles: painted once per floor, reused by every room ----------------
   // Each floor has a few 640 px tile variants that fit next to each other in any order, so a room's
   // floor is a dozen image copies instead of a thousand shapes.
   const TILE = 640, TILE_VARIANTS = 5;
-  const TILE_PAINT = [verdantTile, glassTile, undertowTile];
+  const TILE_PAINT = [verdantTile, glassTile, undertowTile, coldTile];
   const tileSets = new Map();
   function tileFor(th, ti, v) {
     const key = ti + '|' + th.bg + th.tile + th.deco + th.accent + th.edge;
@@ -2050,9 +3289,9 @@
       }
     }
   }
-  const FLOOR = [floorFromTiles, floorFromTiles, floorFromTiles];
-  const SETPIECE = [setVerdant, setGlass, setUndertow];
-  const DECO = [decoVerdant, decoGlass, decoUndertow];
+  const FLOOR = [floorFromTiles, floorFromTiles, floorFromTiles, floorFromTiles];
+  const SETPIECE = [setVerdant, setGlass, setUndertow, setCold];
+  const DECO = [decoVerdant, decoGlass, decoUndertow, decoCold];
 
   // ---------------- Room-type floor motifs ----------------
   function motif(S) {
@@ -2377,6 +3616,12 @@
     const rr = (a, b) => a + R() * (b - a);
     if (ti === 0) {
       for (let i = 0; i < 3; i++) softBlob(ctx, x + rr(0, w), y + h + rr(-2, 8), rr(10, 22), th.deco, 0.6, 1.4, 0.6);
+    } else if (ti === 3) {
+      // a dark melt patch at the foot and snow blown into the front corners
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      blobPath(ctx, x + w * rr(0.3, 0.7), y + h + 5, Math.max(16, w * 0.3), R, 9, 0.3, 1.3, 0.35);
+      ctx.fill();
+      for (const cx of [x + rr(-4, 8), x + w - rr(-4, 8)]) if (R() < 0.7) softBlob(ctx, cx, y + h + rr(0, 4), rr(10, 18), CS.snowDk, 0.55, 1.5, 0.55);
     } else if (ti === 1) {
       softBlob(ctx, x + w / 2, y + h + 4, Math.max(w, 40) * 0.62, th.deco, 0.65, 1, 0.28);
       softBlob(ctx, x + rr(0, w), y + h + 2, rr(14, 26), th.deco, 0.55, 1.5, 0.5);
@@ -2394,6 +3639,10 @@
   function walls(S) {
     const { ctx, th, w, h, T, D, R, ti } = S;
     const hT = T / 2;
+    if (ti === 3) {
+      wallSnow(S); // over the corner shade, so the heaps along the walls stay readable
+      cornerSnow(S);
+    }
     for (const side of SIDES) {
       const L = side === 'n' || side === 's' ? w : h;
       const door = !!S.doors[side];
@@ -2447,6 +3696,7 @@
       ctx.fillRect(-L / 2, hT - 7.5, L, 1);
       if (ti === 0) wallVines(S, L, inGap);
       else if (ti === 1) wallCrystals(S, L, inGap);
+      else if (ti === 3) wallFrost(S, L, inGap);
       else wallBarnacles(S, L, inGap);
       ctx.restore();
     }
@@ -2504,6 +3754,7 @@
       ctx.stroke();
     }
     ctx.restore();
+    if (ti === 3) drawWallLamps(S);
   }
 
   // 3/4 view: the inner north wall shows a front face (y 10..T) below its top cap.
@@ -2551,7 +3802,9 @@
       ctx.fillRect(x + 13, top, 1.5, fh);
     }
     // theme dressing
-    if (ti === 0) {
+    if (ti === 3) {
+      northCold(S, top, fh);
+    } else if (ti === 0) {
       for (let i = 0, n = Math.round(w / 70); i < n; i++) {
         const x = S.rr(0, w), len = S.rr(10, fh + 6), sw = S.rr(-8, 8);
         ctx.lineCap = 'round';
@@ -2645,8 +3898,8 @@
       }
       for (let x = 60; x < w - 40; x += S.rr(110, 180)) carvedGlyph(ctx, x, top + 14, 12, R, th.edge, 0.3);
     }
-    // wall sconces on alternate pilasters
-    for (let i = 0; i < pil.length; i += 2) {
+    // wall sconces on alternate pilasters (the Cold Shift has its work lamps instead)
+    for (let i = 0; i < (ti === 3 ? 0 : pil.length); i += 2) {
       const lx = pil[i] + 7, ly = top + 9;
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
@@ -2887,7 +4140,7 @@
   // Tall cover (level 2+) has a dark top, a ledge per level and no lip: "solid".
   // ------------------------------------------------------------------
   const UNIT = 22;
-  const KIND_DEFAULT = ['hull', 'rock', 'ruin'];
+  const KIND_DEFAULT = ['hull', 'rock', 'ruin', 'machine'];
   const MAT = {
     hull: '#5d6b72', rib: '#7a6048', machine: '#4f5d63', crate: '#6f5c3a', root: '#4c3a27', pod: '#3f4a2c',
     bone: '#b8ad94', planter: '#5a5048', bunk: '#596169', glass: '#d0a050', dune: '#b48c54', pillar: '#948a78',
@@ -2973,7 +4226,7 @@
     const x = o.x, y = o.y, w = o.w, h = o.h;
     // seeded by shape, not position, so equal blocks share one picture
     const R = mulberry32((Math.round(w) * 73 + Math.round(h) * 151 + lvl * 17 + ti * 131 + kind.length * 7919) | 0);
-    const base = mixHex(MAT[kind], th.wall, ti === 1 ? 0.38 : 0.48);
+    const base = ti === 3 && kind === 'machine' ? mixHex('#545a5c', th.wall, 0.3) : mixHex(MAT[kind], th.wall, ti === 1 ? 0.38 : 0.48);
     const low = lvl === 1;
     const cyl = kind === 'tower' || (kind === 'pillar' && Math.abs(w - h) < 0.25 * Math.max(w, h));
     const rad = Math.min(ROUND[kind] || 3, w / 2, h / 2);
@@ -3044,8 +4297,10 @@
     ctx.clip();
     const tg = ctx.createLinearGradient(0, B.ty, 0, B.ty + h);
     if (low) {
-      tg.addColorStop(0, mixHex(mixHex(base, '#ffffff', 0.1), th.edge, 0.05));
-      tg.addColorStop(1, mixHex(mixHex(base, '#ffffff', 0.16), th.edge, 0.12));
+      // (the Cold Shift's pale edge colour and its snow already lift low tops, so they get less of it)
+      const lt = ti === 3 ? [0.02, 0.06, 0, 0.03] : [0.1, 0.16, 0.05, 0.12];
+      tg.addColorStop(0, mixHex(mixHex(base, '#ffffff', lt[0]), th.edge, lt[2]));
+      tg.addColorStop(1, mixHex(mixHex(base, '#ffffff', lt[1]), th.edge, lt[3]));
     } else {
       tg.addColorStop(0, shade(base, -0.3));
       tg.addColorStop(1, shade(base, -0.48));
@@ -3218,6 +4473,7 @@
       for (let k = 0; k < 2; k++) ctx.fillRect(x + B.rr(2, w - 4), by + 3, B.rr(1.5, 3), B.rr(6, UNIT - 3));
     },
     machine(B, i, by) {
+      if (B.ti === 3) return coldMachineFront(B, i, by);
       const { ctx, x, w, th, base } = B;
       ctx.fillStyle = 'rgba(0,0,0,0.35)';
       rrect(ctx, x + 4, by + 3, w - 8, UNIT - 6, 2);
@@ -3481,6 +4737,7 @@
       ctx.fillRect(x, by + 6, w, 1);
     },
     shelf(B, i, by) {
+      if (B.ti === 3) return partsShelfFront(B, i, by);
       // book spines in muted colours on a shelf board
       const { ctx, x, w, base } = B;
       ctx.fillStyle = 'rgba(0,0,0,0.65)';
@@ -3600,6 +4857,7 @@
       }
     },
     machine(B) {
+      if (B.ti === 3) return coldMachineTop(B);
       const { ctx, x, w, h, ty, th, base } = B;
       const r = Math.min(13, w * 0.22, h * 0.3);
       if (r > 5) {
@@ -3867,6 +5125,7 @@
       else ctx.fillRect(x, ty, Math.min(8, w * 0.25), h);
     },
     shelf(B) {
+      if (B.ti === 3) return partsShelfTop(B);
       const { ctx, x, w, h, ty, low } = B;
       ctx.strokeStyle = 'rgba(0,0,0,0.3)';
       ctx.lineWidth = 1;
@@ -3900,6 +5159,7 @@
   // ---------------- floor dressing over any kind ----------------
   function floorFront(B) {
     const { ctx, th, ti, x, w, fy, H, low, lvl } = B;
+    if (ti === 3) return coldFront(B);
     if (ti === 0) {
       // vines hanging from the lip
       const nv = Math.max(1, Math.round(w / (low ? 60 : 34)));
@@ -3958,6 +5218,7 @@
   }
   function floorTop(B) {
     const { ctx, th, ti, x, w, h, ty, low, kind } = B;
+    if (ti === 3) return snowCap(B);
     if (ti === 0) {
       if (!low && kind !== 'planter') for (let i = 0, n = Math.max(1, Math.round((w * h) / 2400)); i < n; i++) softBlob(ctx, x + B.rr(0, w), ty + B.rr(0, h), B.rr(8, 16), th.deco, 0.75);
     } else if (ti === 1) {
@@ -4056,11 +5317,13 @@
   function floorClutter(B) {
     if (B.ti === 0) frondsAndFungi(B);
     else if (B.ti === 2) coralTop(B);
+    else if (B.ti === 3 && B.R() < 0.4) coldClutter(B);
   }
   const CLUTTER = {
     hull: floorClutter,
     root: floorClutter,
     machine(B) {
+      if (B.ti === 3) return coldClutter(B);
       // a bent exhaust stack with a faint warm glow
       const { ctx, x, w, ty, base, th } = B;
       const px = x + w * 0.75, py = ty + 10;
@@ -5551,5 +6814,8 @@
     drawPedestal,
     drawPortal,
     drawCursor,
+    // the Cold Shift's work lamps, for light.js: where they hang, and where the swinging one is right now
+    coldLamps,
+    swingLamp: () => (life.ctx && life.lamp && life.ti === 3 ? life.lamp : null),
   };
 })();
