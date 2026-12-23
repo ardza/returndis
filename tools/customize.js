@@ -21,6 +21,11 @@ const SHOTS = require('path').join(__dirname, '../shots/'); require('fs').mkdirS
     r.reached = Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, [...v].sort((a, b) => a - b).join(',')])); r.clash = clash; r.lockedWorn = bad;
     L[0].head = L[0].body = L[1].head = L[1].body = 2; d.newRun(); ok('same build allowed', d.players[0].look.head === d.players[1].look.head); ok('different colours in play', d.players[0].color !== d.players[1].color);
     S.coop = false; L[0].color = L[1].color; S.coop = true; d.newRun(); ok('switching to co-op separates colours', d.players[0].color !== d.players[1].color);
+    // from the pause menu, in the middle of a run
+    { const q = d.players[1], hp = q.hp, look0 = JSON.stringify(q.look), x = q.x; S.screen = 'pause'; press('locker', 'Enter'); ok('pause opens the locker', S.screen === 'locker' && S.lockFrom === 'pause');
+      S.lockP = 1; const want = L[1].head === 0 ? 1 : 0; L[1].head = want; L[1].body = want; press('color', 'KeyD'); const c = L[1].color; press('lockBack', 'Enter');
+      ok('back to the pause menu', S.screen === 'pause'); ok('new look worn at once', q.look.head === want && q.look.color === c && JSON.stringify(q.look) !== look0); ok('same run goes on', d.players[1] === q && q.hp === hp && q.x === x);
+      ok('colours still differ after a change', d.players[0].color !== d.players[1].color); S.menu = null; press('resume', 'Enter'); ok('resumes', S.screen === 'play'); d.render(); }
     r.colors = d.players.map(q => q.color); r.errs = [...d.errs].slice(0, 3); r.fails = fails; S.screen = 'locker'; S.menu = null; d.step(1 / 60); d.render(); return r;
   });
   console.log(JSON.stringify(out, null, 1)); await p.screenshot({ path: SHOTS + 'locker.png' }); await b.close();

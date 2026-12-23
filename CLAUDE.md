@@ -30,6 +30,7 @@ These are settled. Don't reopen them; build on them.
 - **Customization:** each player picks a **head**, a **body** and **one main color**. The accent color never changes.
   Four characters are open at the start, and 15 to 20 in total are unlocked by playing (18 plus one special, Steel Boy). Unlocking a character gives its head and body.
   There are only 5 or 6 colors, all open. **The two players can never have the same color**; the same character build is fine.
+  Robots can be changed **at any time**, also in the middle of a run (pause, then Robot locker).
 - **Co-op is separate:** each player has their own echoes, vestige, upgrades, gun mastery, Faults, rebuilds and their own copy of every item on the ground.
   A pickup pays both players in full, so nobody races for it. **Only character unlocks (and the achievement list) are shared.**
 - **Options menu** instead of an aim setting: aiming is always automatic with manual override, so it needs no switch.

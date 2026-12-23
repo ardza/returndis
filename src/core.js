@@ -1208,7 +1208,7 @@ function buildMenu() {
     items.push({ kind: 'back', id: 'back', label: 'Title', enabled: true });
     return { items };
   }
-  if (S.screen === 'pause') return { items: [{ label: 'Resume', id: 'resume', enabled: true }, { label: 'Save game', id: 'save', enabled: true }, { label: 'Options', id: 'options', enabled: true }, { label: 'Quit to menu', id: 'savequit', enabled: true }, { label: 'Abandon loop', id: 'abandon', enabled: true }] };
+  if (S.screen === 'pause') return { items: [{ label: 'Resume', id: 'resume', enabled: true }, { label: 'Save game', id: 'save', enabled: true }, { label: 'Robot locker', id: 'locker', enabled: true }, { label: 'Options', id: 'options', enabled: true }, { label: 'Quit to menu', id: 'savequit', enabled: true }, { label: 'Abandon loop', id: 'abandon', enabled: true }] };
   if (S.screen === 'saves') return { items: [...SLOTS.map((n, i) => { const d = S.slots[i], sure = S.confirm === n;
     return { kind: 'slot', id: 'slot', n, label: sure ? 'Overwrite slot ' + n + '? Press again' : d ? 'Slot ' + n + ' · Loop ' + d.run.loop : 'Slot ' + n + ' · Empty', sub: d ? runLine(d) + ' · ' + whenLine(d.when) : S.saveMode === 'save' ? 'Save here' : '', empty: !d, confirm: sure, enabled: S.saveMode === 'save' || !!d }; }), { kind: 'back', id: 'savesBack', label: 'Back', enabled: true }] };
   if (S.screen === 'options') return { items: [...optionRows(), { kind: 'back', id: 'optBack', label: 'Back', enabled: true }] };
@@ -1271,7 +1271,9 @@ function menuAction(it) {
     case 'lockSwitch': S.lockP = S.lockP ? 0 : 1; break;
     case 'lookRandom': for (const k of ['head', 'body', 'color']) { const o = lookOpts(k).map((_, i) => i).filter(i => !lookLocked(k, i) && !(k === 'color' && colorTaken(S.lockP || 0, i))); if (o.length) save.looks[S.lockP || 0][k] = choice(o); } writeSave(); break;
     case 'look': stepLook(it, 1); break;
-    case 'lockBack': writeSave(); S.screen = S.lockFrom || 'title'; S.menuSel = 0; S.menu = null; if (S.screen === 'terminal') toTerminal(); break;
+    case 'lockBack': writeSave(); S.screen = S.lockFrom || 'title'; S.menu = null; if (S.screen === 'terminal') toTerminal();
+      if (S.screen === 'pause') for (const p of players) applyLook(p);   // robots can be changed in the middle of a run
+      S.menuSel = Math.max(0, buildMenu().items.findIndex(x => x.id === 'locker')); break;
     case 'feats': S.screen = 'feats'; safe(() => G.feats.screen.open()); break;
     case 'codex': S.screen = 'codex'; safe(() => G.story.codex.open()); break;
     case 'quit': writeSave(); window.loopbornDesktop.quit(); break;
@@ -1587,6 +1589,6 @@ G.start = () => {
 };
 // debug/test hooks
 // Closing the window keeps progress and the automatic copy of the current loop.
-addEventListener('beforeunload', () => { writeSave(); if (run && room && (['play', 'pause', 'log'].includes(S.screen) || S.screen === 'saves' && S.savesFrom === 'pause' || S.screen === 'options' && S.optFrom === 'pause')) saveRun(); });
+addEventListener('beforeunload', () => { writeSave(); if (run && room && (['play', 'pause', 'log'].includes(S.screen) || S.screen === 'saves' && S.savesFrom === 'pause' || S.screen === 'options' && S.optFrom === 'pause' || S.screen === 'locker' && S.lockFrom === 'pause')) saveRun(); });
 G._dbg = { openSaves, buildMenu, saveRun, resumeRun, peekRun, save, toTerminal, step(dt) { update(dt); }, render() { draw(); }, errs, win,  get run() { return run; }, get room() { return room; }, S, players, enemies, ebul, pbul, cam, newRun, enterRoom, startFloor, die, clearRoom, spawnBoss, keys, pressed, mouse };
 })();
