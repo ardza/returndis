@@ -169,28 +169,47 @@ let padWas = {};
 function readPads() {
   padWas = Object.assign({}, padPrev);
   const list = navigator.getGamepads ? [...navigator.getGamepads()].filter(p => p && p.connected) : [];
-  pads = list.map(gp => {
+  pads = list.map((gp, n) => {
     const cur = gp.buttons.map(b => !!(b && (b.pressed || b.value > 0.45)));
     const prev = padPrev[gp.index] || { b: [], ly: 0, lx: 0 };
     const ax = i => gp.axes[i] || 0;
     const ly = ax(1), lx = ax(0);
     const pad = {
-      xbox: /xbox|xinput|045e/i.test(gp.id || ''), btn: i => !!cur[i], edge: i => cur[i] && !prev.b[i],
+      i: gp.index == null ? n : gp.index, std: gp.mapping === 'standard', xbox: /xbox|xinput|045e/i.test(gp.id || ''), btn: i => !!cur[i], edge: i => cur[i] && !prev.b[i],
       lx, ly, rx: ax(2), ry: ax(3), rt: gp.buttons[7] ? gp.buttons[7].value : 0,
       up: (cur[12] && !prev.b[12]) || (ly < -0.6 && prev.ly >= -0.6), down: (cur[13] && !prev.b[13]) || (ly > 0.6 && prev.ly <= 0.6),
       left: (cur[14] && !prev.b[14]) || (lx < -0.6 && prev.lx >= -0.6), right: (cur[15] && !prev.b[15]) || (lx > 0.6 && prev.lx <= 0.6),
     };
     padPrev[gp.index] = { b: cur, ly, lx };
+    if (cur.some(Boolean) || Math.hypot(lx, ly) > 0.5) soloPad = pad.i;
     return pad;
   });
+  seatPads();
+}
+// Who holds which controller. In a couch loop everybody keeps their own: losing one, or plugging in another, never hands a robot to the other player.
+let soloPad = null, seat = [null, null], padGone = [false, false], hadPad = false;
+function seatPads() {
+  const ids = pads.map(q => q.i), inLoop = run && !(['title', 'terminal', 'saves'].includes(S.screen) || S.screen === 'locker' && S.lockFrom !== 'pause' || S.screen === 'options' && S.optFrom !== 'pause'), two = inLoop && players.length > 1, playing = run && (S.screen === 'play' || S.screen === 'map');
+  let lost = -1;
+  if (!two) {
+    const by = [...pads].sort((a, b) => b.std - a.std).map(q => q.i);                                              // real controllers before wheels, pedals and the like
+    seat = by.length > 1 ? by.slice(0, 2).sort((a, b) => ids.indexOf(a) - ids.indexOf(b)) : [null, by.length ? by[0] : null]; padGone = [false, false];
+    if (playing && hadPad && !pads.length && players[0] && players[0].dev === 'pad') lost = 0;
+  } else {
+    for (const i of [0, 1]) { const g = seat[i] != null && !ids.includes(seat[i]); if (g && !padGone[i]) lost = i; padGone[i] = g; }
+    for (const id of ids.filter(q => !seat.includes(q))) {                                                          // a new one goes to whoever lost theirs, then to whoever has none
+      const none = i => seat[i] == null, i = padGone[0] ? 0 : padGone[1] ? 1 : none(0) && none(1) ? (ids.length > 1 ? 0 : 1) : none(0) ? 0 : none(1) ? 1 : -1;
+      if (i >= 0) { seat[i] = id; padGone[i] = false; if (lost === i) lost = -1; }
+    }
+  }
+  hadPad = pads.length > 0;
+  if (lost >= 0 && playing) { if (S.screen === 'map') closeMap(); S.screen = 'pause'; S.menuSel = 0; S.menu = null; G.toast(two ? 'Player ' + (lost + 1) + "'s controller is off" : 'Controller is off'); }
 }
 G.padCount = () => pads.length;
 function devicesFor(i, n) {
-  const np = pads.length;
-  if (n === 1) return { kbm: true, pad: np ? 0 : null };
-  if (np >= 2) return i === 0 ? { kbm: true, pad: 0 } : { pad: 1 };
-  if (np === 1) return i === 0 ? { kbm: true } : { pad: 0 };
-  return i === 0 ? { kbm: true } : { kb2: true };
+  if (n === 1) { const k = pads.findIndex(q => q.i === soloPad); return { kbm: true, pad: k >= 0 ? k : pads.length ? 0 : null }; }
+  const k = seat[i] == null ? -1 : pads.findIndex(q => q.i === seat[i]);
+  return i === 0 ? { kbm: true, pad: k >= 0 ? k : null } : k >= 0 ? { pad: k } : { kb2: true };
 }
 function menuInput() {
   const m = { up: pressed.ArrowUp || pressed.KeyW, down: pressed.ArrowDown || pressed.KeyS, left: pressed.ArrowLeft || pressed.KeyA, right: pressed.ArrowRight || pressed.KeyD,
@@ -619,13 +638,18 @@ function flowDmg(p) { return 1 + (p.flow >= 3 ? 0.15 : 0) + (p.flow >= 5 ? 0.25 
 function dmgMul(p) { return p.stats.dmg * flowDmg(p) * (p.overclockT > 0 ? 1.3 : 1) * (p.tempDmg && p.tempDmg.t > 0 ? p.tempDmg.mult : 1); }
 G.playerDmgMul = dmgMul;
 
+const stuckIn = p => room.walls.some(r => { const dx = p.x - clamp(p.x, r.x, r.x + r.w), dy = p.y - clamp(p.y, r.y, r.y + r.h); return dx * dx + dy * dy < (p.r - 1.5) * (p.r - 1.5); });
 function collidePlayer(p) {
   if (p.vault) return;
-  for (let k = 0; k < 2; k++) { let hit = false; for (const r of room.walls) if (circRect(p, r)) hit = true; if (!hit) break; }
+  for (let k = 0; k < 4; k++) { let hit = false; for (const r of room.walls) if (circRect(p, r)) hit = true; if (!hit) break; }
   // A block that touches the outer wall can push you into it on a slow frame, and the wall would then let you out on the far side. Never outside, except through an open door.
   const W = room.w, H = room.h, h = DOOR / 2 - p.r + 1, open = k => room.doorsOpen && room.doors[k], inX = Math.abs(p.x - W / 2) <= h, inY = Math.abs(p.y - H / 2) <= h, m = T + p.r;
   if (p.x < m && !(inY && open('w'))) p.x = m; else if (p.x > W - m && !(inY && open('e'))) p.x = W - m;
   if (p.y < m && !(inX && open('n'))) p.y = m; else if (p.y > H - m && !(inX && open('s'))) p.y = H - m;
+  // Pushed back and forth between a block and the outer wall: stay at the last free spot, or step out if there is none nearby.
+  if (!stuckIn(p)) { p.okX = p.x; p.okY = p.y; p.okR = room; return; }
+  if (p.okR === room && Math.hypot(p.x - p.okX, p.y - p.okY) < 40) { const x = p.x, y = p.y; p.x = p.okX; p.y = p.okY; if (!stuckIn(p)) return; p.x = x; p.y = y; }
+  const f = freeSpot(clamp(p.x, m, W - m), clamp(p.y, m, H - m), p.r + 1); p.x = p.okX = f.x; p.y = p.okY = f.y; p.okR = room;
 }
 // Vaulting: dashing into low cover carries you across it instead. Finds the crossing, or null.
 function findVault(p, dx, dy, reach) {
@@ -694,8 +718,10 @@ function updPlayer(p, dt) {
     const moving = ml > 0.05, rev = moving && p.vx * mx + p.vy * my < 0, k = 1 - Math.exp(-dt * (rev ? 26 : moving ? 17 : 21));
     p.vx = lerp(p.vx, mx * spd, k); p.vy = lerp(p.vy, my * spd, k);
   }
-  if (!p.vault && !(p.landT >= 0.15)) { p.x += p.vx * dt; p.y += p.vy * dt; }
-  collidePlayer(p);
+  if (!p.vault && !(p.landT >= 0.15)) {                    // in short steps, so a slow frame never carries anyone into a block
+    const n = Math.max(1, Math.ceil(Math.hypot(p.vx, p.vy) * dt / 8));
+    for (let i = 0; i < n; i++) { p.x += p.vx * dt / n; p.y += p.vy * dt / n; collidePlayer(p); }
+  } else collidePlayer(p);
   // heat / overheat (press fire inside the window to overclock)
   if (p.oh) {
     p.oh.t += dt; const prog = p.oh.t / p.oh.dur;
@@ -981,13 +1007,14 @@ function enterRoom(r, from) {
   const hostile = (r.type === 'combat' || r.type === 'boss') && !r.cleared;
   if (!hostile) r.cleared = true;
   r.doorsOpen = !hostile; buildWalls(r); bgCache = null;
+  if (!from) { const two = players.length > 1, c = freeSpot(r.w / 2, r.h / 2, two ? 34 : 14); players.forEach((p, i) => { p.x = c.x + (two ? (i ? 22 : -22) : 0); p.y = c.y; }); }      // the middle may be a block
   if (!hostile && !r.logTried && r.type !== 'start') { r.logTried = true; addLog(r, 0.8); }
   if (hostile) {
     sfx('door');
     if (r.type === 'combat') { r.waves = makeWaves(); r.waveIdx = 0; r.waveWait = 0; spawnWave(); G.musicIntensity(1); }
     else spawnBoss();
   } else G.musicIntensity(0);
-  snapCamera(); saveRun(); story('event', 'room', { type: r.type });
+  snapCamera(); fight = null; saveRun(); if (hostile) fight = { run, room: r, s: runText() }; story('event', 'room', { type: r.type });
 }
 function addLog(r, chance) {
   if (Math.random() > chance) return; const log = story('nextLog', run.floor);
@@ -1028,16 +1055,21 @@ function updFade(dt) {
 }
 
 // ---------------------------------------------------------------- suspend save (quit mid-loop, continue later)
-const SKIP = new Set(['sprite', 'fade', 'walls', 'low', 'stats', 'w_', 'wst', 'near', 'trail', 'vault', 'aimPt', 'tgt', 'theme', 'boss', 'waves', 'oh', 'botted']);
+const SKIP = new Set(['sprite', 'fade', 'walls', 'low', 'stats', 'w_', 'wst', 'near', 'trail', 'vault', 'aimPt', 'tgt', 'okR', 'theme', 'boss', 'waves', 'oh', 'botted']);
 const strip = (k, v) => SKIP.has(k) || typeof v === 'function' ? undefined : v instanceof Set || v instanceof WeakMap ? undefined : v;
 // Every game has two saved loops: the one saved by hand (loading or dying never removes it), and an automatic
 // copy written on every room change, only there in case the game or the PC goes down.
+// A loaded fight starts over, so a save made in the middle of one is the moment you walked in: nothing earned in it counts twice.
+let fight = null;
+function runText() {
+  const { map, ...rest } = run;
+  return JSON.stringify({ v: 1, run: rest, rooms: [...map.rooms.values()], at: [room.gx, room.gy], from: room.from || null, when: Date.now(), players: players.map(({ w, ...p }) => p) }, strip);
+}
 function saveRun(k = runKey()) {
   if (!run || !room) return false;
   try {
-    const { map, ...rest } = run;
-    const data = { v: 1, run: rest, rooms: [...map.rooms.values()], at: [room.gx, room.gy], from: room.from || null, when: Date.now(), players: players.map(({ w, ...p }) => p) };
-    store.set(k, JSON.stringify(data, strip)); return true;
+    const mid = fight && fight.run === run && fight.room === room && !room.cleared;
+    store.set(k, mid ? JSON.stringify(Object.assign(JSON.parse(fight.s), { when: Date.now() })) : runText()); return true;
   } catch (e) { logOnce(e); return false; }
 }
 function clearRun() { try { store.del(runKey()); } catch (e) {} }

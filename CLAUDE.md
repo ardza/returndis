@@ -95,6 +95,7 @@ Or open `index.html` in a browser. The tools need Playwright (preinstalled in Cl
 | `load-times.js [slow-down]` | Waiting times: start-up, new game, every room |
 | `boss-fight.js <floor> <ok, weak or new> <seconds> <co-op>`, `boss-shots.js` | How hard and long the bosses are (`new` plays like a beginner); pictures of them |
 | `light-auto.js` | The lighting lowers itself on slow PCs and recovers |
+| `pads.js` | Each player keeps their controller, nobody is held in a block on slow frames, loading in a clear spot, no double pay from a saved fight |
 | `map.js` | The big map: sticks, jumping, both players, not during a fight |
 | `edge-cases.js`, `chaos.js <seconds> <seed> <co-op>` | Old bugs stay fixed; a bot that tries to break the game |
 | `perf.js` | Drawing cost per part |

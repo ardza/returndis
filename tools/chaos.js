@@ -64,7 +64,7 @@ function setup([seed, coop, verbose]) {
   const tap = code => { kd(code); ku(code); };
   const cv = document.getElementById('game');
   const me = (type, vx, vy, button = 0) => { const b = cv.getBoundingClientRect(); if (type !== 'mouseup' && !(b.width > 0 && b.height > 0)) return; (type === 'mouseup' ? window : cv).dispatchEvent(new MouseEvent(type, { clientX: b.left + vx / 960 * b.width, clientY: b.top + vy / 640 * b.height, button, bubbles: true, cancelable: true })); };
-  const mkPad = i => ({ index: i, connected: true, mapping: 'standard', id: chance(0.5) ? 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e)' : 'DualSense Wireless Controller (Vendor: 054c)', axes: chance(0.05) ? [0, 0] : [0, 0, 0, 0], buttons: Array.from({ length: chance(0.05) ? 10 : 17 }, () => ({ pressed: false, value: 0, touched: false })) });
+  const mkPad = i => ({ index: i, connected: true, mapping: 'standard', id: chance(0.5) ? 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e)' : 'DualSense Wireless Controller (Vendor: 054c)', axes: chance(0.05) ? [0, 0] : [0, 0, 0, 0], buttons: Array.from({ length: chance(0.05) ? 10 : 18 }, () => ({ pressed: false, value: 0, touched: false })) });
   const btn = (P, i, on) => { if (P && P.buttons[i]) { P.buttons[i].pressed = !!on; P.buttons[i].value = on ? 1 : 0; } };
   const live = () => C.pads.filter(p => p && p.connected);
   const resize = (w, h, r) => { for (const [k, v] of [['innerWidth', w], ['innerHeight', h], ['devicePixelRatio', r]]) Object.defineProperty(window, k, { value: v, configurable: true, writable: true }); dispatchEvent(new Event('resize')); note(`resize ${w}x${h} @${r}`); };
@@ -91,7 +91,7 @@ function setup([seed, coop, verbose]) {
   C.tries = new WeakMap(); C.was = {}; C.gotOut = '';
 
   // ---- moods: how the "person" behaves for the next second or few
-  const KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyE', 'KeyF', 'KeyQ', 'KeyV', 'KeyK', 'KeyL', 'Slash', 'Period', 'Comma', 'Enter', 'NumpadEnter', 'Numpad0', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Tab', 'KeyZ', 'KeyM', 'KeyP', 'Escape', 'ControlLeft'];
+  const KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyE', 'KeyF', 'KeyQ', 'KeyV', 'KeyK', 'KeyL', 'Slash', 'Period', 'Comma', 'Enter', 'NumpadEnter', 'Numpad0', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Tab', 'KeyZ', 'KeyM', 'KeyP', 'Escape', 'ControlLeft', 'KeyB', 'KeyY'];
   const MOODS = { play: 10 / C.wild, mash: 2, holdall: 1.2, idle: 0.3, greedy: 2.5, jitter: 1 };
   const weigh = (T, w) => { let s = 0; for (const k in T) s += w(T[k]); let x = R() * s; for (const k in T) if ((x -= w(T[k])) <= 0) return k; };
   const pickMood = () => { C.mood = weigh(MOODS, v => v); C.moodT = 0.5 + R() * 4; releaseAll(); note('mood ' + C.mood); };
@@ -134,15 +134,15 @@ function setup([seed, coop, verbose]) {
       if (r && chance(0.3)) { const x = r.x + r.w / 2, y = r.y + r.h / 2; me('mousemove', x, y); me('mousedown', x, y); me('mouseup', x, y); } else tap('Enter');
     }); wait(2);
   };
-  const toPause = () => { push(() => { if (S.screen !== 'play') return; note('pause'); const P = live()[0]; if (P && chance(0.4)) { btn(P, 9, 1); C.script.splice(1, 0, () => btn(P, 9, 0)); } else tap('Escape'); }); wait(2); };
-  const toTitle = () => { if (inRun()) { toPause(); choose('savequit'); } wait(1); push(() => { if (S.screen === 'terminal') tap('Escape'); }); wait(2); };
-  const inRun = () => ['play', 'pause'].includes(S.screen);
+  const toPause = () => { push(() => { if (S.screen === 'map') tap('Escape'); }); push(() => { if (S.screen !== 'play') return; note('pause'); const P = live()[0]; if (P && chance(0.4)) { btn(P, 9, 1); C.script.splice(1, 0, () => btn(P, 9, 0)); } else tap('Escape'); }); wait(2); };
+  const toTitle = () => { if (inRun() || S.screen === 'map') { toPause(); choose('savequit'); } wait(1); push(() => { if (S.screen === 'terminal') tap('Escape'); }); wait(2); };
+  const inRun = () => ['play', 'pause', 'map'].includes(S.screen);
   const escIf = scr => push(() => { if (S.screen === scr) tap('Escape'); });
   const ACT = {
     pauseResume: [4, () => { toPause(); wait(ri(0, 20)); choose('resume'); }],
     save: [4, () => { if (!inRun()) return; toPause(); choose('save'); if (chance(0.3)) choose('save'); if (chance(0.8)) choose('resume'); }],
     quitAndContinue: [2, () => { if (!inRun()) return; toPause(); choose('savequit'); wait(ri(0, 8)); if (chance(0.3)) choose('players'); choose(chance(0.7) ? 'continue' : 'begin'); }],
-    quitAndLoad: [2.5, () => { if (inRun()) { toPause(); choose('savequit'); } choose('load'); }],
+    quitAndLoad: [2.5, () => { if (inRun() || S.screen === 'map') { toPause(); choose('savequit'); } choose('load'); }],
     otherGame: [2, () => { toTitle(); choose('go'); choose('file', ri(1, 3)); wait(ri(0, 6)); push(() => { if (S.screen === 'scene') tap('Escape'); }); wait(2); choose(of(['continue', 'begin', 'load'])); }],
     deleteGame: [0.5, () => { const n = ri(1, 3); toTitle(); choose('go'); choose('fileDel'); choose('file', n); if (chance(0.7)) choose('file', n); if (chance(0.7)) choose('file', ri(1, 3)); }],
     abandon: [0.7, () => { if (!inRun()) return; toPause(); choose('abandon'); }],
@@ -164,10 +164,22 @@ function setup([seed, coop, verbose]) {
     disk: [0.4, () => { C.diskFull = true; note('disk full'); C.diskT = 3; }],
     unload: [0.5, () => { note('window closing event'); dispatchEvent(new Event('beforeunload')); }],
     summon: [0.8, () => { if (S.screen === 'play' && D.room.type === 'combat' && !D.room.cleared && G.enemies.length < 14) { note('extra monsters'); for (let i = 0; i < 6; i++) { const s = G.findSpawn(200); G.spawnEnemy(of(Object.keys(G.ENEMIES)), s.x, s.y, { elite: chance(0.4) }); } } }],
-    boss: [0.5, () => { if (S.screen !== 'play') return; const b = [...D.run.map.rooms.values()].find(r => r.type === 'boss'); if (b && b !== D.room) { note('jump to boss'); D.enterRoom(b, { n: 's', s: 'n', e: 'w', w: 'e' }[Object.keys(b.doors).find(k => b.doors[k])]); } }],
-    deeper: [0.6, () => { if (S.screen === 'play') { const f = ri(0, 2); note('jump to floor ' + (f + 1)); D.startFloor(f); } }],
+    boss: [0.5, () => { if (S.screen !== 'play' || !settle()) return; const b = [...D.run.map.rooms.values()].find(r => r.type === 'boss'); if (b && b !== D.room) { note('jump to boss'); D.enterRoom(b, { n: 's', s: 'n', e: 'w', w: 'e' }[Object.keys(b.doors).find(k => b.doors[k])]); } }],
+    deeper: [0.6, () => { if (S.screen === 'play' && settle()) { const f = ri(0, 2); note('jump to floor ' + (f + 1)); D.startFloor(f); } }],
     menuMash: [1, () => { if (S.screen === 'play') toPause(); for (let i = ri(5, 40); i--;) push(() => { const k = of(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Enter', 'Escape', 'KeyQ', 'KeyF']); note('menu ' + S.screen + ' ' + k); tap(k); if (chance(0.2)) { const x = R() * 960, y = R() * 640; me('mousemove', x, y); me('mousedown', x, y); me('mouseup', x, y); } }); }],
   };
+  // the big map: open it, push it around, jump to a cleared room (or try one that is not allowed), and do something rude while the jump is on its way
+  const settle = () => { for (const p of D.players) { p.x = G.W / 2; p.y = G.H / 2; } for (let i = 0; i < 45 && S.screen === 'play'; i++) D.step(1 / 60); return S.screen === 'play'; };      // let a door fade finish before a helper moves everybody: no player could do that
+  ACT.map = [9, () => {
+    if (S.screen !== 'play') return;
+    if (chance(0.85) && (D.room.type !== 'boss' || D.room.cleared)) { for (const r of D.run.map.rooms.values()) if (r !== D.room && r.type !== 'boss' && chance(0.7)) r.visited = r.seen = r.cleared = true; if (!D.room.cleared && D.room.waves) { D.room.waveIdx = D.room.waves.length - 1; D.enemies.length = 0; } wait(4); note('helper: quiet floor'); }
+    push(() => { if (S.screen === 'play') openIt(); }); }];
+  const openIt = () => { const P = live()[0]; if (P && P.buttons.length > 17 && chance(0.5)) { btn(P, 17, 1); push(() => btn(P, 17, 0)); } else tap('KeyM');
+    wait(1); for (let i = ri(0, 25); i--;) push(() => { if (S.screen !== 'map') return; const k = of(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE']); if (chance(0.5)) kd(k); else ku(k); if (P) { P.axes[0] = R() * 2 - 1; P.axes[1] = R() * 2 - 1; if (P.axes.length > 3) P.axes[2] = R() * 2 - 1; } if (chance(0.1)) { const x = R() * 960, y = R() * 640; me('mousemove', x, y); me('mousedown', x, y); me('mouseup', x, y); } });
+    push(() => { releaseAll(); if (S.screen !== 'map' || !D.run) return; const rs = [...D.run.map.rooms.values()].filter(r => r !== D.room && (r.cleared && r.visited || chance(0.1))); if (rs.length) { const r = of(rs); S.map.sel = S.map.to = { gx: r.gx, gy: r.gy }; C.jump = { r, left: JSON.stringify(D.room.items.filter(i => !i.gone).map(i => i.kind + i.id)), from: D.room }; note('map: jump to ' + r.type + ' ' + r.name); } tap('Enter'); });
+    push(() => { const j = C.jump; C.jump = null; if (S.screen !== 'play' || !j) return; C.done.jumps = (C.done.jumps || 0) + 1; if (j.left !== JSON.stringify(j.from.items.filter(i => !i.gone).map(i => i.kind + i.id))) bad('items lost by a jump', j.left); if (chance(0.5)) act(of(['pauseResume', 'quitAndContinue', 'save', 'quitAndLoad', 'locker', 'otherGame', 'plug', 'blur', 'hurt', 'map'])); });
+    wait(2); push(() => { if (S.screen === 'map') tap(of(['KeyM', 'Escape'])); }); };
+  ACT.bossMove = [3, () => { if (S.screen !== 'play' || !settle()) return; D.startFloor(ri(0, 2)); note('straight to a boss, floor ' + (D.run.floor + 1)); const b = [...D.run.map.rooms.values()].find(r => r.type === 'boss'); D.enterRoom(b, { n: 's', s: 'n', e: 'w', w: 'e' }[Object.keys(b.doors).find(k => b.doors[k])]); const e = G.enemies[0]; if (e) e.hp = e.maxHp * of([0.9, 0.6, 0.3]); }];
   const act = name => { C.done.actions[name] = (C.done.actions[name] || 0) + 1; ACT[name][1](); };
   Object.assign(C, { note, bad, state, act, ACT, choose, push, wait, tap, kd, ku, me, btn, mkPad, resize, releaseAll, toPause });
 
@@ -241,6 +253,8 @@ function setup([seed, coop, verbose]) {
       else if (C.mood === 'holdall') { if (chance(0.2)) for (const k of KEYS) if (k !== 'Escape' && k !== 'KeyP') kd(k, C.held[k]); for (const P of live()) P.buttons.forEach((_, i) => { if (i < 8 || i > 9) btn(P, i, 1); }); mash(true); }
       else if (C.mood === 'jitter') for (const p of D.players) drive(p, chance(0.5) ? 1 : -1, chance(0.5) ? 1 : -1, { fire: chance(0.5), dash: chance(0.3), use: chance(0.5), melee: chance(0.3), alt: chance(0.5), slot: chance(0.1), aim: [R() * G.W, R() * G.H] });
       if (C.mood === 'greedy' && chance(0.2)) { tap('KeyF'); tap('Enter'); }
+      const big = G.enemies.find(e => e.isBoss && !e.dead), move = big && big.cur && big.cur.label;      // in the middle of a boss's special move
+      if (['bell', 'replay', 'burrow', 'strikes'].includes(move) && chance(0.03)) { C.done.moves = C.done.moves || {}; C.done.moves[move] = (C.done.moves[move] || 0) + 1; note('in the middle of ' + move); act(of(['pauseResume', 'quitAndContinue', 'save', 'quitAndLoad', 'locker', 'map', 'plug', 'hurt', 'gift', 'otherGame', 'summon'])); }
       const p = D.players[0], rm = D.room;               // the worst moments: in a doorway, mid-vault, just hurt, on the portal
       if (p && (p.x < 6 || p.y < 6 || p.x > G.W - 6 || p.y > G.H - 6 || p.vault || p.hurtT > 0.8 || rm.portal && rm.portal.t > 1 && Math.hypot(p.x - rm.portal.x, p.y - rm.portal.y) < 40) && chance(0.05 * C.wild)) act(of(['pauseResume', 'quitAndContinue', 'save', 'quitAndLoad', 'menuMash', 'locker', 'otherGame']));
     } else {
