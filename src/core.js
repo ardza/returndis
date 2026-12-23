@@ -987,7 +987,12 @@ function makeWaves() {
   for (let i = 0; i < nW; i++) {
     const n = Math.min(9, 3 + Math.min(f, 1) + randi(0, 2) + (big ? 1 : 0) + Math.min(2, run.depth) + (run.coop ? 2 : 0));
     const pool = G.POOLS[f] || G.POOLS[0] || Object.keys(G.ENEMIES).map(k => [k, 1]);
-    const list = []; for (let k = 0; k < n; k++) list.push(weighted(pool));
+    const list = [], cap = G.WAVE_MAX || {};
+    for (let k = 0; k < n; k++) {
+      let t = weighted(pool);
+      for (let i = 0; i < 10 && cap[t] != null && list.filter(x => x === t).length >= cap[t]; i++) t = weighted(pool);   // some kinds fill the screen alone: at most cap[t] of them per wave
+      list.push(t);
+    }
     waves.push(list);
   }
   return waves;

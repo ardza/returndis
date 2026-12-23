@@ -59,7 +59,43 @@
   // Regular enemies only shoot when their target is roughly on screen.
   function inRange(e) {
     return distTo(e, G.target(e)) < FIRE_RANGE;
+  }  // Soft limit: while the screen already holds this many enemy shots, a monster that is about to
+  // start an attack waits and begins its wind-up again, so a room never turns into a wall of bullets.
+  const SOFT_SHOTS = 46;
+  let crowdKey = -1, crowdN = 0;
+  function crowded() {
+    const k = G.run ? G.run.time : -2;
+    if (k !== crowdKey) {
+      crowdKey = k;
+      crowdN = 0;
+      const v = view();
+      for (const u of G.ebul || []) if (!u.kin && u.x > v.x0 && u.x < v.x1 && u.y > v.y0 && u.y < v.y1) crowdN++;
+    }
+    return crowdN >= SOFT_SHOTS;
   }
+  // A monster's volley also has to fit under a firmer ceiling: past it the volley is left out
+  // (a Riptide still dashes, a Gyre's spiral just shows a longer gap). Bosses are not limited by this.
+  const MAX_IN_VIEW = 78;
+  function roomE(n) {
+    if (!room(n)) return false;
+    crowded();
+    if (crowdN + n > MAX_IN_VIEW) return false;
+    crowdN += n;
+    return true;
+  }
+  // Should a monster hold off starting its attack? If so, sets its timer and says yes.
+  function notYet(e, key, t) {
+    if (!inRange(e) || bossHush(e)) {
+      e[key] = t;
+      return true;
+    }
+    if (!e.isBoss && crowded()) {
+      e[key] = Math.max(t, 0.9); // long enough that the wind-up starts over in full
+      return true;
+    }
+    return false;
+  }
+
   function livePlayers() {
     const all = G.players || [];
     const up = all.filter((p) => !p.downed);
@@ -712,11 +748,13 @@
       e.cd -= dt;
       an.antT = inRange(e) ? clamp(1 - e.cd / 0.6, 0, 1) : 0;
       if (e.cd <= 0) {
-        if (!inRange(e)) e.cd = 0.4;
+        if (notYet(e, 'cd', 0.4)) {
+          // waits
+        }
         else {
           e.cd = rnd(1.7, 2.1) / rate;
           const n = e.elite ? 5 : 3;
-          if (room(n)) G.fan(e.x, e.y, aimAt(e), n, 0.22, 170, 7, C.pink);
+          if (roomE(n)) G.fan(e.x, e.y, aimAt(e), n, 0.22, 170, 7, C.pink);
           kick(e, 1);
         }
       }
@@ -794,7 +832,9 @@
         an.antT = inRange(e) ? clamp(1 - e.cd / 0.8, 0, 1) : 0;
         an.auxT = 0;
         if (e.cd <= 0) {
-          if (!inRange(e)) e.cd = 0.4;
+          if (notYet(e, 'cd', 0.4)) {
+            // waits
+          }
           else {
             e.state = 'burst';
             e.bt = 1.6;
@@ -810,7 +850,7 @@
         const arms = e.elite ? 3 : 2;
         while (e.fire <= 0) {
           e.fire += 0.12 / rate;
-          if (!room(arms)) continue;
+          if (!roomE(arms)) continue;
           for (let k = 0; k < arms; k++) G.eShot(e.x, e.y, e.a + (k * TAU) / arms, 140, 6, C.orange);
           kick(e, 0.18);
         }
@@ -921,11 +961,13 @@
       else wander(e, dt, 45);
       an.antT = inRange(e) ? clamp(1 - e.cd / 0.65, 0, 1) : 0;
       if (e.cd <= 0) {
-        if (!inRange(e)) e.cd = 0.5;
+        if (notYet(e, 'cd', 0.5)) {
+          // waits
+        }
         else {
           e.cd = 2.6 / rate;
           const n = e.elite ? 14 : 10;
-          if (room(n * 2)) {
+          if (roomE(n * 2)) {
             G.ring(e.x, e.y, n, e.off, 120, 8, C.gold);
             if (e.elite) G.ring(e.x, e.y, n, e.off + Math.PI / n, 85, 7, C.orange);
           }
@@ -1003,7 +1045,9 @@
         e.face = an.face;
         e.st -= dt;
         if (e.st <= 0) {
-          if (!inRange(e)) e.st = 0.4;
+          if (notYet(e, 'st', 0.4)) {
+            // waits
+          }
           else startWind(e, 0.75 / Math.min(rate, 1.3), 160, 340, 90);
         }
       } else if (e.state === 'wind') {
@@ -1013,7 +1057,7 @@
       } else if (e.state === 'dash') {
         if (dashStep(e, dt, 520, 0.7)) {
           const n = e.elite ? 12 : 8;
-          if (room(n)) G.ring(e.x, e.y, n, Math.random() * TAU, 150, 7, C.magenta);
+          if (roomE(n)) G.ring(e.x, e.y, n, Math.random() * TAU, 150, 7, C.magenta);
           G.particles(e.x, e.y, 10, C.magenta, 180, 0.4, 2);
           kick(e, 1);
           e.state = 'recover';
@@ -1159,14 +1203,14 @@
     if (e.state === 'rest') {
       e.cd -= dt;
       if (e.cd > 0) return;
-      if (!inRange(e)) { e.cd = 0.4; return; }
+      if (notYet(e, 'cd', 0.4)) return;
       if (e.mode === 0) {
         e.state = 'stream';
         e.st = 1.4;
         e.fire = 0;
       } else {
         const n = e.elite ? 5 : 3;
-        if (room(n)) G.fan(e.x, e.y, aimAt(e), n, 0.45, 95, 14, C.ember, { dmg: 18, acc: 18 });
+        if (roomE(n)) G.fan(e.x, e.y, aimAt(e), n, 0.45, 95, 14, C.ember, { dmg: 18, acc: 18 });
         G.particles(e.x, e.y, 10, C.ember, 160, 0.4, 3);
         e.cd = 1.8 / rate;
         e.mode = 0;
@@ -1176,13 +1220,13 @@
       e.st -= dt;
       e.fire -= dt;
       while (e.fire <= 0) {
-        e.fire += 0.1 / rate;
+        e.fire += 0.15 / rate;
         const a = e.face + Math.sin((e.t || 0) * 7) * 0.12;
-        if (!room(3)) continue;
-        G.eShot(e.x, e.y, a, 220, 6, C.rose);
+        if (!roomE(3)) continue;
+        G.eShot(e.x, e.y, a, 220, 7, C.rose, { dmg: 15 });
         if (e.elite) {
-          G.eShot(e.x, e.y, a + 0.2, 220, 6, C.rose);
-          G.eShot(e.x, e.y, a - 0.2, 220, 6, C.rose);
+          G.eShot(e.x, e.y, a + 0.2, 220, 7, C.rose, { dmg: 15 });
+          G.eShot(e.x, e.y, a - 0.2, 220, 7, C.rose, { dmg: 15 });
         }
       }
       if (e.st <= 0) {
@@ -1330,8 +1374,11 @@
       if (e.hitWall) e.sd = -e.sd;
       e.cd -= dt;
       if (e.cd <= 0) {
-        e.state = 'out';
-        e.st = 0.35;
+        if (crowded()) e.cd = 0.6; // waits while the screen is full
+        else {
+          e.state = 'out';
+          e.st = 0.35;
+        }
       }
     } else if (e.state === 'out') {
       brake(e, dt, 14);
@@ -1373,11 +1420,11 @@
   }
   function shardCast(e, k) {
     const a = aimAt(e);
-    const n = e.elite ? 6 : 4;
+    const n = e.elite ? 5 : 3;
     const sp = 0.62 * (k === 2 ? 1.2 : 1);
-    if (!room(n * 2)) return;
-    G.fan(e.x, e.y, a - sp, n, 0.14, 150, 7, C.hot, { av: 0.75, life: 3.2 });
-    G.fan(e.x, e.y, a + sp, n, 0.14, 150, 7, C.hot, { av: -0.75, life: 3.2 });
+    if (!roomE(n * 2)) return;
+    G.fan(e.x, e.y, a - sp, n, 0.17, 150, 8, C.hot, { av: 0.75, life: 3.2, dmg: 14 });
+    G.fan(e.x, e.y, a + sp, n, 0.17, 150, 8, C.hot, { av: -0.75, life: 3.2, dmg: 14 });
   }
   G.ENEMIES.shardcaster = {
     name: 'Shardcaster', hp: 52, r: 13, speed: 50, color: C.hot, bc: C.hot, echo: 4,
@@ -1491,11 +1538,11 @@
     if (e.drop > 0) e.drop -= dt;
     e.cd -= dt;
     if (e.cd <= 0) {
-      if (!inRange(e)) { e.cd = 0.4; return; }
+      if (notYet(e, 'cd', 0.4)) return;
       e.cd = 1.35 / rate;
-      const n = e.elite ? 8 : 6;
-      if (room(n + 1)) {
-        G.ring(e.x, e.y, n, Math.random() * TAU, 130, 7, C.ember, { delay: 1.4, life: 4 });
+      const n = e.elite ? 7 : 5;
+      if (roomE(n + 1)) {
+        G.ring(e.x, e.y, n, Math.random() * TAU, 130, 8, C.ember, { delay: 1.4, life: 4, dmg: 13 });
         e.mines++;
         if (e.mines % 3 === 0) G.eShot(e.x, e.y, aimAt(e), 200, 7, C.amber);
       }
@@ -1633,14 +1680,16 @@
     e.face = lerpAng(e.face, aimAt(e), Math.min(1, dt * 4));
     e.cd -= dt;
     if (e.cd <= 0) {
-      if (!inRange(e) || bossHush(e)) e.cd = 0.4;
+      if (notYet(e, 'cd', 0.4)) {
+        // waits
+      }
       else {
         e.cd = 2.8 / rate;
         e.cd2 = 1.1 / rate;
         const n = e.elite ? 3 : 2;
         const a = aimAt(e);
         const spread = n === 2 ? 1.1 : 1.0;
-        if (room(n)) {
+        if (roomE(n)) {
           for (let i = 0; i < n; i++) {
             G.eShot(e.x, e.y, a + (i - (n - 1) / 2) * spread, 120, 10, C.orchid, { home: 2.2, homeT: 1.4, life: 6, dmg: 14 });
           }
@@ -1651,7 +1700,7 @@
     if (e.cd2 > 0) {
       e.cd2 -= dt;
       if (e.cd2 <= 0) {
-        if (room(3)) G.fan(e.x, e.y, aimAt(e), 3, 0.2, 180, 6, C.gold);
+        if (roomE(3)) G.fan(e.x, e.y, aimAt(e), 3, 0.2, 180, 6, C.gold);
         kick(e, 0.7);
       }
     }
@@ -1757,34 +1806,37 @@
     for (const b of G.enemies || []) if (b.isBoss && !b.dead && b.cur && (b.cur.label === 'bell' || b.cur.label === 'replay')) return true;
     return false;
   }
+  const GYRE_BEAT = 0.95, GYRE_GAP = 0.55;
   function gyreThink(e, dt, rate) {
     wander(e, dt, 20);
     e.rot += dt * (e.on ? 2.4 : 0.6);
     if (!e.on) {
       e.cd -= dt;
       if (e.cd <= 0) {
-        if (!inRange(e) || bossHush(e)) { e.cd = 0.4; return; }
+        if (notYet(e, 'cd', 0.4)) return;
         e.on = true;
-        e.st = 2.0;
+        e.st = GYRE_BEAT * 2 + GYRE_GAP; // two beats with a breath between them
         e.fire = 0;
       }
       return;
     }
-    e.a += 1.9 * dt;
+    // a thin, slow double spiral (one arm each way) in two clear beats; the gap between them is a way through
+    e.a += 2.1 * dt;
+    e.st -= dt;
+    const inGap = e.st > GYRE_BEAT && e.st < GYRE_BEAT + GYRE_GAP;
     e.fire -= dt;
-    const arms = e.elite ? 3 : 2;
+    const arms = e.elite ? 2 : 1;
     while (e.fire <= 0) {
-      e.fire += 0.16 / rate;
-      if (!room(arms * 2)) continue;
+      e.fire += 0.19 / rate;
+      if (inGap || !roomE(arms * 2)) continue;
       for (let k = 0; k < arms; k++) {
-        G.eShot(e.x, e.y, e.a + (k * TAU) / arms, 130, 6, C.amber);
-        G.eShot(e.x, e.y, -e.a + (k * TAU) / arms + Math.PI / arms, 130, 6, C.pink);
+        G.eShot(e.x, e.y, e.a + (k * TAU) / arms, 105, 9, C.amber, { dmg: 17 });
+        G.eShot(e.x, e.y, -e.a + (k * TAU) / arms + Math.PI / arms, 105, 9, C.pink, { dmg: 17 });
       }
     }
-    e.st -= dt;
     if (e.st <= 0) {
       e.on = false;
-      e.cd = 1.8 / rate;
+      e.cd = 2.2 / rate;
       kick(e, 0.8);
     }
   }
@@ -1880,7 +1932,9 @@
       e.face = lerpAng(e.face, aimAt(e), Math.min(1, dt * 5));
       e.st -= dt;
       if (e.st <= 0) {
-        if (!inRange(e)) e.st = 0.4;
+        if (notYet(e, 'st', 0.4)) {
+          // waits
+        }
         else {
           e.k = 0;
           startWind(e, 0.55, 140, 300, 60);
@@ -1893,13 +1947,13 @@
     } else if (e.state === 'dash') {
       if (dashStep(e, dt, 600, 0.5)) {
         e.k++;
-        const n = e.elite ? 7 : 5;
-        if (room(n)) G.fan(e.x, e.y, aimAt(e), n, 0.2, 180, 7, C.red);
+        const n = e.elite ? 5 : 3;
+        if (roomE(n)) G.fan(e.x, e.y, aimAt(e), n, 0.26, 195, 8, C.red, { dmg: 15 });
         G.particles(e.x, e.y, 8, C.red, 160, 0.35, 2);
         kick(e, 1);
         if (e.k >= 3) {
-          const m = e.elite ? 18 : 14;
-          if (room(m)) G.ring(e.x, e.y, m, Math.random() * TAU, 140, 7, C.rose);
+          const m = e.elite ? 14 : 10;
+          if (roomE(m)) G.ring(e.x, e.y, m, Math.random() * TAU, 135, 8, C.rose, { dmg: 15 });
           e.state = 'recover';
           e.st = 0.9;
         } else {
@@ -2021,6 +2075,8 @@
   // ------------------------------------------------------------------
   // Spawn pools: [[type, weight], ...] per floor
   // ------------------------------------------------------------------
+  // At most this many of a kind in one wave (core's makeWaves reads it): one Gyre already fills a screen.
+  G.WAVE_MAX = { gyre: 1 };
   G.POOLS[0] = [['sporeling', 4], ['thornspire', 3], ['bloomer', 3], ['lunger', 3]];
   G.POOLS[1] = [['shardcaster', 3], ['cinderwisp', 3], ['prism', 2], ['lunger', 2], ['bloomer', 1], ['sporeling', 1]];
   G.POOLS[2] = [['lurewisp', 3], ['gyre', 3], ['riptide', 3], ['shardcaster', 2], ['prism', 2], ['cinderwisp', 1]];
