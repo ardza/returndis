@@ -1050,7 +1050,7 @@ function scatter(x, y, kind, n, dir, push) {
 function smash(q, dir, push) {
   if (q.b) return; q.b = 1; q.n = 0; delete q.f;
   scatter(q.x, q.y, q.k === 'crate' && G.run.floor === 2 ? 'crate2' : q.k, 11, dir, push || 0); G.particles(q.x, q.y - 8, 8, BITS[q.k][1][0], 150, 0.35, 3);
-  thump(q, 'kill');
+  thump(q, 'breakable');
   if (q.e) give(q.x, q.y, 'echo', q.e); if (q.h) give(q.x, q.y, 'heal', 1);
 }
 function light(q, fuse) { if (q.b || q.f) return; q.f = fuse; q.ft = fuse; thump(q, 'overheat'); G.particles(q.x, q.y - 24, 8, HOT2, 130, 0.3, 2); }

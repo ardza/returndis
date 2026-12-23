@@ -254,7 +254,7 @@ const gadgetSlotKey = (p, i) => onPad(p) ? 'D-pad ' + SLOT_WAY[i] : p.id === 1 &
 const fixGadgets = (g, old) => { const a = [0, 1, 2, 3].map(i => Array.isArray(g) && G.CONSUMABLES[g[i]] ? g[i] : null); if (old && G.CONSUMABLES[old] && !a.some(Boolean)) a[0] = old; return a; };
 function useGadget(p, i) {
   const c = G.CONSUMABLES[p.gadgets[i]]; if (!c) return false;
-  p.gadgets[i] = null; safe(() => c.use(p)); sfx('item'); G.text(p.x, p.y - 24, c.name, c.color || '#9fffb0'); return true;
+  p.gadgets[i] = null; safe(() => c.use(p)); sfx('gadget', p); G.text(p.x, p.y - 24, c.name, c.color || '#9fffb0'); return true;
 }
 function readPlayerInput(p) {
   const d = devicesFor(p.id, players.length);
@@ -370,7 +370,7 @@ G.eShot = (x, y, a, s, r, c, o) => {
   o = o || {};
   const bs = run.diff.bspd;                       // never changed by one player's items: bullets are shared in co-op
   const b = { x, y, a, s: s * bs, r, c: c || '#ff4f7b', dmg: (o.dmg || 12) * run.diff.dmg, life: o.life || 7, av: o.av || 0, acc: o.acc || 0, home: o.home || 0, homeT: o.homeT || 0, delay: o.delay || 0, t: 0 };
-  ebul.push(b); return b;
+  ebul.push(b); sfx('eshot'); return b;   // feeds one soft shared bed, never a sound per bullet
 };
 G.fan = (x, y, a, n, step, s, r, c, o) => { for (let i = 0; i < n; i++) G.eShot(x, y, a + (i - (n - 1) / 2) * step, s, r, c, o); };
 G.ring = (x, y, n, off, s, r, c, o) => { for (let i = 0; i < n; i++) G.eShot(x, y, off + i * TAU / n, s, r, c, o); };
@@ -642,14 +642,14 @@ function findVault(p, dx, dy, reach) {
 }
 function startVault(p, v, dx, dy) {
   p.vault = { t: 0, k: 0, dur: clamp(v.len / 430, 0.3, 0.6), x0: p.x, y0: p.y, x1: v.x1, y1: v.y1, dx, dy, style: choice(VAULTS), side: Math.random() < 0.5 ? -1 : 1 };
-  feat('vault', { style: p.vault.style }); p.dashT = 0; p.dashBuf = 0; sfx('dash'); G.particles(p.x, p.y, 6, '#ffffff', 90, 0.25, 2);
+  feat('vault', { style: p.vault.style }); p.dashT = 0; p.dashBuf = 0; sfx('vault_' + p.vault.style, p); G.particles(p.x, p.y, 6, '#ffffff', 90, 0.25, 2);
 }
 function updVault(p, dt) {
   const v = p.vault; v.t += dt; const k = v.k = Math.min(1, v.t / v.dur);
   p.x = lerp(v.x0, v.x1, k); p.y = lerp(v.y0, v.y1, k);
   p.vx = (v.x1 - v.x0) / v.dur; p.vy = (v.y1 - v.y0) / v.dur;
   const arc = Math.sin(Math.PI * k); p.z = v.style === 'hurdle' ? arc * 46 : Math.min(1, arc * 1.7) * (v.style === 'roll' ? BH + 6 : BH + 1);
-  if (k >= 1) { p.vault = null; p.z = 0; p.landT = 0.15; p.vx *= 0.4; p.vy *= 0.4; G.particles(p.x, p.y, 5, '#ffffff', 70, 0.2, 2); }
+  if (k >= 1) { p.vault = null; p.z = 0; p.landT = 0.15; p.vx *= 0.4; p.vy *= 0.4; sfx('land', p); G.particles(p.x, p.y, 5, '#ffffff', 70, 0.2, 2); }
 }
 function updPlayer(p, dt) {
   const s = p.stats;
@@ -659,10 +659,11 @@ function updPlayer(p, dt) {
   for (const tr of p.trail) tr.life -= dt * 4;
   while (p.trail.length && p.trail[0].life <= 0) p.trail.shift();
   emit(p, 'tick', dt);
+  if (!p.downed && p.hp > 0 && p.hp < p.maxHp * 0.25) sfx('lowhp');   // a soft heartbeat while low; it fades by itself when the calls stop
   if (p.downed) {
     p.vx *= 0.8; p.vy *= 0.8;
     const helper = players.find(q => q !== p && !q.downed && q.holdT > 0 && dist(q, p) < REVIVE_R);
-    if (helper) { p.revive += dt / 1.8; if (Math.random() < 0.3) G.particles(p.x, p.y, 1, helper.color, 80, 0.5, 2); }
+    if (helper) { const r0 = p.revive; p.revive += dt / 1.8; if ((p.revive * 8 | 0) !== (r0 * 8 | 0)) sfx('revive_tick', p.revive); if (Math.random() < 0.3) G.particles(p.x, p.y, 1, helper.color, 80, 0.5, 2); }
     else p.revive = Math.max(0, p.revive - dt * 0.25);
     if (p.revive >= 1) { p.downed = false; p.revive = 0; p.hp = Math.ceil(p.maxHp * 0.4); p.inv = 2; G.banner('P' + (p.id + 1) + ' REVIVED', ''); story('event', 'ally_revived'); feat('revive'); sfx('revive'); G.particles(p.x, p.y, 30, p.color, 260, 0.7, 3); }
     return;
@@ -680,7 +681,7 @@ function updPlayer(p, dt) {
   const vt = p.vault ? null : p.dashT > 0 ? findVault(p, p.dashDx, p.dashDy, 14) : inp.dash ? findVault(p, ddx, ddy, 34) : null;
   if (vt) { if (p.dashT > 0) startVault(p, vt, p.dashDx, p.dashDy); else startVault(p, vt, ddx, ddy); }
   else if (inp.dash && p.dashCd <= 0 && p.dashT <= 0 && !p.vault) {
-    p.dashDx = ddx; p.dashDy = ddy; p.dashT = 0.18; p.dashBuf = 0; p.dashCd = s.dashCd; sfx('dash'); emit(p, 'dash');
+    p.dashDx = ddx; p.dashDy = ddy; p.dashT = 0.18; p.dashBuf = 0; p.dashCd = s.dashCd; sfx('dash', p); emit(p, 'dash');
   }
   if (p.vault) updVault(p, dt);
   else if (p.dashT > 0) {
@@ -733,7 +734,7 @@ function fireWeapon(p) {
   if (def.fire) {
     const out = safe(() => def.fire(p, w, w.dmg * dmgMul(p)));
     for (const b of [].concat(out || [])) if (b) emit(p, 'fire', b);
-    addHeat(p, w.heat); sfx(def.sfx || 'shoot_carbine'); return;
+    addHeat(p, w.heat); sfx(def.sfx || 'shoot_carbine', p); return;
   }
   const n = Math.max(1, w.count + s.proj);
   const total = n > 1 ? Math.max(w.spread, 0.09 * (n - 1)) : 0;
@@ -746,11 +747,11 @@ function fireWeapon(p) {
     emit(p, 'fire', b);
   }
   parts.push({ x: mx, y: my, vx: 0, vy: 0, life: 0.06, max: 0.06, c: col, s: 7 });
-  addHeat(p, w.heat); sfx(def.sfx || 'shoot_carbine');
+  addHeat(p, w.heat); sfx(def.sfx || 'shoot_carbine', p);
   if (w.dmg * n > 45) G.shake(2);
 }
 function melee(p) {
-  p.meleeCd = 0.65; sfx('dash2');
+  p.meleeCd = 0.65; sfx('melee', p);
   const reach = 74, arc = 1.25, dmg = 42 * dmgMul(p);
   if (!p.manual) { const near = G.nearestEnemy(p.x, p.y, 100); if (near) p.aim = angTo(p, near); }
   slashes.push({ x: p.x, y: p.y, a: p.aim, t: 0, c: p.color, p });
@@ -769,12 +770,12 @@ function melee(p) {
     const b = ebul[i], d = Math.hypot(b.x - p.x, b.y - p.y);
     if (d < reach + 6 && Math.abs(angDiff(p.aim, Math.atan2(b.y - p.y, b.x - p.x))) < arc) { parts.push({ x: b.x, y: b.y, vx: 0, vy: 0, life: 0.25, max: 0.25, c: b.c, s: b.r }); ebul.splice(i, 1); }
   }
-  if (n0 > ebul.length) feat('bullet_cut', { n: n0 - ebul.length });
+  if (n0 > ebul.length) { feat('bullet_cut', { n: n0 - ebul.length }); sfx('melee_cut', p); }
 }
 function hurtPlayer(p, dmg) {
   if (!p || p.downed || p.inv > 0 || p.dashT > 0 || p.vault || S.screen !== 'play') return false;
   if (p.shield > 0) { p.shield = 0; p.inv = 0.8; sfx('block'); G.text(p.x, p.y - 22, 'BLOCKED', '#9fe8ff'); G.particles(p.x, p.y, 16, '#9fe8ff', 220, 0.4, 3); return true; }
-  room.hurt = true; dmg *= p.stats.taken; p.hp -= dmg; p.inv = 0.85; p.hurtT = 0.85; G.shake(9); hitstop = 0.05; sfx('hurt');
+  room.hurt = true; dmg *= p.stats.taken; p.hp -= dmg; p.inv = 0.85; p.hurtT = 0.85; G.shake(9); hitstop = 0.05; sfx('hurt', p);
   const lost = Math.min(p.flow, p.stats.flowKeep);
   if (p.flow > 0 && lost > 0) { p.flow -= lost; sfx('flow_lost'); }
   p.flowProg = 0;
@@ -870,12 +871,12 @@ function takeItem(p, it) {
   if (it.kind === 'log') { it.gone = true; story('collect', it.log.id); save.logsFound = (save.logsFound || 0) + 1; feat('log_found', { total: save.logsFound }); logCard = { log: it.log, t: 0 }; S.screen = 'log'; sfx('item'); saveRun(); return; }
   if (it.kind === 'relic') { p.relics.push(it.id); feat('mods', { count: p.relics.length }); recalc(p); const d = G.RELICS[it.id]; if (d && d.gain) safe(() => d.gain(p)); recalc(p); }
   else if (it.kind === 'graft') { p.grafts.push(it.id); story('event', 'graft'); feat('glitched', { count: p.grafts.length }); recalc(p); const d = G.GRAFTS[it.id]; if (d && d.gain) safe(() => d.gain(p)); recalc(p); }
-  else if (it.kind === 'consumable') { const i = freeSlot(p), old = p.gadgets[i]; p.gadgets[i] = it.id; if (old) { leaveOld(p, it, { kind: 'consumable', id: old }); G.banner(info.title, info.lines[0]); sfx('item'); return; } }
+  else if (it.kind === 'consumable') { const i = freeSlot(p), old = p.gadgets[i]; p.gadgets[i] = it.id; if (old) { leaveOld(p, it, { kind: 'consumable', id: old }); G.banner(info.title, info.lines[0]); sfx('grab', p); return; } }
   else if (it.kind === 'heal') { G.heal(p, 40); }
   else if (it.kind === 'recon') { p.recon = (p.recon || 0) + 1; }
-  else if (it.kind === 'weapon') { const old = p.weapon; p.weapon = JSON.parse(JSON.stringify(wpnFor(it, p))); feat('weapon', { id: p.weapon.id, grade: p.weapon.grade }); p.wst = {}; leaveOld(p, it, { kind: 'weapon', wpn: old }); p.heat = 0; p.oh = null; recalc(p); G.banner(info.title, info.lines[0]); sfx('item'); return; }
+  else if (it.kind === 'weapon') { const old = p.weapon; p.weapon = JSON.parse(JSON.stringify(wpnFor(it, p))); feat('weapon', { id: p.weapon.id, grade: p.weapon.grade }); p.wst = {}; leaveOld(p, it, { kind: 'weapon', wpn: old }); p.heat = 0; p.oh = null; recalc(p); G.banner(info.title, info.lines[0]); sfx('gun_swap', p); return; }
   if (it.malign && Math.random() < 0.6) addFault(p);
-  claim(p, it); G.banner(info.title, info.lines.join('   ')); sfx('item');
+  claim(p, it); G.banner(info.title, info.lines.join('   ')); sfx(it.kind === 'consumable' ? 'grab' : 'item', p);
   G.particles(it.x, it.y, 24, it.kind === 'graft' ? '#c38bff' : '#ffd36b', 220, 0.6, 3);
 }
 
@@ -901,6 +902,7 @@ function updEnemy(e, dt) {
   const crowd = enemies.reduce((n, o) => n + (o.dead || o.isBoss || o.spawnT > 0 ? 0 : 1), 0), calm = players.length > 1 ? 5 : 4;
   const rate = run.diff.rate * (e.elite ? 1.25 : 1) * (!e.isBoss && crowd > calm ? Math.pow(calm / crowd, 0.85) : 1);
   safe(() => e.def.update(e, dt, rate));
+  const wu = e.state === 'wind'; if (wu && !e._wuS && !e.isBoss && players.some(p => dist(p, e) < 700)) sfx('windup', e.wind || 0.6); e._wuS = wu;   // a heavy attack winding up
   if (e.dead) return;
   e.hitWall = false;
   const sp = Math.hypot(e.vx, e.vy); if (sp > 1400) { e.vx *= 1400 / sp; e.vy *= 1400 / sp; }

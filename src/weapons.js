@@ -19,7 +19,7 @@
   const TAU = Math.PI * 2;
   const rand = (a, b) => a + Math.random() * (b - a);
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-  const sfx = (n) => { if (G.sfx) G.sfx(n); };
+  const sfx = (n, a) => { if (G.sfx) G.sfx(n, a); };   // a = the player (or { p, ... }): P2 sits a little lower and to one side
   const now = () => (G.S ? G.S.t : performance.now() / 1000);
   const angDiff = (a, b) => { let d = (b - a) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; };
   const st = (p) => p.wst || (p.wst = {});
@@ -442,7 +442,7 @@
   W.carbine = {
     name: 'Pulse Carbine', desc: 'Steady auto-fire. Never lets you down.',
     rate: 9, dmg: 11, speed: 940, spread: 0.05, count: 1, size: 3, life: 1.1, heat: 0.055,
-    color: '#4dffd2', sfx: 'shoot_carbine',
+    color: '#4dffd2', sfx: 'gun_carbine',
     fire(p, w, dmg) {                                                       // same pattern as core's default shot
       const n = Math.max(1, w.count + p.stats.proj), total = n > 1 ? Math.max(w.spread, 0.09 * (n - 1)) : 0;
       const m = gunMuzzle(p, 'carbine'), c = this.color, out = [];
@@ -461,8 +461,8 @@
   // Heavy pellet cone with a pump rhythm; the muzzle blast swats bullets right in front of you.
   W.breacher = {
     name: 'Breacher', desc: 'Pump shotgun. Point-blank blast swats bullets.',
-    rate: 1.35, dmg: 10, speed: 900, spread: 0.36, count: 9, size: 3.2, life: 0.5, heat: 0.16,
-    color: '#ff9a2e', sfx: 'shoot_scatter',
+    rate: 1.35, dmg: 11, speed: 900, spread: 0.36, count: 9, size: 3.2, life: 0.5, heat: 0.16,
+    color: '#ff9a2e', sfx: 'gun_breacher',
     fire(p, w, dmg) {
       const n = Math.max(1, w.count + p.stats.proj * 2), c = this.color, m = gunMuzzle(p, 'breacher'), out = [];
       for (let i = 0; i < n; i++) {
@@ -480,7 +480,7 @@
       G.clearBullets(blast.x, blast.y, 34);
       flash(m, c, 4); G.shake(3); blastFx(up(m), p.aim, w.spread, c);
       p.vx -= Math.cos(p.aim) * 60; p.vy -= Math.sin(p.aim) * 60;         // recoil
-      G.after(0.3, () => { sfx('dash2'); G.particles(p.x, p.y, 2, c, 120, 0.5, 2.5); }); // pump + shell
+      G.after(0.3, () => { sfx('gun_breacher_pump', p); G.particles(p.x, p.y, 2, c, 120, 0.5, 2.5); }); // pump + shell
       return out;
     },
   };
@@ -489,7 +489,7 @@
   W.torrent = {
     name: 'Sprocket', desc: 'Spins up the longer you hold. Shreds at full tilt.',
     rate: 14, dmg: 6.5, speed: 1000, spread: 0.07, count: 1, size: 2.4, life: 0.8, heat: 0.017,
-    color: '#3d9bff', sfx: 'shoot_needle',
+    color: '#3d9bff', sfx: 'gun_torrent',
     rateMul(p) {
       const s = st(p), t = now();
       if (s.lastShot === undefined || t - s.lastShot > 0.3) s.spin = 0;      // let go: spin dies
@@ -521,7 +521,7 @@
   W.longbow = {
     name: 'Arc Longbow', desc: 'You aim this one. Hold to draw, let go at the peak.',
     rate: 1.15, dmg: 100, speed: 1500, spread: 0, count: 1, size: 4, life: 0.9, heat: 0.14, pierce: 1,
-    color: '#ff5fd0', sfx: 'shoot_rail',
+    color: '#ff5fd0', sfx: 'gun_longbow',
     hold(p, w, dmg, dt, held) {
       const s = st(p);
       if (p.dashT > 0) return;                                            // dashing pauses the draw
@@ -529,7 +529,8 @@
       if (held && p.fireCd <= 0) {
         const was = s.charge || 0;
         s.charge = Math.min(1, was + dt / drawT);
-        if (s.charge >= 1 && was < 1) { s.peakT = now(); sfx('flow_up'); G.particles(p.x, p.y, 8, '#ffffff', 120, 0.25, 2); }
+        sfx('gun_longbow_draw', { p, charge: s.charge });                   // creak and rising tension while held
+        if (s.charge >= 1 && was < 1) { s.peakT = now(); sfx('gun_longbow_ready', p); G.particles(p.x, p.y, 8, '#ffffff', 120, 0.25, 2); }
         return;
       }
       if (held || !(s.charge > 0)) return;
@@ -550,7 +551,7 @@
       for (const da of fan) dress(mk(p, m.x, m.y, p.aim + da, w.speed * 0.9, dmg * k * 0.5, Object.assign(o(), { size: w.size }), 'arrow', clr, true));
       G.addHeat(p, w.heat * (0.4 + 0.6 * c));
       p.fireCd = 0.25; p.sinceFire = 0;
-      flash(m, clr, full ? 4 : 2); if (perfect) { flash(m, '#ffffff', 3); ringFx(m.x, m.y - HAND, clr, 6, 0.2); } G.shake(full ? 4 : 1); sfx('shoot_rail');
+      flash(m, clr, full ? 4 : 2); if (perfect) { flash(m, '#ffffff', 3); ringFx(m.x, m.y - HAND, clr, 6, 0.2); } G.shake(full ? 4 : 1); sfx(perfect ? 'gun_longbow_perfect' : 'gun_longbow', { p, charge: c });
       if (perfect) G.text(p.x, p.y - 26, 'PERFECT', '#ffffff');
     },
     drawHeld(ctx, p) {
@@ -576,7 +577,7 @@
   W.twinfang = {
     name: 'Twin Vipers', desc: 'Two pistols, left-right-left. Shots cross on target.',
     rate: 10, dmg: 11, speed: 1050, spread: 0.035, count: 1, size: 2.8, life: 1, heat: 0.045,
-    color: '#8dff3d', sfx: 'shoot_carbine',
+    color: '#8dff3d', sfx: 'gun_twinfang',
     fire(p, w, dmg) {
       const s = st(p); s.side = s.side ? 0 : 1; s.n = (s.n || 0) + 1;
       const m = gunMuzzle(p, 'twinfang', s.side ? 1 : -1), c = this.color;
@@ -600,7 +601,7 @@
   W.stormcoil = {
     name: 'Stormcoil', desc: 'Arcs to the foe you face, then jumps onward.',
     rate: 6, dmg: 17, speed: 400, spread: 0.5, count: 1, size: 3, life: 0.2, heat: 0.07,
-    color: '#a86bff', sfx: 'shoot_needle',
+    color: '#a86bff', sfx: 'gun_stormcoil',
     fire(p, w, dmg) {
       const m = gunMuzzle(p, 'stormcoil'), c = this.color, range = w.speed, hl = heatLv(p);
       const zo = { branches: 2 + hl, core: hl ? '#ffffff' : tint(c, 0.3) }, zw = 3.2 + 0.6 * hl;
@@ -657,7 +658,7 @@
   W.pulsar = {
     name: 'Pulsar', desc: 'Three-round bursts. Tap on the beat for bonus damage.',
     rate: 2.2, dmg: 14, speed: 1150, spread: 0.025, count: 1, size: 3, life: 1, heat: 0.09,
-    color: '#ffe23d', sfx: 'shoot_carbine',
+    color: '#ffe23d', sfx: 'gun_pulsar',
     hold(p, w, dmg, dt, held) {
       const s = st(p);
       const press = held && !s.prev; s.prev = held;
@@ -683,7 +684,7 @@
           if (b) b.rk = rk;
           if (b && onBeat) { b.beat = true; b.hl = Math.max(b.hl, 1); ringFx(m.x, m.y, '#ffd23a', 18, 0.12); }
           if (b && G.emit) G.emit(p, 'fire', b);
-          flash(m, onBeat ? '#ffffff' : c, 2); sfx('shoot_carbine');
+          flash(m, onBeat ? '#ffffff' : c, 2); sfx(onBeat ? 'gun_pulsar_beat' : 'gun_pulsar', { p, i });
         });
       }
       G.addHeat(p, w.heat);
@@ -709,8 +710,8 @@
   // Six-shell cylinder of bouncing grenades; short reload after the last shell (auto-refills if idle).
   W.hailstorm = {
     name: 'Hail Revolver', desc: 'Six bouncing grenade shells, then a quick reload.',
-    rate: 3.4, dmg: 42, speed: 560, spread: 0.05, count: 1, size: 5, life: 0.85, heat: 0.08, explode: 62,
-    color: '#ff4a38', sfx: 'shoot_lobber',
+    rate: 3.4, dmg: 38, speed: 560, spread: 0.05, count: 1, size: 5, life: 0.85, heat: 0.08, explode: 62,
+    color: '#ff4a38', sfx: 'gun_hailstorm',
     fire(p, w, dmg) {
       const s = st(p), max = w.shells || 6, t = now();
       if (s.shells === undefined || t - (s.last || 0) > 1.4) s.shells = max;  // idle: cylinder refills
@@ -722,7 +723,7 @@
           tick: (b, dt) => {
             const k = 1 - 1.5 * dt; b.vx *= k; b.vy *= k; b.spin = (b.spin || 0) + dt * 14;
             const hop = Math.floor(b.t / 0.24), wall = b._vx !== undefined && (b._vx * b.vx < 0 || b._vy * b.vy < 0);
-            if (wall || (b._hop !== undefined && hop !== b._hop)) G.particles(b.x, b.y, wall ? 5 : 3, '#ffb36b', 140, 0.2, 2);   // sparks on every bounce
+            if (wall || (b._hop !== undefined && hop !== b._hop)) { G.particles(b.x, b.y, wall ? 5 : 3, '#ffb36b', 140, 0.2, 2); sfx('gun_hailstorm_bounce', p); }   // sparks and a dull thud on every bounce
             b._hop = hop; b._vx = b.vx; b._vy = b.vy;
           },
           onEnd: (b) => nutBits(b.x, b.y, c),
@@ -731,7 +732,7 @@
       flash(m, c, 3); G.shake(2);
       if (s.shells <= 0) {                                                 // reload
         s.shells = max; p.fireCd = 0.85 / p.stats.fire; s.reloadT = t;
-        G.after(0.4, () => sfx('dash2'));
+        G.after(0.4, () => sfx('gun_hailstorm_reload', p));
         G.text(p.x, p.y - 26, 'RELOAD', '#ffb36b');
       }
       return out;
@@ -754,7 +755,7 @@
   W.lumen = {
     name: 'Lumen Lance', desc: 'Continuous beam that burns hotter as you hold.',
     rate: 10, dmg: 86, speed: 560, spread: 0, count: 1, size: 6, life: 1, heat: 0.34, pierce: 0,
-    color: '#ffffff', sfx: 'shoot_needle',
+    color: '#ffffff', sfx: 'gun_lumen',
     hold(p, w, dmg, dt, held) {
       const s = st(p);
       s.firing = held && p.dashT <= 0;
@@ -791,8 +792,8 @@
           G.damageEnemy(h.e, vb.dmg * bm.k, p); G.particles(h.e.x, h.e.y, 1, this.color, 140, 0.2, 2);
         }
         s.ticks = (s.ticks || 0) + 1;
-        if (s.ticks % 3 === 0) sfx('shoot_needle');
       }
+      sfx('gun_lumen', { p, ramp: s.ramp });                                // one sustained voice, kept alive while the beam is on
     },
     // Thick white beam with ripples running down it; ramp thickens it, Flow/overclock heat the edges.
     drawHeld(ctx, p, t) {

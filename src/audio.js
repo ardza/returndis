@@ -19,7 +19,9 @@
  *                              right), a number (flow level, charge, progress…) or { charge, i, k, pan }.
  *   G.music(mode)            0 | 1 | 2 (floor / biome), 'menu', 'boss', or null (fade out)
  *   G.musicIntensity(v)      0 = calm, 1 = combat (the music gets fuller, not louder)
- *   G.musicStage(n)          boss music stage 0..2 (also stepped up by every G.sfx('phase') in a boss fight)
+ *   G.musicStage(n)          boss music stage 0..2 (G.bossSfx keeps it equal to the boss's phase)
+ *   G.bossSfx(b, state, fin) called by enemies.js once per boss frame: plays each boss move's warning,
+ *                            strike and small parts (bm_* sounds) from the move's own state; no sound calls in boss code
  *   G.setVolume(v), G.getVolume()                                     master volume 0..1
  *   G.setMusicVolume(v), G.getMusicVolume(), G.setSfxVolume(v), G.getSfxVolume()   0..1 each
  *   G.toggleMute()           toggles mute, returns the new muted state (true = muted)
@@ -117,15 +119,17 @@
     shoot_needle: 0.045, shoot_lobber: 0.06, shoot_rail: 0.06,
     hit: 0.05, pickup: 0.06, kill: 0.05, explode: 0.06, block: 0.05, melee_cut: 0.05, menu_move: 0.03,
     dash2: 0.08, overclock: 0.05, grab: 0.05, revive_tick: 0.1, land: 0.08, hz_warn: 0.12, breakable: 0.05,
+    bm_pods_burst: 0.12, bm_pods_throw: 0.1, bm_strikes_tick: 0.07, bm_shed_burst: 0.12, bm_whip: 0.2,
   };
   // How many copies of one sound may sound at once (default 4).
   const PER_NAME = { hit: 2, pickup: 2, kill: 3, explode: 3, elite_kill: 2, breakable: 3, gun_hailstorm_bounce: 2,
-    gun_hailstorm_blast: 3, melee_cut: 2, dash2: 2, block: 2 };
+    gun_hailstorm_blast: 3, melee_cut: 2, dash2: 2, block: 2,
+    bm_pods_burst: 2, bm_pods_throw: 2, bm_strikes_tick: 2, bm_shed_burst: 2 };
   const MUSIC_BUS = 0.45;     // music sits a few dB under the guns
   const SOFT_TOTAL = 14;     // past this many events, C sounds are dropped
   const HARD_TOTAL = 22;     // past this many, B sounds are dropped too (A and U always play)
   // Keep-alive sounds handle their own repeats.
-  const SUSTAINED = new Set(['gun_lumen', 'gun_longbow_draw', 'lowhp', 'eshot']);
+  const SUSTAINED = new Set(['gun_lumen', 'gun_longbow_draw', 'lowhp', 'eshot', 'bm_beam_on', 'bm_burrow_travel']);
 
   // Importance groups (see "The mix" above). Anything not listed: hz_* → A, gun_/shoot_/vault → B, else C.
   const GROUP = Object.create(null);
@@ -133,9 +137,11 @@
   'dash melee melee_cut pickup grab gadget land alt rupture overheat overclock block revive_tick flow_up flow_lost heal'
     .split(' ').forEach((n) => { GROUP[n] = 'B'; });
   'menu_move menu_ok buy deny item fault clear portal win boss_die door revive'.split(' ').forEach((n) => { GROUP[n] = 'U'; });
+  // Boss moves: warnings and strikes are danger (A); the small repeated parts of a move are C.
+  'bm_strikes_tick bm_pods_throw bm_shed_hang bm_burrow_travel bm_beam_on'.split(' ').forEach((n) => { GROUP[n] = 'C'; });
   function grpOf(name) {
     if (GROUP[name]) return GROUP[name];
-    if (name.startsWith('hz_')) return 'A';
+    if (name.startsWith('hz_') || name.startsWith('bm_')) return 'A';
     if (name.startsWith('gun_') || name.startsWith('shoot_') || name.startsWith('vault')) return 'B';
     return 'C';
   }
@@ -148,6 +154,7 @@
     item: [0.72, 1.0], fault: [0.62, 1.5], rupture: [0.7, 0.6], explode: [0.9, 0.25], hurt: [0.82, 0.3],
     downed: [0.6, 1.0], revive: [0.78, 0.8], clear: [0.8, 0.8], portal: [0.7, 1.0], elite_kill: [0.85, 0.5],
     gun_breacher: [0.92, 0.15], gun_longbow_perfect: [0.8, 0.4], gun_pulsar_beat: [0.94, 0.1], windup: [0.85, 0.6],
+    bm_bell_ring: [0.6, 1.2], bm_burrow_rise: [0.8, 0.5], bm_strangle: [0.8, 0.6], bm_refract: [0.85, 0.5], bm_hands: [0.85, 0.5],
     hz_bell: [0.72, 1.2], hz_maelstrom: [0.75, 0.5], hz_glassplate: [0.82, 0.4], hz_sporepod: [0.84, 0.3],
     hz_conduit: [0.86, 0.4], hz_prism: [0.86, 0.5], gadget: [0.9, 0.3], gun_swap: [0.88, 0.3],
   };
@@ -156,20 +163,26 @@
   // momentary loudness, then scale toward a target per category). 1 = as designed.
   // BEGIN TRIM
   const TRIM = {
-    alt: 1.659, block: 1.084, boss: 0.684, boss_die: 0.767, breakable: 1.071, buy: 0.902, clear: 0.716, dash: 3.199,
-    dash2: 1.175, death: 0.653, deny: 0.933, door: 0.912, downed: 1.288, elite_kill: 0.569, explode: 0.708,
-    fault: 0.892, flow_lost: 1.349, flow_up: 1.012, gadget: 1.429, grab: 1.446, gun_breacher: 1.059,
-    gun_breacher_pump: 1.059, gun_carbine: 2.018, gun_hailstorm: 0.767, gun_hailstorm_blast: 0.813,
-    gun_hailstorm_bounce: 0.767, gun_hailstorm_reload: 0.767, gun_longbow: 0.891, gun_longbow_draw: 0.891,
-    gun_longbow_perfect: 0.891, gun_longbow_ready: 1.035, gun_lumen: 0.595, gun_pulsar: 1.513, gun_pulsar_beat: 1.513,
-    gun_stormcoil: 5.249, gun_swap: 1.202, gun_torrent: 0.923, gun_twinfang: 3.388, heal: 1.047, hit: 1.679,
-    hurt: 1.259, hz_bell: 0.776, hz_bell_warn: 0.617, hz_conduit: 1.059, hz_conduit_warn: 1.513, hz_glassplate: 1.365,
-    hz_glassplate_warn: 6, hz_maelstrom: 0.871, hz_maelstrom_pull: 0.989, hz_maelstrom_warn: 1.122, hz_prism: 0.776,
-    hz_prism_warn: 0.653, hz_sporepod: 1.259, hz_sporepod_warn: 0.923, hz_warn: 1.135, item: 0.822, kill: 0.871,
-    land: 1.023, melee: 2.187, melee_cut: 1.679, menu_move: 2.372, menu_ok: 0.576, overclock: 1.585, overheat: 1.412,
-    phase: 0.776, pickup: 1.364, portal: 0.922, revive: 1.012, revive_tick: 1.604, rupture: 0.785,
-    shoot_carbine: 2.018, shoot_lobber: 1.779, shoot_needle: 4.316, shoot_rail: 1.497, shoot_scatter: 2.755,
-    vault: 1.216, vault_hurdle: 1.23, vault_roll: 0.912, vault_slide: 1.274, win: 1.289, windup: 0.478,
+    alt: 1.678, block: 1.109, bm_beam: 1.189, bm_beam_on: 0.708, bm_beam_warn: 0.556, bm_bell_go: 1.679,
+    bm_bell_ring: 0.785, bm_bell_warn: 0.473, bm_burrow_rise: 0.892, bm_burrow_sink: 0.813, bm_burrow_travel: 0.479,
+    bm_burrow_warn: 0.955, bm_hands: 1.135, bm_hands_warn: 2.113, bm_pods_burst: 1.148, bm_pods_throw: 1.641,
+    bm_refract: 1.135, bm_refract_warn: 0.767, bm_replay: 1.174, bm_replay_warn: 0.624, bm_roots: 1.996,
+    bm_roots_warn: 0.468, bm_shed_burst: 2.089, bm_shed_hang: 0.556, bm_shed_peel: 2.162, bm_strangle: 1.023,
+    bm_strangle_warn: 0.661, bm_strikes_tick: 1.479, bm_strikes_warn: 0.437, bm_whip: 1.513, bm_whip_warn: 0.668,
+    boss: 0.684, boss_die: 0.794, breakable: 1.071, buy: 0.902, clear: 0.716, dash: 3.163, dash2: 1.23, death: 0.653,
+    deny: 0.933, door: 0.923, downed: 1.288, elite_kill: 0.569, explode: 0.732, fault: 0.892, flow_lost: 1.349,
+    flow_up: 1.012, gadget: 1.496, grab: 1.446, gun_breacher: 1.097, gun_breacher_pump: 1.097, gun_carbine: 2.041,
+    gun_hailstorm: 1.012, gun_hailstorm_blast: 0.759, gun_hailstorm_bounce: 1.012, gun_hailstorm_reload: 1.012,
+    gun_longbow: 0.944, gun_longbow_draw: 0.944, gun_longbow_perfect: 0.944, gun_longbow_ready: 1.011,
+    gun_lumen: 0.595, gun_pulsar: 1.548, gun_pulsar_beat: 1.548, gun_stormcoil: 5.69, gun_swap: 1.161,
+    gun_torrent: 0.923, gun_twinfang: 3.589, heal: 1.047, hit: 1.738, hurt: 1.274, hz_bell: 0.776,
+    hz_bell_warn: 0.617, hz_conduit: 1.047, hz_conduit_warn: 1.513, hz_glassplate: 1.381, hz_glassplate_warn: 6,
+    hz_maelstrom: 0.881, hz_maelstrom_pull: 0.989, hz_maelstrom_warn: 1.122, hz_prism: 0.776, hz_prism_warn: 0.653,
+    hz_sporepod: 1.274, hz_sporepod_warn: 0.923, hz_warn: 1.135, item: 0.822, kill: 0.881, land: 1.023, melee: 2.113,
+    melee_cut: 1.64, menu_move: 2.427, menu_ok: 0.576, overclock: 1.585, overheat: 1.549, phase: 0.794, pickup: 1.288,
+    portal: 0.922, revive: 1.012, revive_tick: 1.604, rupture: 0.794, shoot_carbine: 2.041, shoot_lobber: 1.862,
+    shoot_needle: 4.267, shoot_rail: 1.446, shoot_scatter: 2.819, vault: 1.216, vault_hurdle: 1.216,
+    vault_roll: 0.912, vault_slide: 1.259, win: 1.289, windup: 0.478,
   };
   // END TRIM
 
@@ -594,7 +607,7 @@
       const f = (left ? 760 : 840) * rnd(0.96, 1.04);
       tone({ type: 'triangle', f, f1: f * 0.4, dur: 0.04, vol: 0.07, filter: 'lowpass', ff: 2200, a: 0.001 });
       tone({ type: 'sine', f: 290 * rnd(0.95, 1.05), f1: 120, dur: 0.05, vol: 0.15, a: 0.001 });
-      noise({ dur: rnd(0.05, 0.075), vol: 0.03, filter: 'bandpass', ff: rnd(3500, 4500), q: 0.6, a: 0.004 });
+      noise({ dur: rnd(0.04, 0.06), vol: 0.02, filter: 'bandpass', ff: rnd(1800, 2300), q: 0.8, a: 0.004, lp: 2600 });   // only a hint of hiss
     },
 
     // Stormcoil: crackling electricity. A falling zap, a warbling low buzz, a few crackle grains.
@@ -603,7 +616,7 @@
       tone({ type: 'square', f: 105 * rnd(0.9, 1.1), dur: 0.17, vol: 0.045, filter: 'lowpass', ff: 1000, vib: [37, 30] });
       const n = 4 + ((Math.random() * 3) | 0);
       for (let i = 0; i < n; i++) {
-        noise({ at: rnd(0, 0.13), dur: rnd(0.006, 0.018), vol: rnd(0.08, 0.17), filter: 'bandpass', ff: rnd(900, 3000), q: 1.5, a: 0.0005, lp: 4000 });
+        noise({ at: rnd(0, 0.13), dur: rnd(0.006, 0.018), vol: rnd(0.08, 0.15), filter: 'bandpass', ff: rnd(700, 1900), q: 1.5, a: 0.0005, lp: 2600 });
       }
     },
 
@@ -651,7 +664,8 @@
         tone({ type: 'sine', f: 150, f1: f0 * 2, dur: 0.22, vol: 0.07, a: 0.02 });   // it sings in
         swell({ dur: 0.12, vol: 0.04, filter: 'bandpass', ff: 700, q: 0.8 });
       }, (s, t) => {
-        const r = clamp(typeof arg === 'number' ? arg : (t - s.born) / 1.8, 0, 1), d = s.d;
+        const given = typeof arg === 'number' ? arg : arg && typeof arg === 'object' && arg.ramp != null ? +arg.ramp : null;
+        const r = clamp(given != null ? given : (t - s.born) / 1.8, 0, 1), d = s.d;
         const cents = 200 * r;
         for (const o of [d.tri, d.oct, d.fifth]) keep(o.detune, t, cents, 0.16, cents - 300, 0.15, 0.08);
         keep(d.f1.frequency, t, 600 + 250 * r, 0.16, 500, 0.2, 0.1);
@@ -692,19 +706,22 @@
     // ---- enemy fire: one soft, shared low thrum whose level follows how much is being fired ----
     // (call G.sfx('eshot') for every enemy bullet; it never makes a pop per bullet)
     eshot() {
+      // One soft shared bed for all enemy fire: a low, wobbling hum that grows with the number of bullets.
+      // No noise in it at all (the owner dislikes static and hiss). Calls are cheap: params update at most every 30 ms.
       sustain('eshot_bed', 0.25, 1.0, (s) => {
-        const n = ctx.createBufferSource(); n.buffer = noiseBuf; n.loop = true; s.nodes.push(n);
-        const bp = biquad('lowpass', 400, 0.7), lp = biquad('lowpass', 600, 0.6), ng = gainNode(0.35);   // only a little, dark noise
-        const hum = osc('triangle', 140, s), hg = gainNode(0.6), wob = osc('sine', 6, s), wg = gainNode(12);
+        const hum = osc('triangle', 140, s), lp = biquad('lowpass', 400, 0.7), hg = gainNode(0.6), wob = osc('sine', 6, s), wg = gainNode(12);
+        const sub = osc('sine', 70, s), sg = gainNode(0.35);
         wob.connect(wg); wg.connect(hum.frequency);
-        n.connect(bp); bp.connect(lp); lp.connect(ng); ng.connect(s.g); hum.connect(hg); hg.connect(s.g);
-        s.d = { rate: 0, bp };
-      }, (s, t, fresh, dt) => {
+        hum.connect(lp); lp.connect(hg); hg.connect(s.g); sub.connect(sg); sg.connect(s.g);
+        s.d = { rate: 0, lp, u: -1, lt: now() };
+      }, (s, t) => {
         const d = s.d;
-        d.rate = d.rate * Math.exp(-(fresh ? 0 : dt) / 0.3) + 1;        // ≈ bullets in the last 0.3 s
+        d.rate = d.rate * Math.exp(-Math.max(0, t - d.lt) / 0.3) + 1; d.lt = t;   // ≈ bullets in the last 0.3 s
+        if (t - d.u < 0.03) return;
+        d.u = t;
         const lvl = Math.min(0.05, 0.012 * Math.sqrt(d.rate));
         keep(s.g.gain, t, lvl * trim, 0.25, 0.0001, 0.08, 0.12);
-        keep(d.bp.frequency, t, 300 + Math.min(150, d.rate * 8), 0.25, 250, 0.2, 0.3);
+        keep(d.lp.frequency, t, 300 + Math.min(150, d.rate * 8), 0.25, 250, 0.2, 0.3);
       });
     },
 
@@ -753,7 +770,7 @@
     },
     windup(arg) {                                   // a heavy attack or boss move is winding up (arg = seconds, default 0.6)
       const d = clamp(typeof arg === 'number' ? arg : 0.6, 0.3, 2);
-      swell({ dur: d, vol: 0.12, filter: 'bandpass', ff: 300, ff1: 900, fglide: d, q: 1 });   // a deep breath in
+      swell({ dur: d, vol: 0.09, filter: 'bandpass', ff: 250, ff1: 650, fglide: d, q: 1 });   // a deep breath in
       tone({ type: 'sine', f: 60, f1: 110, dur: d + 0.05, vol: 0.2, a: d * 0.8, vib: [d < 0.8 ? 9 : 6, 4] });
       tone({ type: 'triangle', f: 120, f1: 220, dur: d + 0.05, vol: 0.05, a: d * 0.8, filter: 'lowpass', ff: 700 });
     },
@@ -762,7 +779,7 @@
       noise({ dur: 0.05, vol: 0.09, filter: 'lowpass', ff: 1200 });
     },
     dash() {                                        // a burst of pressurised air
-      noise({ dur: 0.2, vol: 0.1, filter: 'bandpass', ff: 400, ff1: 1600, q: 1.2, a: 0.02 });
+      noise({ dur: 0.18, vol: 0.1, filter: 'bandpass', ff: 350, ff1: 1100, q: 1.2, a: 0.02 });
       tone({ type: 'sine', f: 220, f1: 420, dur: 0.12, vol: 0.04 });
     },
     dash2() {
@@ -832,7 +849,7 @@
     },
     gadget() {                                      // using a gadget: soft click, pneumatic hiss, warm electric rise
       click(0, 1300, 0.14, 0.012);
-      noise({ dur: 0.26, vol: 0.12, filter: 'bandpass', ff: 1400, ff1: 600, q: 1, a: 0.01, lp: 3000 });
+      noise({ dur: 0.22, vol: 0.1, filter: 'bandpass', ff: 900, ff1: 400, q: 1, a: 0.01, lp: 1500 });
       tone({ type: 'sine', f: 260, f1: 520, dur: 0.18, vol: 0.09, at: 0.03, a: 0.02 });
       thump(0, 140, 0.1, 0.1);
     },
@@ -950,11 +967,11 @@
       tone({ type: 'sine', f: 70, f1: 30, dur: 1.2, vol: 0.35, at: 1.6 });
     },
     phase() {                                       // the boss changes: a rising rush of air, then a big drum and sub
-      swell({ dur: 0.45, vol: 0.14, filter: 'bandpass', ff: 400, ff1: 1600, fglide: 0.45, q: 0.7 });
-      noise({ dur: 0.8, vol: 0.25, filter: 'lowpass', ff: 2200, ff1: 120, at: 0.45 });
+      swell({ dur: 0.45, vol: 0.12, filter: 'bandpass', ff: 300, ff1: 900, fglide: 0.45, q: 0.7 });
+      noise({ dur: 0.7, vol: 0.2, filter: 'lowpass', ff: 1200, ff1: 120, at: 0.45 });
       tone({ type: 'sine', f: 100, f1: 35, dur: 0.8, vol: 0.38, at: 0.45 });
       thump(0.45, 70, 0.3, 0.5);
-      if (currentMode === 'boss') setStage((current ? current.stage : 0) + 1);   // the boss music builds
+      if (currentMode === 'boss' && !S.bossHook) setStage((current ? current.stage : 0) + 1);   // the boss music builds (G.bossSfx sets it exactly when it runs)
     },
     boss_die() {                                    // a chain of explosions, then a warm low chord rising
       for (let i = 0; i < 6; i++) {
@@ -967,6 +984,141 @@
       for (const [f, dt] of [[130.8, -5], [196, 4], [261.6, -3], [329.6, 6]]) {
         tone({ type: 'triangle', f, dur: 2.2, vol: 0.05, at: 2.0, a: 0.6, detune: dt, filter: 'lowpass', ff: 900 });
       }
+    },
+
+
+    // ---- boss moves (driven by G.bossSfx, one call per boss frame) ------------
+    // Named bm_<move>_<part>. Warnings are low swells and soft pulses; strikes are low thumps and
+    // dark air. Nothing bright, no bells, no brass, no steady noise.
+    bm_whip_warn(d) {                               // Vine whip: a heavy bough bending back, a low creak
+      const w = clamp(d || 0.9, 0.3, 1.6);
+      tone({ type: 'triangle', f: 70, f1: 105, dur: w, vol: 0.12, a: w * 0.7, filter: 'lowpass', ff: 400, vib: [7, 6] });
+      for (let i = 0; i < 3; i++) knock({ at: i * w * 0.3, f: rnd(110, 150), dur: 0.14, vol: 0.06, grit: 0.4 });
+    },
+    bm_whip() {                                     // the lash: a dark whoosh and a slap of wood on stone
+      swell({ dur: 0.22, vol: 0.12, filter: 'bandpass', ff: 220, ff1: 700, fglide: 0.2, q: 0.9 });
+      thump(0.2, 95, 0.3, 0.2);
+      noise({ at: 0.2, dur: 0.08, vol: 0.08, filter: 'lowpass', ff: 700 });
+    },
+    bm_roots_warn(d) {                              // Creeping roots: the ground rumbles before they break out
+      const w = clamp(d || 0.8, 0.3, 1.6);
+      tone({ type: 'sine', f: 42, f1: 55, dur: w + 0.2, vol: 0.22, a: w * 0.6, vib: [11, 3] });
+      noise({ dur: w, vol: 0.05, filter: 'lowpass', ff: 200, ff1: 320, a: w * 0.7 });
+    },
+    bm_roots() {                                    // they break the floor: a run of low muffled crunches
+      for (let i = 0; i < 5; i++) {
+        const at = i * 0.09 + rnd(0, 0.03);
+        thump(at, rnd(70, 95), 0.16 - i * 0.02, 0.16);
+        noise({ at, dur: 0.06, vol: 0.06, filter: 'lowpass', ff: 600 });
+      }
+    },
+    bm_pods_throw() {                               // Seed pods: lobbed with a soft hollow "thoop"
+      tone({ type: 'sine', f: rnd(210, 240), f1: 120, dur: 0.14, vol: 0.12, a: 0.004 });
+      noise({ dur: 0.08, vol: 0.04, filter: 'lowpass', ff: 500 });
+    },
+    bm_pods_burst() {                               // a pod lands and bursts: a wet, low pop
+      tone({ type: 'sine', f: rnd(150, 175), f1: 50, dur: 0.22, vol: 0.26, a: 0.002 });
+      noise({ dur: 0.14, vol: 0.1, filter: 'lowpass', ff: 650, ff1: 200 });
+    },
+    bm_strangle_warn(d) {                           // Strangling ring: roots tighten round you, a slow low groan
+      const w = clamp(d || 1, 0.3, 1.8);
+      tone({ type: 'sawtooth', f: 55, f1: 62, dur: w + 0.2, vol: 0.05, a: w * 0.5, filter: 'lowpass', ff: 260, q: 0.6, vib: [3, 4] });
+      tone({ type: 'sine', f: 82, f1: 92, dur: w + 0.2, vol: 0.1, a: w * 0.6 });
+    },
+    bm_strangle() {                                 // they close: one deep thud and a long low creak
+      thump(0, 60, 0.38, 0.5);
+      tone({ type: 'triangle', f: 90, f1: 70, dur: 0.6, vol: 0.06, filter: 'lowpass', ff: 350, vib: [5, 5], at: 0.05 });
+    },
+    bm_beam_warn(d) {                               // Mirror beam: a warm tone gathers, a fifth opens over it
+      const w = clamp(d || 1.1, 0.3, 1.8), f = keyChord(110)[0];
+      tone({ type: 'sine', f: f * 0.75, f1: f, dur: w + 0.1, vol: 0.1, a: w * 0.8 });
+      tone({ type: 'sine', f: f * 1.5, dur: w + 0.1, vol: 0.035, a: w * 0.9 });
+    },
+    bm_beam() {                                     // it fires: a soft heavy push of light
+      thump(0, 85, 0.32, 0.3);
+      tone({ type: 'triangle', f: 170, f1: 140, dur: 0.35, vol: 0.06, filter: 'lowpass', ff: 600 });
+    },
+    bm_beam_on() {                                  // keep-alive while the beam is on: a warm low drone, no fizz
+      sustain('bm_beam_on:', 0.15, 0.5, (s2) => {
+        const f = keyChord(55)[0];
+        const a = osc('sawtooth', f, s2), b = osc('sine', f * 2, s2), lp = biquad('lowpass', 380, 0.8), bg = gainNode(0.5);
+        a.detune.value = -6; a.connect(lp); lp.connect(s2.g); b.connect(bg); bg.connect(s2.g);
+      }, (s2, t) => { keep(s2.g.gain, t, 0.05 * trim, 0.15, 0.0001, 0.15, 0.15); });
+    },
+    bm_burrow_sink() {                              // Burrow: it slides down into the sand, a falling rumble
+      tone({ type: 'sine', f: 90, f1: 38, dur: 0.6, vol: 0.26, a: 0.03 });
+      noise({ dur: 0.5, vol: 0.07, filter: 'lowpass', ff: 400, ff1: 120 });
+    },
+    bm_burrow_travel() {                            // keep-alive while it moves under the floor: a deep, slow rumble
+      sustain('bm_burrow_travel:', 0.15, 0.4, (s2) => {
+        const a = osc('sine', 38, s2), lfo = osc('sine', 3.2, s2), lg = gainNode(0.3), ag = gainNode(0.7);
+        a.connect(ag); ag.connect(s2.g); lfo.connect(lg); lg.connect(ag.gain);
+      }, (s2, t) => { keep(s2.g.gain, t, 0.22 * trim, 0.15, 0.0001, 0.12, 0.12); });
+    },
+    bm_burrow_warn() {                              // where it will come up: a low, soft double pulse from below
+      for (const at of [0, 0.2]) tone({ at, type: 'sine', f: 70, f1: 60, dur: 0.18, vol: 0.22, a: 0.01 });
+    },
+    bm_burrow_rise() {                              // it bursts out: a deep heavy thump and falling sand
+      thump(0, 65, 0.45, 0.45);
+      tone({ type: 'sine', f: 120, f1: 45, dur: 0.4, vol: 0.2 });
+      noise({ dur: 0.5, vol: 0.1, filter: 'lowpass', ff: 600, ff1: 150, at: 0.03 });
+    },
+    bm_shed_peel() {                                // Shed: glass plates crack off. Low cracks, never a tinkle
+      for (let i = 0; i < 4; i++) knock({ at: i * 0.11 + rnd(0, 0.04), f: rnd(150, 230), dur: 0.12, vol: 0.09, grit: 0.5 });
+      noise({ dur: 0.3, vol: 0.05, filter: 'lowpass', ff: 500 });
+    },
+    bm_shed_hang() {                                // they stand round it and gather: a soft low swell
+      tone({ type: 'sine', f: 98, f1: 130, dur: 0.7, vol: 0.08, a: 0.5 });
+    },
+    bm_shed_burst() {                               // a plate bursts: a dull crunch and a thud
+      thump(0, 110, 0.2, 0.14);
+      noise({ dur: 0.1, vol: 0.09, filter: 'lowpass', ff: 900, ff1: 300 });
+    },
+    bm_refract_warn(d) {                            // Refraction: a warm chord opens up, slowly
+      const w = clamp(d || 1, 0.3, 1.8), ch = keyChord(110);
+      ch.forEach((f, i) => tone({ type: 'sine', f, dur: w + 0.15, vol: 0.06 - i * 0.012, a: w * (0.5 + 0.15 * i) }));
+    },
+    bm_refract() {                                  // the beams sweep: a deep whump and a low swish
+      thump(0, 80, 0.34, 0.32);
+      swell({ dur: 0.5, vol: 0.06, filter: 'bandpass', ff: 300, ff1: 150, fglide: 0.5, q: 0.8 });
+    },
+    bm_hands_warn(d) {                              // Clock hands: a slow, deep tick-tock, like a tower clock heard from inside
+      const w = clamp(d || 1, 0.4, 2), n = Math.max(2, Math.round(w / 0.32));
+      for (let i = 0; i < n; i++) knock({ at: i * (w / n), f: i % 2 ? 120 : 140, dur: 0.12, vol: 0.1, grit: 0.25 });
+    },
+    bm_hands() {                                    // the hands move: a heavy gear turning, low and soft
+      thump(0, 70, 0.34, 0.3);
+      tone({ type: 'triangle', f: 60, f1: 52, dur: 0.6, vol: 0.06, filter: 'lowpass', ff: 300, vib: [12, 3] });
+    },
+    bm_bell_warn(d) {                               // The bell (not a bell sound): a low hum swells up in the key
+      const w = clamp(d || 1, 0.3, 1.8), f = keyChord(55)[0];
+      tone({ type: 'sine', f, dur: w + 0.1, vol: 0.14, a: w * 0.85, vib: [1.2, 1] });
+      tone({ type: 'sine', f: f * 2, dur: w + 0.1, vol: 0.04, a: w * 0.9 });
+    },
+    bm_bell_ring() {                                // every bullet stops: the low, soft double pulse, felt more than heard
+      SFX.hz_bell();
+      thump(0, 55, 0.3, 0.5);
+    },
+    bm_bell_go() {                                  // they fly on: a soft low release
+      tone({ type: 'sine', f: keyChord(55)[0] * 2, f1: keyChord(55)[0], dur: 0.35, vol: 0.12, a: 0.01 });
+    },
+    bm_replay_warn(d) {                             // Replay: a sound pulled backwards, swelling up and stopping dead
+      const w = clamp(d || 0.9, 0.3, 1.6);
+      tone({ type: 'triangle', f: 80, f1: 160, dur: w, vol: 0.1, a: w * 0.95, filter: 'lowpass', ff: 500 });
+      swell({ dur: w, vol: 0.05, filter: 'lowpass', ff: 200, ff1: 500, fglide: w });
+    },
+    bm_replay() {                                   // the ghost fires: a hollow, soft thump
+      thump(0, 100, 0.3, 0.25);
+      tone({ type: 'sine', f: 200, f1: 150, dur: 0.25, vol: 0.06 });
+    },
+    bm_strikes_warn(d) {                            // Twelve strikes: the dial lights up under a low swell
+      const w = clamp(d || 1, 0.3, 2);
+      tone({ type: 'sine', f: 65, f1: 82, dur: w + 0.1, vol: 0.14, a: w * 0.8 });
+    },
+    bm_strikes_tick(i) {                            // each hour strikes: a deep wooden "tock", walking down the key
+      const ch = keyChord(110), f = ch[(+i || 0) % ch.length] * 0.75;
+      knock({ f: Math.min(f, 260), dur: 0.14, vol: 0.12, grit: 0.3 });
+      thump(0, 80, 0.12, 0.1);
     },
 
     // ---- weapon heat / timing -----------------------------------------------
@@ -1109,6 +1261,14 @@
     const grp = grpOf(name);
     const pid = playerId(arg);
     const key = pid != null ? name + ':' + pid : name;
+    // A keep-alive sound that is already running only needs refreshing: no new event chain each frame.
+    // (Its key must match the one its sustain() uses: eshot_bed, lowhp, else name + ':' + player.)
+    const susKey = name === 'eshot' ? 'eshot_bed' : name === 'lowhp' ? 'lowhp' : name + ':' + (pid != null ? pid : '');
+    if (SUSTAINED.has(name) && sus[susKey]) {
+      trim = TRIM[name] || 1; out = outBase = bus[grp];
+      try { fn(arg); } finally { trim = 1; out = outBase = bus.U; }
+      return;
+    }
     if (evs.length) evs = evs.filter((e) => e.end > t);
 
     if (!SUSTAINED.has(name)) {
@@ -1135,13 +1295,6 @@
     const p2 = pid === 1 && grp === 'B';                // player two: a bit lower and to the right
     const base = (tired > 3 ? Math.max(0.6, 1 / (1 + 0.035 * (tired - 3))) : 1) * (p2 ? 0.8 : 1) * (TIRES(name) ? rnd(0.9, 1) : 1);
 
-    // A keep-alive sound that is already running only needs refreshing: no new event chain each frame.
-    const susKey = name === 'eshot' ? 'eshot_bed' : name === 'lowhp' ? 'lowhp' : name + ':' + (pid != null ? pid : '');
-    if (SUSTAINED.has(name) && sus[susKey]) {
-      trim = TRIM[name] || 1; out = outBase = bus[grp];
-      try { fn(arg); } finally { trim = 1; out = outBase = bus.U; }
-      return;
-    }
 
     const ev = { key, name, grp, t, end: t + 0.05, n: 1, base };
     ev.g = ctx.createGain();
@@ -1182,8 +1335,9 @@
       if (failed || !ctx || muted) return;
       if (ctx.state !== 'running') return;               // not yet unlocked
       play(name, arg);
-    } catch (e) { /* never let audio break the game */ }
+    } catch (e) { audioErrs.n++; audioErrs.last = name + ': ' + e.message; }   // never let audio break the game (tools read G._audioLab.errors)
   };
+  const audioErrs = { n: 0, last: '' };
 
   G.sfxNames = () => Object.keys(SFX);
 
@@ -1192,7 +1346,7 @@
   // ---------------------------------------------------------------------------
   /*
    * Each mode is a small "patch". A layer = a sustained pad (detuned oscillators through a slowly
-   * breathing lowpass), a sub drone, rare dark wind gusts (never a steady hiss), a sparse random-walk arpeggio of soft plucks
+   * breathing lowpass), a sub drone, no wind or noise bed at all (the owner dislikes static and hiss; gusts are off: wind 0), a sparse random-walk arpeggio of soft plucks
    * sent into a shared delay, and a combat layer (drums, pulsing bass) whose gain follows musicIntensity.
    * In a fight the pad, drone and plucks step down as the drums come in (fuller, not louder) and a dip
    * around 2.5 kHz leaves room for the guns. A lookahead scheduler (setInterval + AudioContext time)
@@ -1205,17 +1359,17 @@
     // Floor 1 — The Verdant Wreck: warm-dark aeolian, soft woody plucks.
     0: { root: 55.0, scale: [0, 2, 3, 5, 7, 8, 10], prog: [0, 5, 3, 6], tempo: 84,
       padWave: 'sawtooth', cutoff: 620, lfo: 0.06, padVol: 0.05,
-      arpWave: 'triangle', arpOct: 3, arpProb: 0.32, arpVol: 0.05, wind: 0.012, windF: 400,
+      arpWave: 'triangle', arpOct: 3, arpProb: 0.32, arpVol: 0.05, wind: 0, windF: 400,
       drum: 'tribal', lvl: 1.06, bossLvl: 1.2 },
     // Floor 2 — The Glass Expanse: double-harmonic scale, airy wind, soft round plucks.
     1: { root: 73.42, scale: [0, 1, 4, 5, 7, 8, 11], prog: [0, 3, 1, 4], tempo: 96,
       padWave: 'triangle', cutoff: 1100, lfo: 0.09, padVol: 0.06,
-      arpWave: 'sine', arpOct: 3, arpProb: 0.42, arpVol: 0.05, wind: 0.025, windF: 500,
+      arpWave: 'sine', arpOct: 3, arpProb: 0.42, arpVol: 0.05, wind: 0, windF: 500,
       drum: 'tick', lvl: 0.8, bossLvl: 1.07 },
     // Floor 3 — The Undertow: deep phrygian, slow, heavy delay, murky.
     2: { root: 43.65, scale: [0, 1, 3, 5, 7, 8, 10], prog: [0, 1, 5, 4], tempo: 68,
       padWave: 'sawtooth', cutoff: 420, lfo: 0.045, padVol: 0.055,
-      arpWave: 'sine', arpOct: 4, arpProb: 0.22, arpVol: 0.055, wind: 0.02, windF: 250,
+      arpWave: 'sine', arpOct: 4, arpProb: 0.22, arpVol: 0.055, wind: 0, windF: 250,
       drum: 'deep', lvl: 1.1, bossLvl: 1.25 },
     // Title / menu — a cosy workshop: D major (the key the studio intro ends in), soft felt-piano plucks.
     menu: { root: 73.42, scale: [0, 2, 4, 5, 7, 9, 11], prog: [0, 3, 5, 4], tempo: 70,
@@ -1629,6 +1783,45 @@
     } catch (e) { /* ignore */ }
   };
 
+
+  // Boss moves. enemies.js calls G.bossSfx(b, b.as, fin) once per boss frame; this watches the move's
+  // own state (label, s.ph, counters) and plays its parts, so the boss code needs no sound calls.
+  // It also keeps the boss music's stage equal to the boss's phase.
+  const bossSeen = new WeakMap();
+  const BOSS_MOVES = new Set('whip roots pods strangle beam burrow shed refract hands bell replay strikes'.split(' '));
+  G.bossSfx = function bossSfx(b, s, fin) {
+    try {
+      if (!b || !s) return;
+      S.bossHook = true;
+      if (currentMode === 'boss' && ctx && current && current.stage !== Math.min(2, b.phase | 0) && !(b.dying > 0)) setStage(Math.min(2, b.phase | 0));
+      const label = (b.cur && b.cur.label) || '';
+      let m = bossSeen.get(s);
+      if (!m) { m = { ph: null, k: 0, done: 0, i: 0, wu: false }; bossSeen.set(s, m); }
+      const ph = s.ph != null ? s.ph : null, d = s.wind || 0;
+      const say = (n, a) => { if (SFX[n]) G.sfx(n, a); };
+      if (ph !== m.ph) {
+        const from = m.ph; m.ph = ph;
+        if (ph === 'wind') say('bm_' + label + '_warn', d);
+        else if (ph === 'go' || ph === 'on') say('bm_' + label);
+        else if (label === 'burrow') say('bm_burrow_' + ph);
+        else if (label === 'shed') say('bm_shed_' + ph);              // peel, hang
+        void from;
+      }
+      if (fin && label === 'shed') say('bm_shed_burst');             // every plate bursts at once
+      if (fin && label === 'bell') say('bm_bell_go');                // the frozen bullets fly on
+      if (label === 'beam' && ph === 'on') say('bm_beam_on');
+      if (label === 'burrow' && ph === 'travel') say('bm_burrow_travel');
+      if (label === 'pods') {
+        const k = s.k | 0; if (k > m.k) { m.k = k; say('bm_pods_throw'); }
+        const done = (s.pods || []).reduce((n, q) => n + (q.done ? 1 : 0), 0); if (done > m.done) { m.done = done; say('bm_pods_burst'); }
+      }
+      if (label === 'strikes' && ph === 'go') { const i = s.i | 0; if (i > m.i) { m.i = i; say('bm_strikes_tick', i); } }
+      // any other move that shows a wind-up gets the general one
+      if (!BOSS_MOVES.has(label) && b.windUp && !m.wu) say('windup', 0.7);
+      m.wu = !!b.windUp;
+    } catch (e) { /* never break the boss */ }
+  };
+
   G.musicStage = function musicStage(n) {
     try { if (ctx) setStage(+n || 0); } catch (e) { /* ignore */ }
   };
@@ -1731,5 +1924,7 @@
       }
     },
     names: () => Object.keys(SFX),
+    errors: () => audioErrs,
+    state: () => (ctx ? ctx.state : 'none'),
   };
 })();
