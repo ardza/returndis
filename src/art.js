@@ -4170,12 +4170,12 @@
       else ctx.moveTo(u, v);
     }
     ctx.stroke();
-    ctx.save();
-    ctx.shadowColor = color;
-    ctx.shadowBlur = 14;
+    const soft = ctx.createLinearGradient(0, hv - 15, 0, hv + 11);   // a gradient instead of shadowBlur, which is slow without a graphics card
+    soft.addColorStop(0, ha(color, 0)); soft.addColorStop(0.3, ha(color, 0.14 * fl)); soft.addColorStop(0.5, ha(color, 0.5 * fl)); soft.addColorStop(0.7, ha(color, 0.14 * fl)); soft.addColorStop(1, ha(color, 0));
+    ctx.fillStyle = soft;
+    ctx.fillRect(-hu, hv - 15, D, 26);
     ctx.fillStyle = ha(color, 0.95 * fl);
     ctx.fillRect(-hu, hv - 3, D, 2.5);
-    ctx.restore();
     ctx.fillStyle = ha('#ffffff', 0.7 * fl);
     ctx.fillRect(-hu, hv - 2.4, D, 1);
     for (const s of [-1, 1]) {

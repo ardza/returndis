@@ -24,7 +24,7 @@ A bot finishes full loops, solo and co-op, without errors, and the .exe builds a
 | Menus, status panels | `ui.js` | Done, calm workshop look; not tried with a real controller |
 | Sound and music | `audio.js` | Done, made in code, no hiss; measured, not reviewed by ear |
 | Windows .exe | `desktop/`, `package.json`, `.github/workflows/build-exe.yml` | Builds and passes a start-up test on GitHub; unsigned |
-| Trailer | `trailer/`, `docs/TRAILER.md` | Full realistic cut done (43 s); the owner approved story and sound; a sharper version is being rendered |
+| Trailer | `trailer/`, `docs/TRAILER.md` | Done: 43 s, every shot rendered at the larger size; the owner approved story and sound, and has the final version to look at |
 
 ## The story (spoilers)
 
@@ -56,5 +56,7 @@ still holding Monday shut so everyone can get out. The robots were built on the 
 - The 14% of dashes into low boxes that don't vault are mostly boxes too wide to cross (over 260 px) or with no room to land. Not confirmed.
 - The playthrough bot heals the players and adds damage, so it proves stability, not difficulty. For difficulty use `tools/fair-fight.js`: its bot dodges worse
   than a person, so compare floors with it rather than trusting the exact numbers. No monster needs to be "exposed" to be hurt: glowing is only a warning.
+- Difficulty lives in `setDiff` (`core.js`): ordinary rooms climb gently per floor, the boss room keeps steeper numbers. A typical room costs the `ok` bot about 15, 52 and 86 health on floors 1 to 3.
+- Monsters find their way round blocks with `G.rooms.way`; a new monster that moves by itself should use `G.steer`.
 - Crowds take turns: past 4 monsters (5 in co-op) each attacks less often (`updEnemy`).
 - A test that removes boxes must also clear `room.walls` and `room.low`, or players bump into invisible walls.

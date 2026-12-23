@@ -1004,6 +1004,7 @@ function spawnWave() { for (const type of room.waves[room.waveIdx] || []) { cons
 function enterRoom(r, from) {
   if (room && room !== r) for (const o of room.obstacles || []) o.sprite = null;      // free the last room's block pictures
   room = G.room = r; G.W = r.w; G.H = r.h;
+  setDiff(r.type === 'boss');
   r.visited = true; r.seen = true; r.hurt = false; r.t0 = run.time;
   for (const [k, d] of Object.entries(DIRS)) if (r.doors[k]) { const n = run.map.rooms.get(key(r.gx + d[0], r.gy + d[1])); if (n) n.seen = true; }
   enemies.length = 0; ebul.length = 0; pbul.length = 0; shocks.length = 0; parts.length = 0; slashes.length = 0; timers.length = 0; fx.length = 0;
@@ -1145,11 +1146,15 @@ function newRun() {
   feat('loop_start'); story('event', 'loop_start', { loop: run.loop, depth: run.depth, coop });
   startFloor(0); S.screen = 'play';
 }
+// How tough and how hard-hitting monsters are. Ordinary rooms climb gently per floor; the boss room keeps the steeper numbers the bosses are tuned to.
+function setDiff(boss) {
+  const f = run.floor, d = run.depth;
+  run.diff = { hp: (1.3 + (boss ? 0.9 : 0.6) * f + 0.2 * d) * (run.coop ? 1.5 : 1), dmg: 1.25 + (boss ? 0.25 : 0.05) * f + 0.1 * d, bspd: 1 + 0.06 * f + 0.03 * d, rate: 1 + 0.08 * f + 0.05 * d };
+}
 function startFloor(f) {
   run.floor = f; run.bossDown = false; save.bestFloor = Math.max(save.bestFloor, f + 1); writeSave();
   run.map = genFloor(f, mulberry32(run.seed + f * 7919)); run.theme = THEMES[f];
-  const d = run.depth;
-  run.diff = { hp: (1.3 + 0.9 * f + 0.2 * d) * (run.coop ? 1.5 : 1), dmg: 1.25 + 0.25 * f + 0.1 * d, bspd: 1 + 0.06 * f + 0.03 * d, rate: 1 + 0.08 * f + 0.05 * d };
+  const d = run.depth; setDiff(false);
   for (const p of players) emit(p, 'floor');
   enterRoom(run.map.start, null);
   G.banner('FLOOR ' + (f + 1), THEMES[f].name); G.music(f);

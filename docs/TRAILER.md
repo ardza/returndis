@@ -1,4 +1,4 @@
-# Trailer: full cut done, sharper version rendering
+# Trailer: finished
 
 The first complete realistic cut exists (43 seconds, 14 shots, with sound). The owner approved the story and the sound, asked for no static, and wants
 smooth transitions between the cameras. It is separate from the game and never ships in it. Sources are in `trailer/` (Blender through Python; `edit.py` puts the film together);
