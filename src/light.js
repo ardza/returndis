@@ -12,9 +12,13 @@
 (() => {
 'use strict';
 const G = window.G = window.G || {};
-const VW = 960, VH = 640, TAU = Math.PI * 2;
+const VW0 = 960, VH = 640, TAU = Math.PI * 2;
 const Q = 4, PAD = 20;                        // light buffer scale and world-px margin (covers camera shake)
-const BW = (VW + PAD * 2) / Q + 1, BH = (VH + PAD * 2) / Q + 1;
+const SM = 16;                                // extra margin of the slow layer, in buffer px
+const CELL = 22;                              // world px per cell of the bullet light grid
+const BH = (VH + PAD * 2) / Q + 1, SH = Math.ceil(BH) + SM * 2, GY = Math.ceil((VH + PAD * 2) / CELL) + 4;
+let VW, BW, SW, GX, acc;                      // everything that follows the width of the screen (G.VW); set by size()
+size(VW0);
 const LEVEL = 22;                             // drawn height of one block level (matches core)
 
 // ---------------------------------------------------------------- theme moods
@@ -35,6 +39,8 @@ const ITEM_C = { relic: '#ffd36b', graft: '#8dff7a', weapon: '#8fe8ff', consumab
 const PICK_C = { heal: '#ff4f7b', vestige: '#dcaaff', echo: '#9ff4ff' };
 
 // ---------------------------------------------------------------- utils
+// The screen is 640 high and 960 to 1138 wide, and can change while the game runs.
+function size(w) { VW = w; BW = Math.ceil((w + PAD * 2) / Q) + 1; SW = BW + SM * 2; GX = Math.ceil((w + PAD * 2) / CELL) + 4; acc = new Float32Array(GX * GY * 4); }
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const num = (v, d) => typeof v === 'number' && isFinite(v) ? v : d;
 const arr = a => Array.isArray(a) ? a : [];
@@ -63,6 +69,15 @@ function maskCanvas(w, h, fn) {                // white canvas whose alpha is fn
 // The masks take some tens of ms together, so they are made one piece at a time while the title screen is up;
 // whatever is still missing when the first room is drawn is made on the spot.
 let R = null;
+// Follows the screen width. The same canvases are resized, never replaced, so dragging the window about leaks nothing.
+// The edge masks are drawn in proportion to the screen and are simply stretched, so they are never made again.
+function fit() {
+  const w = clamp(Math.round(num(G.VW, VW0)), 320, 2560); if (w === VW) return;
+  const cells = GX; size(w); forget(700); if (!R) return;          // (a resize is a hitch, not a slow computer)
+  for (const [b, n] of [[R.L, BW], [R.M, BW], [R.A, BW], [R.B, BW], [R.S, SW], [R.N, SW], [R.F, Math.ceil(SW / 2)]]) b.c.width = n;
+  if (cells !== GX) { R.grid.c.width = GX; R.gridData = R.grid.g.createImageData(GX, GY); }
+  R.U.f = 0; R.view = null; slow.key = null;
+}
 const STEPS = [
   () => {
     const mk = (w, h) => { const c = canvas(w, h), g = c.getContext('2d'); return { c, g }; };
@@ -82,8 +97,8 @@ const STEPS = [
   () => { R.pats = { dapple: dappleTile() }; },
   () => { R.pats.caustic = causticTile(128); },
   // screen-edge falloffs: corner darkening and the low-health pulse
-  () => { R.vig = vigMask(BW, BH, 0.72, 1.25); },
-  () => { R.edge = vigMask(VW / 4, VH / 4, 0.74, 1.12); },
+  () => { R.vig = vigMask(251, 171, 0.72, 1.25); },
+  () => { R.edge = vigMask(240, 160, 0.74, 1.12); },
   () => { rayMask(); for (const m of MOODS) { tint(R.noise, 'n', m.fog); tint(R.noise, 'n', m.fog2); tint(R.vig, 'v', m.shade); tint(R.ray, 'r', m.ray); } tint(R.edge, 'e', '#ff1f45'); },
   () => { API.software = noCard(); },
 ];
@@ -141,7 +156,7 @@ function tile(g, img, size, ox, oy, w, h) {    // cover w x h with a repeating i
 // Each yield ends one frame's share, so walking into a room never costs one long frame (the screen is still fading in).
 let baked = null, props = [], baking = null;
 function* bake(room, ti, mood) {
-  const w = num(room.w, VW), h = num(room.h, VH), obs = arr(room.obstacles), W = Math.ceil(w / Q), H = Math.ceil(h / Q);
+  const w = num(room.w, VW0), h = num(room.h, VH), obs = arr(room.obstacles), W = Math.ceil(w / Q), H = Math.ceil(h / Q);
   const { c, g } = R.room, s = R.soft, r = rng((num(room.seed, 1) | 0) + 31);
   if (c.width < W || c.height < H) { c.width = Math.max(c.width, W); c.height = Math.max(c.height, H); }     // kept between rooms, only ever grows
   if (s.c.width < W || s.c.height < H) { s.c.width = Math.max(s.c.width, W); s.c.height = Math.max(s.c.height, H); }
@@ -279,8 +294,7 @@ function playerLight(p, v, view, q, t) {
 // ---------------------------------------------------------------- bullets as lights
 // Every bullet is splatted with a smooth 3x3 kernel into a tiny colour grid that is stretched over the
 // light map. Cost barely depends on the count, nothing is dropped, and lights never pop between cells.
-const CELL = 22, GX = Math.ceil((VW + PAD * 2) / CELL) + 4, GY = Math.ceil((VH + PAD * 2) / CELL) + 4;
-const acc = new Float32Array(GX * GY * 4), rgbs = new Map(), wx = [0, 0, 0], wy = [0, 0, 0];
+const rgbs = new Map(), wx = [0, 0, 0], wy = [0, 0, 0];
 function rgbOf(c) {
   let p = rgbs.get(c); if (p) return p;
   p = hex3(c); if (!p) { const g = R.soft.g; g.fillStyle = '#ffffff'; g.fillStyle = c || '#ffffff'; const f = String(g.fillStyle), m = f.match(/[\d.]+/g); p = hex3(f) || (m && m.length > 2 ? [+m[0], +m[1], +m[2]] : [255, 255, 255]); }
@@ -308,7 +322,7 @@ function bulletLights(L, eb, pb, view) {
 // (returns true when it did the work this frame)
 // Ambient, baked shade, drifting pattern, haze, beams and the room's own lights all move by a fraction of a
 // pixel per frame, so they are rendered a few times a second into a larger room-anchored buffer and reused.
-const SM = 16, SW = Math.ceil(BW) + SM * 2, SH = Math.ceil(BH) + SM * 2, slow = { x: 0, y: 0, t: -9, key: null, age: 0 };
+const slow = { x: 0, y: 0, t: -9, key: null, age: 0 };
 function slowLayer(view, mood, ti, t, q) {
   const inside = view.x >= slow.x && view.y >= slow.y && view.x + view.w <= slow.x + SW * Q && view.y + view.h <= slow.y + SH * Q;
   if (inside && slow.key === baked && slow.q === q && Math.abs(t - slow.t) < 1 && slow.age < (q > 1 ? 5 : 11)) return false;
@@ -343,7 +357,7 @@ function buildMap(view, v, room, ti, mood, accent, t, q) {
   const glow = (c, x, y, r, a) => { if (a > 0.01 && vis(x, y, r)) { L.globalAlpha = Math.min(1, a); L.drawImage(dot(c), x - r, y - r, r * 2, r * 2); } };
 
   // --- the room
-  const doors = room.doors || {}, rw = num(room.w, VW), rh = num(room.h, VH), open = !!room.doorsOpen;
+  const doors = room.doors || {}, rw = num(room.w, VW0), rh = num(room.h, VH), open = !!room.doorsOpen;
   for (const k of 'nsew') {
     if (!doors[k]) continue;
     const x = k === 'w' ? 14 : k === 'e' ? rw - 14 : rw / 2, y = k === 'n' ? 14 : k === 's' ? rh - 14 : rh / 2;
@@ -373,7 +387,7 @@ function buildMap(view, v, room, ti, mood, accent, t, q) {
   M.globalCompositeOperation = 'source-over'; M.globalAlpha = 1;
   if (slow.key) M.drawImage(R.S.c, (slow.x - view.x) / Q, (slow.y - view.y) / Q);
   else { M.fillStyle = `rgb(${mood.amb.map(a => Math.round(a * 127.5)).join()})`; M.fillRect(0, 0, BW, BH); }      // first frames of a room, still behind the fade
-  M.globalAlpha = 0.5; M.drawImage(tint(R.vig, 'v', mood.shade), 0, 0);
+  M.globalAlpha = 0.5; M.drawImage(tint(R.vig, 'v', mood.shade), 0, 0, BW, BH);
   M.globalCompositeOperation = 'lighter'; M.globalAlpha = mood.gain; M.drawImage(R.L.c, 0, 0);
   M.setTransform(1 / Q, 0, 0, 1 / Q, -view.x / Q, -view.y / Q); M.fillStyle = '#8a7056';
   // Floor hazards that are warning or striking keep their warm warning colour even in a dark corner.
@@ -397,23 +411,22 @@ function buildMap(view, v, room, ti, mood, accent, t, q) {
   for (const p of arr(v.players)) if (p && vis(p.x, p.y, 60)) { M.globalAlpha = 0.95; M.drawImage(calm, p.x - 25, p.y - num(p.z, 0) - 54, 50, 86); }
   M.setTransform(1, 0, 0, 1, 0, 0);
 }
-let upK = 0;
 // Smoothly enlarge the finished map once, so the full-screen draw can be a plain pixel copy. On a processor a
 // filtered full-screen stretch costs more than twice as much; finer steps are used when the canvas is large.
 function enlarge(K) {
-  const f = API.software !== false && K > 1.3 && API.quality > 1 ? 3 : 2, U = R.U; upK = f;
+  const f = API.software !== false && K > 1.3 && API.quality > 1 ? 3 : 2, U = R.U;
   if (U.f !== f) { U.f = f; U.c.width = Math.ceil(BW * f); U.c.height = Math.ceil(BH * f); }
   U.g.globalCompositeOperation = 'copy'; U.g.drawImage(R.M.c, 0, 0, U.c.width, U.c.height);
 }
 function drawLight(ctx, v) {
   const q = API.quality | 0; if (q <= 0 || !v || !v.room) return;
-  if (stepped < STEPS.length) init();
+  fit(); if (stepped < STEPS.length) init();
   const room = v.room, ti = mod(num(v.themeIndex, 0) | 0, MOODS.length), mood = MOODS[ti], cam = v.cam || { x: 0, y: 0 }, t = num(v.t, 0);
   const theme = v.theme || {}, accent = theme.accent || '#8ff', px = num(cam.x, 0), py = num(cam.y, 0);
   let K = 1; try { const m = ctx.getTransform(); K = Math.hypot(m.a, m.b) || 1; } catch (e) {}
   // One piece of the background work per frame: a share of a new room, or the slow layer, or neither.
   let busy = false;
-  if (!baked || baked.room !== room || baked.ti !== ti || baked.n !== arr(room.obstacles).length || baked.w !== num(room.w, VW)) {
+  if (!baked || baked.room !== room || baked.ti !== ti || baked.n !== arr(room.obstacles).length || baked.w !== num(room.w, VW0)) {
     const same = baked && baked.room === room; baking = bake(room, ti, mood); R.view = null; slow.key = null;
     if (same) { while (!baking.next().done); baking = null; }          // blocks changed in plain sight: no fade to hide behind, so all at once
   }
@@ -472,9 +485,10 @@ function rims(ctx, v, view) {
 }
 
 // ---------------------------------------------------------------- post
-const motes = []; { const r = rng(4242); for (let i = 0; i < 38; i++) motes.push({ x: r() * 2000, y: r() * 2000, d: r(), ph: r() * TAU, s: r(), big: i < 8 }); }
+const motes = [];                               // 38 of them on a 960 screen, more on a wider one, so the air is equally full
+{ const r = rng(4242); for (let i = 0; i < 100; i++) motes.push({ x: r() * 2000, y: r() * 2000, d: r(), ph: r() * TAU, s: r(), big: i < 8 }); }
 function drawPost(ctx, v) {
-  if (!v) return; const q = API.quality | 0; if (stepped < STEPS.length) init();
+  if (!v) return; const q = API.quality | 0; fit(); if (stepped < STEPS.length) init();
   const ti = mod(num(v.themeIndex, 0) | 0, MOODS.length), mood = MOODS[ti], cam = v.cam || { x: 0, y: 0 }, t = num(v.t, 0), cxm = num(cam.x, 0), cym = num(cam.y, 0);
   let hurt = 0; for (const p of arr(v.players)) if (p && !p.downed && p.hp > 0 && p.maxHp > 0) hurt = Math.max(hurt, 1 - p.hp / p.maxHp / 0.3);
   if (q <= 0 && hurt <= 0) return;
@@ -497,7 +511,7 @@ function speck(i, r, c, K) {
   b = b || { c: canvas(n, n) }; b.n = n; b.col = c; b.c.width = b.c.height = n; b.c.getContext('2d').drawImage(dot(c), 0, 0, n, n); return bokeh[i] = b;
 }
 function particles(ctx, mood, ti, t, camx, camy, q, K) {
-  const n = motes.length, W = VW + 120, H = VH + 120; ctx.globalCompositeOperation = 'lighter';
+  const n = Math.min(motes.length, Math.round(38 * VW / VW0)), W = VW + 120, H = VH + 120; ctx.globalCompositeOperation = 'lighter';
   for (let i = q > 1 ? 0 : 20; i < n; i++) {
     const m = motes[i], par = 1.08 + m.d * (m.big ? 0.75 : 0.3), sp = 0.6 + m.s;
     const x = mod(m.x + mood.moteV[0] * sp * t + Math.sin(t * 0.7 + m.ph) * 14 - camx * par, W) - 60, y = mod(m.y + mood.moteV[1] * sp * t + Math.cos(t * 0.5 + m.ph) * 9 - camy * par, H) - 60;
