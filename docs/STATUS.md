@@ -44,8 +44,7 @@ still holding Monday shut so everyone can get out. The robots were built on the 
 1. **A person has to play it:** solo and with two controllers, on a real Windows PC. The owner has had other games crash and load slowly, so watch for both.
    All difficulty numbers come from bots that dodge worse than people.
 2. **Drawing speed** on a real graphics card (`perf.js`, `light-bench.js`). Without one, robots cost about 3 ms each; the game then draws at 1x size.
-3. **Character sheet** (after the trailer, once the characters are finished): a glossary outside the game with every character, head, body and item,
-   and what unlocks each. Make a second copy without the secret character, so the owner can show it to his brother.
+3. **Character sheet:** done with `tools/character-sheet.js`; make it again whenever items or goals change. The copy without `--secrets` is the one the owner can show to anyone.
 4. **Listen** to the sounds in play: do the boss warnings read, is the enemy-fire hum welcome.
 5. **Super move (owner's idea, for later):** a meter that fills up as you play. When it is full, click both sticks (L3 + R3, which are free) for something powerful
    and cool. In co-op, both players clicking their sticks together should do a bigger, shared version. Each player fills their own meter.

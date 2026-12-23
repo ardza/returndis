@@ -99,6 +99,7 @@ Or open `index.html` in a browser. The tools need Playwright (preinstalled in Cl
 | `map.js` | The big map: sticks, jumping, both players, not during a fight |
 | `edge-cases.js`, `chaos.js <seconds> <seed> <co-op>` | Old bugs stay fixed; a bot that tries to break the game |
 | `perf.js` | Drawing cost per part |
+| `character-sheet.js <folder> [--secrets]` | Makes the parts catalogue (pictures and a PDF); without `--secrets` it gives nothing away |
 | `balance.js`, `unlock-list.js` | Prices, item strength and how fast things unlock over many loops; what unlocks what |
 | `fair-fight.js <floor 0-2> <ok or weak> <seconds> <co-op 0 or 1>` | How much health normal rooms cost a simple dodging bot, with no healing |
 | `screenshots.js [floors]`, `shop-shot.js` | Pictures of real play |

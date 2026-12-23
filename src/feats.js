@@ -60,7 +60,7 @@
     { id: 'perfect_vent', cat: 'weapons', icon: 'heat', name: 'Perfect Vent', desc: 'Overclock: when overheated, press fire in the bright window.', stat: 'overclock', goal: 1, give: ['relic:overclock_sync'] },
     { id: 'red_line', cat: 'weapons', icon: 'gauge', name: 'Red Line', desc: 'Overclock 30 times.', stat: 'overclock', goal: 30, give: ['relic:heat_vent'] },
     { id: 'window_shopping', cat: 'weapons', icon: 'guns', name: 'Try Before You Buy', desc: 'Defeat enemies with 6 different guns.', stat: 'guns', goal: 6, give: ['weapon:pulsar'] },
-    { id: 'favourite_toy', cat: 'weapons', icon: 'heart', name: 'Favourite Toy', desc: () => `Defeat 250 enemies with one gun other than the ${nameIn('WEAPONS', STARTER, 'starter')}.`, stat: 'gunBest', goal: 250, give: ['weapon:lumen'] },
+    { id: 'favourite_toy', cat: 'weapons', icon: 'heart', name: 'Favorite Toy', desc: () => `Defeat 250 enemies with one gun other than the ${nameIn('WEAPONS', STARTER, 'starter')}.`, stat: 'gunBest', goal: 250, give: ['weapon:lumen'] },
     { id: 'top_shelf', cat: 'weapons', icon: 'chevrons', name: 'Top Shelf', desc: 'Pick up a gun of grade Mk IV.', stat: 'grade', goal: 4, once: true, give: ['alt:sunder_beam'] },
     { id: 'old_faithful', cat: 'weapons', icon: 'gun', name: 'Old Faithful', desc: () => `Defeat 600 enemies with the ${nameIn('WEAPONS', STARTER, 'starter gun')}.`, stat: 'gunStart', goal: 600, give: [] },
     // ---- exploration
@@ -73,8 +73,8 @@
     { id: 'cartographer', cat: 'explore', icon: 'map', name: 'Cartographer', desc: 'Clear 60 combat rooms.', stat: 'rooms', goal: 60, give: ['alt:tesla_snare'] },
     { id: 'grand_tour', cat: 'explore', icon: 'map', name: 'Grand Tour', desc: 'Clear 150 combat rooms.', stat: 'rooms', goal: 150, give: ['graft:coinmaw'] },
     { id: 'no_stone_unturned', cat: 'explore', icon: 'flag', name: 'No Stone Unturned', desc: 'Clear every combat room on a floor.', stat: 'sweep', goal: 1, give: ['character:5'] },
-    { id: 'message_received', cat: 'explore', icon: 'log', name: 'Message Received', desc: 'Find a recorded log.', stat: 'logs', goal: 1, give: ['consumable:lodestone'] },
-    { id: 'archivist', cat: 'explore', icon: 'logs', name: 'Archivist', desc: 'Find 15 recorded logs.', stat: 'logs', goal: 15, give: ['character:7'] },
+    { id: 'message_received', cat: 'explore', icon: 'log', name: 'Message Received', desc: 'Find a note.', stat: 'logs', goal: 1, give: ['consumable:lodestone'] },
+    { id: 'archivist', cat: 'explore', icon: 'logs', name: 'Archivist', desc: 'Find 15 notes.', stat: 'logs', goal: 15, give: ['character:7'] },
     // ---- glitched mods
     { id: 'works_on_my_machine', cat: 'glitched', icon: 'chip', name: 'Works on My Machine', desc: 'Install a glitched mod.', stat: 'glitched', goal: 1, give: ['graft:blink_drive'] },
     { id: 'unstable_build', cat: 'glitched', icon: 'chips', name: 'Unstable Build', desc: 'Carry 4 glitched mods at once.', stat: 'glitched', goal: 4, give: ['graft:rogue_daemon'] },
@@ -97,7 +97,7 @@
     { id: 'fair_share', cat: 'coop', icon: 'scales', name: 'Fair Share', desc: 'Both players defeat 25 enemies in the same loop.', stat: 'coopShare', goal: 25, give: [] },
     // ---- hidden: nothing about them shows until they are earned. suit_up opens a secret character, so never name it anywhere else.
     { id: 'suit_up', cat: 'hidden', icon: 'jet', name: 'Suit Up', desc: 'Clear a room unhit at maximum Flow, using a vault and an Overclock.', stat: 'suitUp', goal: 1, hidden: true, give: ['character:18'] },
-    { id: 'photo_finish', cat: 'hidden', icon: 'heart', name: 'Photo Finish', desc: 'Clear a combat room with 10 integrity or less.', stat: 'photo', goal: 1, hidden: true, give: [] },
+    { id: 'photo_finish', cat: 'hidden', icon: 'heart', name: 'Photo Finish', desc: 'Clear a combat room with 10 health or less.', stat: 'photo', goal: 1, hidden: true, give: [] },
     { id: 'clean_sweep', cat: 'hidden', icon: 'slice', name: 'Clean Sweep', desc: 'Cut down 8 bullets with one swing.', stat: 'cutOnce', goal: 8, hidden: true, give: [] },
   ];
   // Core sets G.altHit once it can tell alt-fire kills apart; without it this one could never be earned, so it is left out.
