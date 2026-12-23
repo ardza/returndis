@@ -118,13 +118,13 @@
     gun_longbow_ready: 0.2, gun_hailstorm_blast: 0.06, shoot_carbine: 0.05, shoot_scatter: 0.06,
     shoot_needle: 0.045, shoot_lobber: 0.06, shoot_rail: 0.06,
     hit: 0.05, pickup: 0.06, kill: 0.05, explode: 0.06, block: 0.05, melee_cut: 0.05, menu_move: 0.03,
-    dash2: 0.08, overclock: 0.05, grab: 0.05, revive_tick: 0.1, land: 0.08, hz_warn: 0.12, breakable: 0.05,
-    bm_pods_burst: 0.12, bm_pods_throw: 0.1, bm_strikes_tick: 0.07, bm_shed_burst: 0.12, bm_whip: 0.2,
+    dash2: 0.08, overclock: 0.05, grab: 0.05, revive_tick: 0.1, land: 0.08, hz_warn: 0.12, breakable: 0.05, hz_press: 0.1, hz_press_warn: 0.15,
+    bm_pods_burst: 0.12, bm_pods_throw: 0.1, bm_crates_hit: 0.1, bm_belt_hit: 0.12, bm_presses_hit: 0.1, bm_hook_hit: 0.3, bm_strikes_tick: 0.07, bm_shed_burst: 0.12, bm_whip: 0.2,
   };
   // How many copies of one sound may sound at once (default 4).
   const PER_NAME = { hit: 2, pickup: 2, kill: 3, explode: 3, elite_kill: 2, breakable: 3, gun_hailstorm_bounce: 2,
     gun_hailstorm_blast: 3, melee_cut: 2, dash2: 2, block: 2,
-    bm_pods_burst: 2, bm_pods_throw: 2, bm_strikes_tick: 2, bm_shed_burst: 2 };
+    hz_press: 2, hz_press_warn: 2, bm_crates_hit: 2, bm_belt_hit: 2, bm_presses_hit: 2, bm_pods_burst: 2, bm_pods_throw: 2, bm_strikes_tick: 2, bm_shed_burst: 2 };
   const MUSIC_BUS = 0.45;     // music sits a few dB under the guns
   const SOFT_TOTAL = 14;     // past this many events, C sounds are dropped
   const HARD_TOTAL = 22;     // past this many, B sounds are dropped too (A and U always play)
@@ -138,7 +138,7 @@
     .split(' ').forEach((n) => { GROUP[n] = 'B'; });
   'menu_move menu_ok buy deny item fault clear portal win boss_die door revive'.split(' ').forEach((n) => { GROUP[n] = 'U'; });
   // Boss moves: warnings and strikes are danger (A); the small repeated parts of a move are C.
-  'bm_strikes_tick bm_pods_throw bm_shed_hang bm_burrow_travel bm_beam_on'.split(' ').forEach((n) => { GROUP[n] = 'C'; });
+  'bm_strikes_tick bm_pods_throw bm_shed_hang bm_burrow_travel bm_beam_on bm_crates_hit bm_belt_hit'.split(' ').forEach((n) => { GROUP[n] = 'C'; });
   function grpOf(name) {
     if (GROUP[name]) return GROUP[name];
     if (name.startsWith('hz_') || name.startsWith('bm_')) return 'A';
@@ -155,7 +155,7 @@
     downed: [0.6, 1.0], revive: [0.78, 0.8], clear: [0.8, 0.8], portal: [0.7, 1.0], elite_kill: [0.85, 0.5],
     gun_breacher: [0.92, 0.15], gun_longbow_perfect: [0.8, 0.4], gun_pulsar_beat: [0.94, 0.1], windup: [0.85, 0.6],
     bm_bell_ring: [0.6, 1.2], bm_burrow_rise: [0.8, 0.5], bm_strangle: [0.8, 0.6], bm_refract: [0.85, 0.5], bm_hands: [0.85, 0.5],
-    hz_bell: [0.72, 1.2], hz_maelstrom: [0.75, 0.5], hz_glassplate: [0.82, 0.4], hz_sporepod: [0.84, 0.3],
+    hz_press: [0.88, 0.3], hz_bell: [0.72, 1.2], hz_maelstrom: [0.75, 0.5], hz_glassplate: [0.82, 0.4], hz_sporepod: [0.84, 0.3],
     hz_conduit: [0.86, 0.4], hz_prism: [0.86, 0.5], gadget: [0.9, 0.3], gun_swap: [0.88, 0.3],
   };
 
@@ -163,26 +163,29 @@
   // momentary loudness, then scale toward a target per category). 1 = as designed.
   // BEGIN TRIM
   const TRIM = {
-    alt: 1.678, block: 1.109, bm_beam: 1.189, bm_beam_on: 0.708, bm_beam_warn: 0.556, bm_bell_go: 1.679,
-    bm_bell_ring: 0.785, bm_bell_warn: 0.473, bm_burrow_rise: 0.892, bm_burrow_sink: 0.813, bm_burrow_travel: 0.479,
-    bm_burrow_warn: 0.955, bm_hands: 1.135, bm_hands_warn: 2.113, bm_pods_burst: 1.148, bm_pods_throw: 1.641,
-    bm_refract: 1.135, bm_refract_warn: 0.767, bm_replay: 1.174, bm_replay_warn: 0.624, bm_roots: 1.996,
-    bm_roots_warn: 0.468, bm_shed_burst: 2.089, bm_shed_hang: 0.556, bm_shed_peel: 2.162, bm_strangle: 1.023,
-    bm_strangle_warn: 0.661, bm_strikes_tick: 1.479, bm_strikes_warn: 0.437, bm_whip: 1.513, bm_whip_warn: 0.668,
-    boss: 0.684, boss_die: 0.794, breakable: 1.071, buy: 0.902, clear: 0.716, dash: 3.163, dash2: 1.23, death: 0.653,
-    deny: 0.933, door: 0.923, downed: 1.288, elite_kill: 0.569, explode: 0.732, fault: 0.892, flow_lost: 1.349,
-    flow_up: 1.012, gadget: 1.496, grab: 1.446, gun_breacher: 1.097, gun_breacher_pump: 1.097, gun_carbine: 2.041,
-    gun_hailstorm: 1.012, gun_hailstorm_blast: 0.759, gun_hailstorm_bounce: 1.012, gun_hailstorm_reload: 1.012,
-    gun_longbow: 0.944, gun_longbow_draw: 0.944, gun_longbow_perfect: 0.944, gun_longbow_ready: 1.011,
-    gun_lumen: 0.595, gun_pulsar: 1.548, gun_pulsar_beat: 1.548, gun_stormcoil: 5.69, gun_swap: 1.161,
-    gun_torrent: 0.923, gun_twinfang: 3.589, heal: 1.047, hit: 1.738, hurt: 1.274, hz_bell: 0.776,
-    hz_bell_warn: 0.617, hz_conduit: 1.047, hz_conduit_warn: 1.513, hz_glassplate: 1.381, hz_glassplate_warn: 6,
-    hz_maelstrom: 0.881, hz_maelstrom_pull: 0.989, hz_maelstrom_warn: 1.122, hz_prism: 0.776, hz_prism_warn: 0.653,
-    hz_sporepod: 1.274, hz_sporepod_warn: 0.923, hz_warn: 1.135, item: 0.822, kill: 0.881, land: 1.023, melee: 2.113,
-    melee_cut: 1.64, menu_move: 2.427, menu_ok: 0.576, overclock: 1.585, overheat: 1.549, phase: 0.794, pickup: 1.288,
-    portal: 0.922, revive: 1.012, revive_tick: 1.604, rupture: 0.794, shoot_carbine: 2.041, shoot_lobber: 1.862,
-    shoot_needle: 4.267, shoot_rail: 1.446, shoot_scatter: 2.819, vault: 1.216, vault_hurdle: 1.216,
-    vault_roll: 0.912, vault_slide: 1.259, win: 1.289, windup: 0.478,
+    alt: 1.64, block: 1.083, bm_beam: 1.189, bm_beam_on: 0.708, bm_beam_warn: 0.556, bm_bell_go: 1.679,
+    bm_bell_ring: 0.785, bm_bell_warn: 0.473, bm_belt: 1.698, bm_belt_hit: 4.074, bm_belt_warn: 0.861,
+    bm_burrow_rise: 0.892, bm_burrow_sink: 0.813, bm_burrow_travel: 0.474, bm_burrow_warn: 0.955, bm_crates: 1.23,
+    bm_crates_hit: 1.288, bm_crates_warn: 0.684, bm_hands: 1.135, bm_hands_warn: 2.089, bm_hook: 0.724,
+    bm_hook_hit: 1.059, bm_hook_warn: 0.794, bm_magnet: 0.891, bm_magnet_warn: 0.427, bm_pods_burst: 1.175,
+    bm_pods_throw: 1.603, bm_presses: 0.851, bm_presses_hit: 1.047, bm_presses_warn: 0.684, bm_refract: 1.135,
+    bm_refract_warn: 0.767, bm_replay: 1.174, bm_replay_warn: 0.617, bm_roots: 1.95, bm_roots_warn: 0.468,
+    bm_shed_burst: 2.089, bm_shed_hang: 0.556, bm_shed_peel: 1.927, bm_strangle: 1.023, bm_strangle_warn: 0.661,
+    bm_strikes_tick: 1.479, bm_strikes_warn: 0.437, bm_whip: 1.531, bm_whip_warn: 0.668, boss: 0.676, boss_die: 0.776,
+    breakable: 1.084, buy: 0.902, clear: 0.716, dash: 3.275, dash2: 1.202, death: 0.653, deny: 0.933, door: 0.923,
+    downed: 1.288, elite_kill: 0.569, explode: 0.732, fault: 0.892, flow_lost: 1.349, flow_up: 1.012, gadget: 1.496,
+    grab: 1.446, gun_breacher: 1.059, gun_breacher_pump: 1.059, gun_carbine: 1.972, gun_hailstorm: 1.203,
+    gun_hailstorm_blast: 0.785, gun_hailstorm_bounce: 1.203, gun_hailstorm_reload: 1.203, gun_longbow: 0.944,
+    gun_longbow_draw: 0.944, gun_longbow_perfect: 0.944, gun_longbow_ready: 1.035, gun_lumen: 0.595,
+    gun_pulsar: 1.566, gun_pulsar_beat: 1.566, gun_stormcoil: 5.69, gun_swap: 1.135, gun_torrent: 0.923,
+    gun_twinfang: 3.548, heal: 1.047, hit: 1.622, hurt: 1.274, hz_bell: 0.776, hz_bell_warn: 0.617, hz_conduit: 1.047,
+    hz_conduit_warn: 1.496, hz_glassplate: 1.381, hz_glassplate_warn: 6, hz_maelstrom: 0.891,
+    hz_maelstrom_pull: 0.989, hz_maelstrom_warn: 1.122, hz_press: 0.841, hz_press_warn: 0.556, hz_prism: 0.776,
+    hz_prism_warn: 0.653, hz_sporepod: 1.274, hz_sporepod_warn: 0.923, hz_warn: 1.135, item: 0.822, kill: 0.944,
+    land: 1.023, melee: 2.088, melee_cut: 1.584, menu_move: 2.372, menu_ok: 0.576, overclock: 1.585, overheat: 1.549,
+    phase: 0.794, pickup: 1.348, portal: 0.933, revive: 1.012, revive_tick: 1.604, rupture: 0.785,
+    shoot_carbine: 1.972, shoot_lobber: 1.799, shoot_needle: 4.028, shoot_rail: 1.48, shoot_scatter: 2.819,
+    vault: 1.216, vault_hurdle: 1.216, vault_roll: 0.912, vault_slide: 1.274, win: 1.289, windup: 0.484,
   };
   // END TRIM
 
@@ -987,6 +990,19 @@
     },
 
 
+    // ---- Cold Shift: stamping press ----
+    hz_press_warn(arg) {                            // "move": a hydraulic build-up, low and rising, with three counting knocks
+      const d = clamp(typeof arg === 'number' ? arg : 0.9, 0.8, 2);
+      tone({ type: 'triangle', f: 55, f1: 95, dur: d, vol: 0.12, a: d * 0.7, filter: 'lowpass', ff: 320, vib: [6, 5] });
+      tone({ type: 'sine', f: 110, f1: 165, dur: d, vol: 0.05, a: d * 0.85 });
+      for (const k of [0.25, 0.55, 0.8]) knock({ at: d * k, f: 140 + k * 60, dur: 0.12, vol: 0.09, grit: 0.25 });
+    },
+    hz_press() {                                    // it slams: one heavy, dull thud, felt in the floor
+      tone({ type: 'sine', f: 82, f1: 30, dur: 0.5, vol: 0.45, a: 0.002 });
+      thump(0, 140, 0.22, 0.12);
+      noise({ dur: 0.12, vol: 0.08, filter: 'lowpass', ff: 420, ff1: 120 });   // a short dark push of air, no hiss
+    },
+
     // ---- boss moves (driven by G.bossSfx, one call per boss frame) ------------
     // Named bm_<move>_<part>. Warnings are low swells and soft pulses; strikes are low thumps and
     // dark air. Nothing bright, no bells, no brass, no steady noise.
@@ -1119,6 +1135,68 @@
       const ch = keyChord(110), f = ch[(+i || 0) % ch.length] * 0.75;
       knock({ f: Math.min(f, 260), dur: 0.14, vol: 0.12, grit: 0.3 });
       thump(0, 80, 0.12, 0.1);
+    },
+
+    // ---- THE FOREMAN (the Cold Shift's boss): crane, crates, belts, magnet, press line ----
+    // bm_<label>_hit is each repeated part of a move (a pass, a crate, a slam): G.bossSfx plays it when the
+    // move's own counter (s.k or s.i) goes up after it struck, or the boss code may call it directly.
+    bm_hook_warn(d) {                               // the crane winds up: a low motor rising, a slow soft ratchet
+      const w = clamp(d || 1, 0.4, 2);
+      tone({ type: 'triangle', f: 48, f1: 85, dur: w + 0.1, vol: 0.12, a: w * 0.6, filter: 'lowpass', ff: 300, vib: [9, 3] });
+      const n = Math.max(3, Math.round(w / 0.18));
+      for (let i = 0; i < n; i++) click(i * (w / n), 700, 0.06 + 0.04 * (i / n), 0.02);
+    },
+    bm_hook() {                                     // the hook swings past: a deep pendulum whoosh, dark and heavy
+      swell({ dur: 0.8, vol: 0.12, filter: 'bandpass', ff: 140, ff1: 420, fglide: 0.4, q: 0.9 });
+      tone({ type: 'sine', f: 60, f1: 95, dur: 0.8, vol: 0.2, a: 0.35 });
+      thump(0.38, 70, 0.18, 0.2);
+    },
+    bm_hook_hit() {                                 // each further pass
+      swell({ dur: 0.6, vol: 0.08, filter: 'bandpass', ff: 140, ff1: 360, fglide: 0.3, q: 0.9 });
+      tone({ type: 'sine', f: 58, f1: 85, dur: 0.6, vol: 0.13, a: 0.25 });
+    },
+    bm_crates_warn(d) {                             // the winch lets them down: a slow descending hum
+      const w = clamp(d || 0.9, 0.4, 2);
+      tone({ type: 'triangle', f: 120, f1: 70, dur: w + 0.1, vol: 0.1, a: w * 0.3, filter: 'lowpass', ff: 350 });
+      tone({ type: 'sine', f: 60, f1: 45, dur: w + 0.1, vol: 0.1, a: w * 0.5 });
+    },
+    bm_crates() {                                   // a crate lands: a heavy wooden thud and a dull crunch
+      thump(0, 75, 0.36, 0.3);
+      knock({ f: 160, dur: 0.16, vol: 0.12, grit: 0.4 });
+      noise({ dur: 0.14, vol: 0.09, filter: 'lowpass', ff: 600, ff1: 180 });
+    },
+    bm_crates_hit() { thump(0, rnd(78, 92), 0.26, 0.24); noise({ dur: 0.1, vol: 0.07, filter: 'lowpass', ff: 550, ff1: 180 }); },
+    bm_belt_warn(d) {                               // the belts start: a motor rising and rollers speeding up
+      const w = clamp(d || 0.9, 0.4, 2);
+      tone({ type: 'triangle', f: 40, f1: 70, dur: w + 0.1, vol: 0.12, a: w * 0.7, filter: 'lowpass', ff: 260 });
+      let at = 0, gap = w / 3;
+      while (at < w) { tone({ at, type: 'sine', f: 120, f1: 80, dur: 0.07, vol: 0.07, a: 0.002 }); at += gap; gap *= 0.72; }
+    },
+    bm_belt() {                                     // the bolts ride in: a low dull rattle, never a clink
+      for (let i = 0; i < 6; i++) tone({ at: i * 0.05 + rnd(0, 0.02), type: 'sine', f: rnd(130, 190), f1: 90, dur: 0.05, vol: 0.06, a: 0.002 });
+      thump(0, 65, 0.2, 0.3);
+    },
+    bm_belt_hit() { for (let i = 0; i < 3; i++) tone({ at: i * 0.05, type: 'sine', f: rnd(130, 180), f1: 90, dur: 0.05, vol: 0.05, a: 0.002 }); },
+    bm_magnet_warn(d) {                             // the magnet charges: a warm electric hum swelling with a slow throb
+      const w = clamp(d || 1, 0.4, 2);
+      tone({ type: 'sine', f: 55, f1: 82, dur: w + 0.15, vol: 0.16, a: w * 0.8, vib: [4, 3] });
+      tone({ type: 'triangle', f: 110, f1: 164, dur: w + 0.15, vol: 0.05, a: w * 0.9, filter: 'lowpass', ff: 400 });
+    },
+    bm_magnet() {                                   // it switches on: a deep "thoom" and the scrap drags in (low, no clatter)
+      thump(0, 55, 0.4, 0.5);
+      tone({ type: 'sine', f: 82, f1: 70, dur: 1.0, vol: 0.12, a: 0.05 });
+      for (let i = 0; i < 4; i++) tone({ at: 0.2 + i * 0.16, type: 'sine', f: rnd(100, 140), f1: 70, dur: 0.08, vol: 0.05, a: 0.003 });
+    },
+    bm_presses_warn(d) {                            // the press line arms: a deeper version of the press warning
+      const w = clamp(d || 1, 0.8, 2);
+      tone({ type: 'triangle', f: 45, f1: 80, dur: w, vol: 0.13, a: w * 0.7, filter: 'lowpass', ff: 300, vib: [5, 4] });
+      for (const k of [0.3, 0.6, 0.85]) knock({ at: w * k, f: 120 + k * 50, dur: 0.12, vol: 0.09, grit: 0.25 });
+    },
+    bm_presses() { SFX.hz_press(); },               // the first slam
+    bm_presses_hit(i) {                             // each slam marching closer: the same dull thud, one step higher each time
+      const k = Math.min(6, +i || 0);
+      tone({ type: 'sine', f: 78 * Math.pow(2, k / 24), f1: 30, dur: 0.42, vol: 0.36, a: 0.002 });
+      thump(0, 140, 0.16, 0.1);
     },
 
     // ---- weapon heat / timing -----------------------------------------------
@@ -1371,6 +1449,13 @@
       padWave: 'sawtooth', cutoff: 420, lfo: 0.045, padVol: 0.055,
       arpWave: 'sine', arpOct: 4, arpProb: 0.22, arpVol: 0.055, wind: 0, windF: 250,
       drum: 'deep', lvl: 1.1, bossLvl: 1.25 },
+    // Place 4 in play order (index 3) — The Cold Shift: a frozen repair hall whose machines never stopped.
+    // G dorian (wry: the raised sixth), warm low triangle pad against the cold, and a work rhythm that
+    // never stops, made of low, dull, short machine thuds (presses, belt rollers), never metal clinks.
+    3: { root: 49.0, scale: [0, 2, 3, 5, 7, 9, 10], prog: [0, 3, 6, 4], tempo: 88,
+      padWave: 'triangle', cutoff: 560, lfo: 0.05, padVol: 0.05,
+      arpWave: 'triangle', arpOct: 3, arpProb: 0.2, arpVol: 0.045, wind: 0, windF: 300,
+      drum: 'shift', machine: true, lvl: 0.92, bossLvl: 1.15 },
     // Title / menu — a cosy workshop: D major (the key the studio intro ends in), soft felt-piano plucks.
     menu: { root: 73.42, scale: [0, 2, 4, 5, 7, 9, 11], prog: [0, 3, 5, 4], tempo: 70,
       padWave: 'triangle', cutoff: 850, lfo: 0.05, padVol: 0.05,
@@ -1509,6 +1594,23 @@
       L.ambSend.connect(delayIn);
     }
 
+    // --- the Cold Shift: a machine groove that never stops (low, dull, short thuds) and a faint cold lamp ---
+    if (P.machine) {
+      L.mach = gainNode(1);
+      L.mach.connect(L.out);
+      L.machSend = gainNode(0.18);                  // a little of the hall
+      L.mach.connect(L.machSend);
+      L.machSend.connect(delayIn);
+      const lamp = gainNode(0.0001);                // two soft sines a fifth apart, slowly beating: cold light, not hiss
+      lamp.gain.setTargetAtTime(1, t, 3);
+      lamp.connect(L.out);
+      for (const [f, v, dt] of [[P.root * 8, 0.0045, 0], [P.root * 12, 0.003, 2.5]]) {
+        const o = ctx.createOscillator(); o.frequency.value = f; o.detune.value = dt;
+        const g = gainNode(v); o.connect(g); g.connect(lamp); o.start(t); L.oscs.push(o);
+      }
+      L.hiccup = 3 + ((Math.random() * 3) | 0);     // bars until the machine next skips a beat (it is a bit wry)
+    }
+
     // --- arp bus (dry + delay send) ---
     L.arp = gainNode(1);
     L.arp.connect(L.out);
@@ -1610,16 +1712,39 @@
     o.start(t); o.stop(t + 0.4);
   }
 
-  /** Soft brushed percussion: noise through a bandpass (no bright sizzle). */
+  /** Soft brushed percussion: short noise through a dark bandpass (no bright sizzle, no hiss). */
   function hat(dest, t, vol, dur, freq) {
     const s = ctx.createBufferSource();
     s.buffer = noiseBuf;
-    const f = biquad('bandpass', Math.min(freq || 3000, 4000), 0.7);
-    const lp = biquad('lowpass', 6000, 0.5);
+    const f = biquad('bandpass', Math.min(freq || 3000, 1800), 0.7);   // soft and dark: never a hiss (owner's rule)
+    const lp = biquad('lowpass', 2400, 0.5);
     const g = ctx.createGain();
     env(g.gain, t, 0.001, dur, vol);
     s.connect(f); f.connect(lp); lp.connect(g); g.connect(dest);
     s.start(t, Math.random() * 1.5); s.stop(t + dur + 0.02);
+  }
+
+  /** A machine thud: a short, dull, low body (sine pitch fall plus a low triangle), no metal, no noise. */
+  function mThud(dest, t, f, vol, dur) {
+    tone({ t, dest, type: 'sine', f, f1: f * 0.5, dur: dur || 0.16, vol, a: 0.002 });
+    tone({ t, dest, type: 'triangle', f: f * 1.5, f1: f * 0.9, dur: (dur || 0.16) * 0.5, vol: vol * 0.3, a: 0.002, filter: 'lowpass', ff: 500 });
+  }
+
+  /**
+   * The Cold Shift's work rhythm, every bar, calm or not: a press stamp on 1, its pneumatic return
+   * (a soft low "huff" of pitch, not air noise) on 3, belt rollers on the off-beats, a tired double
+   * knock before the bar ends. Every few bars the machine hiccups: a beat goes missing, then comes late.
+   */
+  function machineStep(L, s16, bar, t, stepDur) {
+    const P = L.P, d = L.mach, fight = intensity, root = P.root;
+    const skip = bar % L.hiccup === L.hiccup - 1;
+    if (s16 === 0) { mThud(d, t, 72, 0.2, 0.24); tone({ t, dest: d, type: 'sine', f: root * 2, f1: root * 1.9, dur: 0.3, vol: 0.03, a: 0.004 }); }
+    if (s16 === 8 && !skip) tone({ t, dest: d, type: 'triangle', f: 95, f1: 140, dur: 0.18, vol: 0.05, a: 0.03, filter: 'lowpass', ff: 380 });
+    if (s16 === 9 && skip) mThud(d, t, 64, 0.12, 0.2);                       // the late, heavy one
+    if (s16 % 4 === 2) mThud(d, t, 125 + (s16 === 10 ? 10 : 0), 0.045 + 0.02 * fight, 0.07);   // belt rollers
+    if (s16 === 13 || s16 === 14) mThud(d, t, 100, 0.05, 0.08);
+    if (s16 === 15 && skip) L.hiccup = 3 + ((Math.random() * 3) | 0);
+    void stepDur;
   }
 
   /** A low tom / timpani-ish drum. */
@@ -1663,6 +1788,7 @@
     }
 
     if (P.workshop) workshopEvents(L, t);
+    if (P.machine && L.mach) machineStep(L, s16, bar, t, stepDur);
     if (L.gust && t >= L.nextGust) {               // a rare, dark gust swells and fades (~4 s)
       L.gust.gain.setTargetAtTime(P.wind * 0.7, t, 0.8);
       L.gust.gain.setTargetAtTime(0.0001, t + 2.5, 1.0);
@@ -1711,6 +1837,11 @@
         if (s16 === 0 || s16 === 3) kick(d, t, 0.36, true);
         if (s16 === 8) hat(d, t, 0.03, 0.25, 1500);
         if (s16 % 4 === 0) mNote(d, t, bassF, stepDur * 3.5, 0.06, 'sawtooth');
+        break;
+      case 'shift':                          // Cold Shift: the machines push harder; a wry walking bass, no cymbals
+        if (s16 === 0 || s16 === 6 || s16 === 8) kick(d, t, s16 === 6 ? 0.18 : 0.3);
+        if (s16 === 4 || s16 === 12) mThud(d, t, 150, 0.09, 0.1);              // a dull "snare" of machine body
+        if (s16 % 2 === 0) mNote(d, t, bassF * [1, 1, 1.5, 1, 1.335, 1, 1.5, 1.78][(s16 / 2) | 0], stepDur * 1.5, 0.05, 'triangle');
         break;
       case 'boss':                           // Boss: driving 8ths, rolling bass; busier each stage
       default:
@@ -1761,7 +1892,7 @@
 
   function normMode(mode) {
     if (typeof mode === 'string' && mode !== 'menu' && mode !== 'boss' && isFinite(+mode)) mode = +mode;
-    if (typeof mode === 'number') mode = Math.max(0, Math.min(2, Math.floor(mode)));
+    if (typeof mode === 'number') mode = Math.max(0, Math.min(3, Math.floor(mode)));   // places 0..3 (3 = the Cold Shift)
     if (mode === undefined) mode = null;
     return mode;
   }
@@ -1788,7 +1919,8 @@
   // own state (label, s.ph, counters) and plays its parts, so the boss code needs no sound calls.
   // It also keeps the boss music's stage equal to the boss's phase.
   const bossSeen = new WeakMap();
-  const BOSS_MOVES = new Set('whip roots pods strangle beam burrow shed refract hands bell replay strikes'.split(' '));
+  const BOSS_MOVES = new Set('whip roots pods strangle beam burrow shed refract hands bell replay strikes hook crates belt magnet presses'.split(' '));
+  const HIT_MOVES = new Set(['hook', 'crates', 'belt', 'presses']);   // their repeated parts: bm_<label>_hit
   G.bossSfx = function bossSfx(b, s, fin) {
     try {
       if (!b || !s) return;
@@ -1814,6 +1946,10 @@
       if (label === 'pods') {
         const k = s.k | 0; if (k > m.k) { m.k = k; say('bm_pods_throw'); }
         const done = (s.pods || []).reduce((n, q) => n + (q.done ? 1 : 0), 0); if (done > m.done) { m.done = done; say('bm_pods_burst'); }
+      }
+      if (HIT_MOVES.has(label) && ph != null && ph !== 'wind') {      // a pass, a crate, a slam: when its counter goes up
+        const c = Math.max(s.k | 0, s.i | 0);
+        if (m.c == null) m.c = c; else if (c > m.c) { m.c = c; say('bm_' + label + '_hit', c); }
       }
       if (label === 'strikes' && ph === 'go') { const i = s.i | 0; if (i > m.i) { m.i = i; say('bm_strikes_tick', i); } }
       // any other move that shows a wind-up gets the general one
