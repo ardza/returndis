@@ -136,7 +136,7 @@
   'hurt downed lowhp windup boss phase death'.split(' ').forEach((n) => { GROUP[n] = 'A'; });
   'dash melee melee_cut pickup grab gadget land alt rupture overheat overclock block revive_tick flow_up flow_lost heal'
     .split(' ').forEach((n) => { GROUP[n] = 'B'; });
-  'menu_move menu_ok buy deny item fault clear portal win boss_die door revive'.split(' ').forEach((n) => { GROUP[n] = 'U'; });
+  'menu_move menu_ok buy deny item chest fault clear portal win boss_die door revive'.split(' ').forEach((n) => { GROUP[n] = 'U'; });
   // Boss moves: warnings and strikes are danger (A); the small repeated parts of a move are C.
   'bm_strikes_tick bm_pods_throw bm_shed_hang bm_burrow_travel bm_beam_on bm_crates_hit bm_belt_hit'.split(' ').forEach((n) => { GROUP[n] = 'C'; });
   function grpOf(name) {
@@ -163,28 +163,28 @@
   // momentary loudness, then scale toward a target per category). 1 = as designed.
   // BEGIN TRIM
   const TRIM = {
-    alt: 1.64, block: 1.083, bm_beam: 1.189, bm_beam_on: 0.708, bm_beam_warn: 0.556, bm_bell_go: 1.679,
-    bm_bell_ring: 0.785, bm_bell_warn: 0.473, bm_belt: 1.698, bm_belt_hit: 4.074, bm_belt_warn: 0.861,
-    bm_burrow_rise: 0.892, bm_burrow_sink: 0.813, bm_burrow_travel: 0.474, bm_burrow_warn: 0.955, bm_crates: 1.23,
+    alt: 1.64, block: 1.108, bm_beam: 1.189, bm_beam_on: 0.708, bm_beam_warn: 0.556, bm_bell_go: 1.679,
+    bm_bell_ring: 0.785, bm_bell_warn: 0.473, bm_belt: 1.778, bm_belt_hit: 4.416, bm_belt_warn: 0.861,
+    bm_burrow_rise: 0.892, bm_burrow_sink: 0.813, bm_burrow_travel: 0.474, bm_burrow_warn: 0.955, bm_crates: 1.259,
     bm_crates_hit: 1.288, bm_crates_warn: 0.684, bm_hands: 1.135, bm_hands_warn: 2.089, bm_hook: 0.724,
-    bm_hook_hit: 1.059, bm_hook_warn: 0.794, bm_magnet: 0.891, bm_magnet_warn: 0.427, bm_pods_burst: 1.175,
-    bm_pods_throw: 1.603, bm_presses: 0.851, bm_presses_hit: 1.047, bm_presses_warn: 0.684, bm_refract: 1.135,
-    bm_refract_warn: 0.767, bm_replay: 1.174, bm_replay_warn: 0.617, bm_roots: 1.95, bm_roots_warn: 0.468,
-    bm_shed_burst: 2.089, bm_shed_hang: 0.556, bm_shed_peel: 1.927, bm_strangle: 1.023, bm_strangle_warn: 0.661,
-    bm_strikes_tick: 1.479, bm_strikes_warn: 0.437, bm_whip: 1.531, bm_whip_warn: 0.668, boss: 0.676, boss_die: 0.776,
-    breakable: 1.084, buy: 0.902, clear: 0.716, dash: 3.275, dash2: 1.202, death: 0.653, deny: 0.933, door: 0.923,
-    downed: 1.288, elite_kill: 0.569, explode: 0.732, fault: 0.892, flow_lost: 1.349, flow_up: 1.012, gadget: 1.496,
-    grab: 1.446, gun_breacher: 1.059, gun_breacher_pump: 1.059, gun_carbine: 1.972, gun_hailstorm: 1.203,
-    gun_hailstorm_blast: 0.785, gun_hailstorm_bounce: 1.203, gun_hailstorm_reload: 1.203, gun_longbow: 0.944,
-    gun_longbow_draw: 0.944, gun_longbow_perfect: 0.944, gun_longbow_ready: 1.035, gun_lumen: 0.595,
-    gun_pulsar: 1.566, gun_pulsar_beat: 1.566, gun_stormcoil: 5.69, gun_swap: 1.135, gun_torrent: 0.923,
-    gun_twinfang: 3.548, heal: 1.047, hit: 1.622, hurt: 1.274, hz_bell: 0.776, hz_bell_warn: 0.617, hz_conduit: 1.047,
-    hz_conduit_warn: 1.496, hz_glassplate: 1.381, hz_glassplate_warn: 6, hz_maelstrom: 0.891,
-    hz_maelstrom_pull: 0.989, hz_maelstrom_warn: 1.122, hz_press: 0.841, hz_press_warn: 0.556, hz_prism: 0.776,
-    hz_prism_warn: 0.653, hz_sporepod: 1.274, hz_sporepod_warn: 0.923, hz_warn: 1.135, item: 0.822, kill: 0.944,
-    land: 1.023, melee: 2.088, melee_cut: 1.584, menu_move: 2.372, menu_ok: 0.576, overclock: 1.585, overheat: 1.549,
-    phase: 0.794, pickup: 1.348, portal: 0.933, revive: 1.012, revive_tick: 1.604, rupture: 0.785,
-    shoot_carbine: 1.972, shoot_lobber: 1.799, shoot_needle: 4.028, shoot_rail: 1.48, shoot_scatter: 2.819,
+    bm_hook_hit: 1.059, bm_hook_warn: 0.794, bm_magnet: 0.881, bm_magnet_warn: 0.422, bm_pods_burst: 1.175,
+    bm_pods_throw: 1.603, bm_presses: 0.832, bm_presses_hit: 1.047, bm_presses_warn: 0.684, bm_refract: 1.135,
+    bm_refract_warn: 0.767, bm_replay: 1.174, bm_replay_warn: 0.617, bm_roots: 1.906, bm_roots_warn: 0.473,
+    bm_shed_burst: 2.113, bm_shed_hang: 0.556, bm_shed_peel: 1.905, bm_strangle: 1.023, bm_strangle_warn: 0.661,
+    bm_strikes_tick: 1.496, bm_strikes_warn: 0.437, bm_whip: 1.531, bm_whip_warn: 0.668, boss: 0.676, boss_die: 0.785,
+    breakable: 1.072, buy: 0.902, chest: 0.989, clear: 0.716, dash: 3.469, dash2: 1.23, death: 0.653, deny: 0.933,
+    door: 0.912, downed: 1.288, elite_kill: 0.569, explode: 0.758, fault: 0.892, flow_lost: 1.349, flow_up: 1.012,
+    gadget: 1.496, grab: 1.463, gun_breacher: 1.109, gun_breacher_pump: 1.109, gun_carbine: 2.065,
+    gun_hailstorm: 1.26, gun_hailstorm_blast: 0.803, gun_hailstorm_bounce: 1.26, gun_hailstorm_reload: 1.26,
+    gun_longbow: 0.966, gun_longbow_draw: 0.966, gun_longbow_perfect: 0.966, gun_longbow_ready: 1.023,
+    gun_lumen: 0.602, gun_pulsar: 1.496, gun_pulsar_beat: 1.496, gun_stormcoil: 5.56, gun_swap: 1.202,
+    gun_torrent: 0.923, gun_twinfang: 3.589, heal: 1.047, hit: 1.758, hurt: 1.245, hz_bell: 0.776,
+    hz_bell_warn: 0.617, hz_conduit: 1.059, hz_conduit_warn: 1.513, hz_glassplate: 1.397, hz_glassplate_warn: 5.472,
+    hz_maelstrom: 0.891, hz_maelstrom_pull: 0.989, hz_maelstrom_warn: 1.122, hz_press: 0.841, hz_press_warn: 0.556,
+    hz_prism: 0.776, hz_prism_warn: 0.653, hz_sporepod: 1.259, hz_sporepod_warn: 0.923, hz_warn: 1.135, item: 0.822,
+    kill: 0.923, land: 1.023, melee: 2.161, melee_cut: 1.717, menu_move: 2.345, menu_ok: 0.576, overclock: 1.585,
+    overheat: 1.549, phase: 0.794, pickup: 1.348, portal: 0.933, revive: 1.012, revive_tick: 1.604, rupture: 0.803,
+    shoot_carbine: 2.065, shoot_lobber: 1.841, shoot_needle: 4.417, shoot_rail: 1.55, shoot_scatter: 2.723,
     vault: 1.216, vault_hurdle: 1.216, vault_roll: 0.912, vault_slide: 1.274, win: 1.289, windup: 0.484,
   };
   // END TRIM
@@ -859,6 +859,15 @@
     heal() {                                        // a warm low chord blooming in
       for (const [f, at] of [[261.6, 0], [329.6, 0.05], [392, 0.1]]) tone({ type: 'sine', f, dur: 0.55, vol: 0.06, at, a: 0.08 });
       noise({ dur: 0.4, vol: 0.025, filter: 'bandpass', ff: 700, q: 0.7, a: 0.15 });
+    },
+    chest() {                                       // a steel tool chest opens: the big nut turns a quarter, the lid lifts and settles
+      knock({ f: 150, dur: 0.12, vol: 0.13, grit: 0.3 });                       // the nut: one dull ratchet knock
+      click(0.03, 900, 0.07, 0.02);
+      tone({ at: 0.08, type: 'triangle', f: 70, f1: 95, dur: 0.26, vol: 0.06, a: 0.12, filter: 'lowpass', ff: 300 });   // the heavy lid comes up
+      thump(0.35, 95, 0.3, 0.22);                                               // and settles
+      noise({ at: 0.35, dur: 0.08, vol: 0.05, filter: 'lowpass', ff: 450, ff1: 150 });
+      tone({ at: 0.36, type: 'sine', f: 196, dur: 0.34, vol: 0.06, a: 0.04 });   // a small warm note under it
+      tone({ at: 0.38, type: 'sine', f: 293.7, dur: 0.3, vol: 0.03, a: 0.05 });
     },
     item() {                                        // a Mod acquired: warm pad chord swelling up, soft thump, air rising
       for (const [f, dt] of [[220, -6], [277.2, 5], [329.6, -3], [440, 4]]) {

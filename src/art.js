@@ -6695,6 +6695,374 @@
   // ------------------------------------------------------------------
   // Exit rift
   // ------------------------------------------------------------------
+  // ------------------------------------------------------------------
+  // The chest guns and Mods come out of: a worn mechanic's steel tool chest with a big hex-nut lock.
+  //   drawChest(ctx, v, t, near)   v = { x, y, open 0..1, locked, place 0..3, seed, w }
+  // Closed and fully open pictures are cached per place, width and wear variant; only the 0.45 s of
+  // opening is painted live. The lock, its lamp, the light from inside and the near cue are drawn on top.
+  // ------------------------------------------------------------------
+  const CHEST = {
+    paint: '#3a4d55', lit: '#485d66', dark: '#1e292e', steel: '#8b9297', steelDk: '#4b5256',
+    hole: '#090b0c', lining: '#2a2521', lamp: '#d8963a', ready: '#fff0d4',
+  };
+  const CH = { D: 16, Hb: 21, tk: 7, MAX: (108 / 180) * Math.PI };
+  const chestPics = new Map();
+  // side view (d toward the viewer, z up) to the screen, the foot's middle at (0, 0)
+  const chestY = (d, z) => d - CH.D - z;
+  function chestLid(g, W, th, R, place, s) {
+    const { D, Hb, tk } = CH;
+    const c = Math.cos(th), sn = Math.sin(th);
+    const zH = Hb + tk;
+    const yHt = chestY(0, zH), yFt = chestY(D * c, zH + D * sn);
+    const yFb = chestY(D * c + tk * sn, zH + D * sn - tk * c), yHb = chestY(tk * sn, zH - tk * c);
+    const x0 = -W / 2;
+    // the inside of the lid, once it is past upright-ish: dark lining with a foam insert and a wrench-shaped cut
+    if (sn - c > 0) {
+      const a = Math.min(yHb, yFb), b = Math.max(yHb, yFb);
+      g.fillStyle = CHEST.lining;
+      g.fillRect(x0 + 1, a, W - 2, b - a);
+      g.fillStyle = 'rgba(0,0,0,0.45)';
+      g.fillRect(x0 + 5, a + 2, W - 10, Math.max(0, b - a - 4));
+      if (b - a > 8) {
+        g.fillStyle = '#141110';
+        g.save();
+        g.translate(0, (a + b) / 2);
+        g.rotate(-0.12);
+        g.fillRect(-14, -1.5, 22, 3);
+        g.beginPath();
+        g.arc(11, 0, 3.6, 0, TAU);
+        g.fill();
+        g.restore();
+      }
+    }
+    // the outer face, while it still faces the viewer
+    if (c - sn > 0.02) {
+      const a = Math.min(yHt, yFt), b = Math.max(yHt, yFt);
+      const lg = g.createLinearGradient(0, a, 0, b);
+      lg.addColorStop(0, CHEST.paint);
+      lg.addColorStop(1, CHEST.lit);
+      g.fillStyle = lg;
+      g.fillRect(x0, a, W, b - a);
+      g.strokeStyle = 'rgba(0,0,0,0.3)';
+      g.lineWidth = 1;
+      g.strokeRect(x0 + 6.5, a + 3, W - 13, Math.max(0, b - a - 6));
+      g.fillStyle = ha('#ffffff', 0.07);
+      g.fillRect(x0 + 7, a + 3.5, W - 14, 1);
+      // wear along the front edge, bare steel showing
+      g.fillStyle = ha(CHEST.steel, 0.5);
+      for (let i = 0; i < 7; i++) g.fillRect(x0 + 2 + R() * (W - 6), b - 2 - R() * 3, 1 + R() * 3, 1);
+      chestTouchLid(g, W, a, b, place, R, s);
+    }
+    // the band along the free edge
+    const a = Math.min(yFt, yFb), b = Math.max(yFt, yFb);
+    if (b - a > 0.5) {
+      const bg = g.createLinearGradient(0, a, 0, b);
+      bg.addColorStop(0, CHEST.lit);
+      bg.addColorStop(1, CHEST.dark);
+      g.fillStyle = bg;
+      g.fillRect(x0, a, W, b - a);
+      g.fillStyle = ha('#ffffff', 0.12);
+      g.fillRect(x0 + 1, a, W - 2, 1);
+      // bare steel caps on the dented corners
+      g.fillStyle = CHEST.steelDk;
+      g.fillRect(x0, a, 5, b - a);
+      g.fillRect(-x0 - 5, a, 5, b - a);
+      g.fillStyle = ha('#ffffff', 0.18);
+      g.fillRect(x0 + 1, a + 1, 3, 1);
+    }
+    g.strokeStyle = 'rgba(0,0,0,0.75)';
+    g.lineWidth = 1;
+    g.strokeRect(x0 + 0.5, Math.min(yHt, yFt, yFb, yHb) + 0.5, W - 1, Math.max(yHt, yFt, yFb, yHb) - Math.min(yHt, yFt, yFb, yHb) - 1);
+  }
+  function chestTouchLid(g, W, a, b, place, R, s) {
+    const x0 = -W / 2;
+    if (place === 0) {
+      for (let i = 0; i < 3; i++) softBlob(g, x0 + 6 + R() * (W - 12), a + R() * (b - a), 4 + R() * 4, '#3f6b40', 0.7, 1.3, 0.6);
+    } else if (place === 1) {
+      softBlob(g, x0 + W * (0.3 + R() * 0.4), a + 2, W * 0.35, '#b48c54', 0.45, 1.2, 0.35);
+    } else if (place === 2) {
+      g.fillStyle = 'rgba(0,0,0,0.22)';
+      for (let i = 0; i < 3; i++) g.fillRect(x0 + 4 + R() * (W - 8), a, 2 + R() * 3, b - a);
+    } else if (place === 3) {
+      // snow on the lid, heaped toward the back
+      g.beginPath();
+      g.moveTo(x0, a - 0.5);
+      g.lineTo(-x0, a - 0.5);
+      g.lineTo(-x0, a + (b - a) * 0.55);
+      // a soft wavy front edge
+      for (let u = -x0; u > x0; u -= 9) g.quadraticCurveTo(u - 4.5, a + (b - a) * (0.72 + 0.12 * Math.sin(u * 0.5)), u - 9, a + (b - a) * (0.55 + 0.08 * Math.sin(u)));
+      g.lineTo(x0, a + (b - a) * 0.6);
+      g.closePath();
+      g.fillStyle = ha('#b3b8b7', 0.85);
+      g.fill();
+      g.fillStyle = ha('#d9d5c9', 0.5);
+      g.fillRect(x0 + 2, a - 1.5, W - 4, 2);
+    }
+  }
+  function chestBody(g, W, R, place, inside) {
+    const { D, Hb } = CH;
+    const x0 = -W / 2, top = -Hb;
+    // contact shadow
+    softBlob(g, 2, 1, W * 0.62, '#000000', 0.6, 1, 0.22);
+    g.fillStyle = 'rgba(0,0,0,0.45)';
+    g.fillRect(x0 + 2, -2, W, 4);
+    // the open top: dark well with a thin steel rim, the inside of the back wall just catching light
+    if (inside) {
+      g.fillStyle = CHEST.dark;
+      g.fillRect(x0, top - D, W, D);
+      g.fillStyle = CHEST.hole;
+      g.fillRect(x0 + 2.5, top - D + 2.5, W - 5, D - 3);
+      g.fillStyle = ha(CHEST.lining, 0.9);
+      g.fillRect(x0 + 2.5, top - D + 2.5, W - 5, 3);
+      g.fillStyle = ha(CHEST.steel, 0.4);
+      g.fillRect(x0, top - D, W, 1);
+    }
+    // front face
+    const fg = g.createLinearGradient(0, top, 0, 0);
+    fg.addColorStop(0, CHEST.lit);
+    fg.addColorStop(0.5, CHEST.paint);
+    fg.addColorStop(1, CHEST.dark);
+    g.fillStyle = fg;
+    g.fillRect(x0, top, W, Hb);
+    // drawer seam and its two pull slots
+    g.fillStyle = 'rgba(0,0,0,0.55)';
+    g.fillRect(x0 + 2, -6.5, W - 4, 1.4);
+    g.fillStyle = ha('#ffffff', 0.08);
+    g.fillRect(x0 + 2, -5, W - 4, 0.8);
+    for (const sx of [-1, 1]) {
+      g.fillStyle = '#0d1112';
+      g.fillRect(sx < 0 ? x0 + 6 : -x0 - 18, -4, 12, 2);
+    }
+    // skid rail and feet
+    g.fillStyle = '#15191b';
+    g.fillRect(x0 + 1, -1.5, W - 2, 1.5);
+    g.fillRect(x0 + 2, -1, 5, 2);
+    g.fillRect(-x0 - 7, -1, 5, 2);
+    // dented steel corner caps with rivets
+    for (const sx of [-1, 1]) {
+      const cx = sx < 0 ? x0 : -x0 - 6;
+      g.fillStyle = CHEST.steelDk;
+      g.beginPath();
+      g.moveTo(cx, top);
+      g.lineTo(cx + 6, top);
+      g.lineTo(cx + 6, top + 5 + R() * 2);
+      g.lineTo(cx + 5, top + 8);
+      g.lineTo(cx + 6, -2);
+      g.lineTo(cx, -2);
+      g.closePath();
+      g.fill();
+      g.fillStyle = ha('#ffffff', 0.16);
+      g.fillRect(cx + (sx < 0 ? 1 : 4), top + 1, 1, Hb - 4);
+      g.fillStyle = '#9aa1a5';
+      g.fillRect(cx + 2.5, top + 3, 1.3, 1.3);
+      g.fillRect(cx + 2.5, -5, 1.3, 1.3);
+      // a carry handle sticking out at the side
+      g.strokeStyle = '#121617';
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(sx < 0 ? x0 : -x0, top + 6);
+      g.lineTo(sx < 0 ? x0 - 3 : -x0 + 3, top + 7);
+      g.lineTo(sx < 0 ? x0 - 3 : -x0 + 3, top + 12);
+      g.lineTo(sx < 0 ? x0 : -x0, top + 13);
+      g.stroke();
+    }
+    // chipped paint and a dent with its highlight
+    g.fillStyle = ha(CHEST.steel, 0.35);
+    for (let i = 0; i < 5; i++) g.fillRect(x0 + 6 + R() * (W - 12), top + R() * (Hb - 3), 0.8 + R() * 2.5, 0.8 + R());
+    const dx = x0 + 10 + R() * (W - 20);
+    g.strokeStyle = 'rgba(0,0,0,0.35)';
+    g.lineWidth = 1;
+    g.beginPath();
+    g.arc(dx, top + 13, 3, Math.PI * 1.1, Math.PI * 1.9);
+    g.stroke();
+    g.strokeStyle = ha('#ffffff', 0.12);
+    g.beginPath();
+    g.arc(dx, top + 14, 3, Math.PI * 0.1, Math.PI * 0.9);
+    g.stroke();
+    // the lock's backing plate (the nut itself turns, so it is drawn live)
+    g.fillStyle = '#1c2427';
+    g.fillRect(-8, top + 3.5, 16, 13);
+    g.strokeStyle = ha('#ffffff', 0.08);
+    g.strokeRect(-7.5, top + 4, 15, 12);
+    // the lamp's little housing above the lock
+    g.fillStyle = '#121617';
+    g.fillRect(-3, top + 0.5, 6, 3);
+    g.strokeStyle = 'rgba(0,0,0,0.75)';
+    g.lineWidth = 1;
+    g.strokeRect(x0 + 0.5, top + 0.5, W - 1, Hb - 1);
+    chestTouchBody(g, W, R, place);
+  }
+  function chestTouchBody(g, W, R, place) {
+    const x0 = -W / 2, top = -CH.Hb;
+    if (place === 0) {
+      // a vine up the left corner, a little moss at the foot
+      g.strokeStyle = '#2f5a34';
+      g.lineWidth = 1.6;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(x0 + 3, 1);
+      g.quadraticCurveTo(x0 + 9, top + 12, x0 + 4, top + 1);
+      g.stroke();
+      g.fillStyle = '#4a7d4a';
+      for (let k = 1; k <= 4; k++) {
+        g.beginPath();
+        g.ellipse(x0 + 5 + (k % 2 ? 2.5 : -1), 1 - k * 5, 2.4, 1.2, k % 2 ? 0.6 : -0.6, 0, TAU);
+        g.fill();
+      }
+      g.lineCap = 'butt';
+      softBlob(g, -x0 - 8, 0, 8, '#3f6b40', 0.7, 1.4, 0.5);
+    } else if (place === 1) {
+      // sand banked at the foot, glass splinters in it
+      g.fillStyle = ha('#b48c54', 0.75);
+      g.beginPath();
+      g.moveTo(x0 - 4, 1.5);
+      g.quadraticCurveTo(x0 + 6, -6, x0 + 18, 1.5);
+      g.closePath();
+      g.fill();
+      g.beginPath();
+      g.moveTo(-x0 - 14, 1.5);
+      g.quadraticCurveTo(-x0 - 2, -4, -x0 + 5, 1.5);
+      g.closePath();
+      g.fill();
+      for (let i = 0; i < 2; i++) {
+        const sx = x0 + 4 + R() * (W - 8), sy = 1 + R() * 2;
+        g.fillStyle = ha('#ffe7b0', 0.7);
+        g.beginPath();
+        g.moveTo(sx, sy);
+        g.lineTo(sx + 1.5, sy - 4 - R() * 3);
+        g.lineTo(sx + 3, sy);
+        g.closePath();
+        g.fill();
+      }
+    } else if (place === 2) {
+      // a damp line and barnacle-like nuts grown on the lower corners
+      g.fillStyle = 'rgba(0,0,0,0.25)';
+      g.fillRect(x0, top + 13, W, CH.Hb - 13);
+      g.fillStyle = ha('#b48cff', 0.12);
+      g.fillRect(x0, top + 13, W, 1);
+      for (const cx of [x0 + 4, -x0 - 4]) {
+        for (let k = 0; k < 4; k++) hexNut(g, cx + (R() - 0.5) * 8, -2 - R() * 6, 1.4 + R() * 1.4, R(), '#3a3550');
+      }
+    } else if (place === 3) {
+      // snow drifted against the foot
+      g.fillStyle = ha('#9ea4a4', 0.85);
+      g.beginPath();
+      g.moveTo(x0 - 5, 1.5);
+      g.quadraticCurveTo(x0 + 8, -7, x0 + 22, 1.5);
+      g.closePath();
+      g.fill();
+      g.beginPath();
+      g.moveTo(-x0 - 12, 1.5);
+      g.quadraticCurveTo(-x0 - 1, -4, -x0 + 5, 1.5);
+      g.closePath();
+      g.fill();
+      g.fillStyle = ha('#c6d6db', 0.5);
+      g.fillRect(x0 + 8, -CH.Hb + 0.5, 1.2, 3);
+      g.fillRect(-x0 - 12, -CH.Hb + 0.5, 1.2, 4);
+    }
+  }
+  // lid angle with a small overshoot, nut turn and inside light, all from open 0..1
+  function chestPose(o) {
+    o = clamp(o || 0, 0, 1);
+    const turn = clamp(o / 0.25, 0, 1);
+    const p = clamp((o - 0.25) / 0.75, 0, 1);
+    const k = 1.9, back = p >= 1 ? 1 : 1 + (k + 1) * Math.pow(p - 1, 3) + k * Math.pow(p - 1, 2);
+    return { turn: (1 - Math.pow(1 - turn, 2)) * (Math.PI / 2), th: CH.MAX * back, light: o > 0.25 && o < 1 ? Math.sin(Math.PI * ((o - 0.25) / 0.75)) * (1 - p * 0.4) : 0 };
+  }
+  function paintChest(g, W, place, variant, th, inside) {
+    const R = mulberry32(variant * 977 + place * 131 + 7);
+    chestBody(g, W, R, place, inside);
+    chestLid(g, W, th, R, place, 1);
+  }
+  const CHEST_M = 14, CHEST_TOP = 74;
+  function chestPic(W, place, variant, open) {
+    const key = W + '|' + place + '|' + variant + '|' + (open ? 1 : 0);
+    let c = chestPics.get(key);
+    if (c) return c;
+    c = document.createElement('canvas');
+    c.width = Math.ceil((W + CHEST_M * 2) * 2);
+    c.height = Math.ceil((CHEST_TOP + CHEST_M) * 2);
+    const g = c.getContext('2d');
+    g.scale(2, 2);
+    g.translate(W / 2 + CHEST_M, CHEST_TOP);
+    paintChest(g, W, place, variant, open ? CH.MAX : 0, open);
+    if (chestPics.size > 40) chestPics.delete(chestPics.keys().next().value);
+    chestPics.set(key, c);
+    return c;
+  }
+  function drawChest(ctx, v, t, near) {
+    if (!v) return;
+    t = t || 0;
+    const x = +v.x || 0, y = +v.y || 0, o = clamp(+v.open || 0, 0, 1);
+    const W = clamp(Math.round(+v.w || 54), 36, 90);
+    const place = clamp((v.place | 0) || 0, 0, 3), variant = ((v.seed | 0) >>> 0) % 4;
+    const pose = chestPose(o);
+    ctx.save();
+    ctx.translate(x, y);
+    if (o <= 0 || o >= 1) {
+      const c = chestPic(W, place, variant, o >= 1);
+      ctx.drawImage(c, -W / 2 - CHEST_M, -CHEST_TOP, W + CHEST_M * 2, CHEST_TOP + CHEST_M);
+    } else paintChest(ctx, W, place, variant, pose.th, true);
+    // warm light from inside while it opens, gone by the end
+    if (pose.light > 0.01) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      softBlob(ctx, 0, -CH.Hb - CH.D * 0.5, W * 0.55, '#ffcf8a', 0.55 * pose.light, 1, 0.45);
+      softBlob(ctx, 0, -CH.Hb - CH.D - 10, W * 0.5, '#ffe2b0', 0.3 * pose.light, 0.8, 1.2);
+      ctx.restore();
+    }
+    // the hex-nut lock: turns a quarter while it opens
+    const ly = -CH.Hb + 10;
+    ctx.save();
+    ctx.translate(0, ly);
+    ctx.rotate(pose.turn);
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    poly(ctx, 6, 6.6, Math.PI / 6, 0.6, 1);
+    ctx.fill();
+    const ng = ctx.createLinearGradient(-6, -6, 6, 6);
+    ng.addColorStop(0, '#b3babd');
+    ng.addColorStop(0.5, '#7d8589');
+    ng.addColorStop(1, '#4a5054');
+    ctx.fillStyle = ng;
+    poly(ctx, 6, 6.2, Math.PI / 6);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    ctx.fillStyle = '#23292b';
+    ctx.beginPath();
+    ctx.arc(0, 0, 2.6, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#0b0d0e';
+    ctx.fillRect(-0.7, -2.3, 1.4, 4.6); // key slot, so the quarter turn reads
+    ctx.restore();
+    // one small lamp above the lock: dim amber while locked, warm white when it can be opened, out once open
+    if (o < 1) {
+      const ready = !v.locked;
+      const col = ready ? CHEST.ready : CHEST.lamp;
+      const k = (ready ? 0.85 + 0.15 * Math.sin(t * 2.4) : 0.55) * (1 - o);
+      ctx.fillStyle = mix('#3a2a14', col, k);
+      ctx.fillRect(-2.5, -CH.Hb + 0.8, 5, 2.4);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      softBlob(ctx, 0, -CH.Hb + 2, ready ? 12 : 6, col, (ready ? 0.55 : 0.22) * k, 1.4, 0.8);
+      if (ready) softBlob(ctx, 0, -CH.Hb + 9, 9, col, 0.12 * k, 1.2, 1); // just enough to catch the nut
+      ctx.restore();
+    }
+    ctx.restore();
+    if (near && o <= 0 && !v.locked) {
+      ctx.save();
+      ctx.strokeStyle = ha(CHEST.ready, 0.8);
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 4]);
+      ctx.lineDashOffset = -t * 20;
+      ctx.beginPath();
+      ctx.ellipse(x, y + 1, W * 0.62 + Math.sin(t * 5), 11, 0, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   function drawPortal(ctx, x, y, t, color) {
     t = t || 0;
     color = color || '#b48cff';
@@ -6812,6 +7180,7 @@
     drawTrail,
     drawPickup,
     drawPedestal,
+    drawChest,
     drawPortal,
     drawCursor,
     // the Cold Shift's work lamps, for light.js: where they hang, and where the swinging one is right now

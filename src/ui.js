@@ -707,8 +707,8 @@
     let kx = x + tx0;
     const kw = keycap(ctx, kx, fy + 1, String(pr.key || 'F'), 12, mal ? C.danger : glitched ? GLITCH_A : C.p1);
     kx += kw + 8;
-    txt(ctx, price > 0 ? 'PURCHASE' : mal || glitched ? 'INSTALL' : gun ? 'SWAP' : ref && ref.kind === 'consumable' ? 'TAKE' : ref ? 'INSTALL' : 'TAKE', kx, fy + 15, 12, C.text, 'left', 700, 2);
-    if (gun && pr.yours && !(price > 0)) txt(ctx, 'for your ' + pr.yours, kx + tw(ctx, mal ? 'INSTALL' : 'SWAP', 12, 700, 2) + 8, fy + 15, 13, C.dim, 'left', 500);
+    txt(ctx, pr.verb ? pr.verb : price > 0 ? 'PURCHASE' : mal || glitched ? 'INSTALL' : gun ? 'SWAP' : ref && ref.kind === 'consumable' ? 'TAKE' : ref ? 'INSTALL' : 'TAKE', kx, fy + 15, 12, C.text, 'left', 700, 2);
+    if (pr.hint && !(price > 0)) txt(ctx, pr.hint, kx + tw(ctx, mal || glitched ? 'INSTALL' : gun ? 'SWAP' : ref && ref.kind === 'consumable' ? 'TAKE' : 'INSTALL', 12, 700, 2) + 8, fy + 15, 13, C.dim, 'left', 500);
     if (price > 0) {
       const ok = pr.canAfford !== false;
       const pc = ok ? C.gold : C.danger;

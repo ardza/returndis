@@ -1672,5 +1672,11 @@ function drawTop(ctx) {
   oval(ctx, k.x, k.y + 4, 11, 5, 'rgba(0,0,0,0.3)'); ctx.save(); ctx.translate(k.x, k.y - 26 + Math.sin(t * 3) * 3); ctx.rotate(Math.sin(t * 2.1) * 0.07 - (k.kick || 0) * 0.3 * (k.face || 1)); ctx.scale((k.face || 1) * 0.86, 0.86); drawKettle(ctx, t, { look: 1 }); ctx.restore();
 }
 
-G.rooms = { places: 4, pick, hazards: HZ, layouts: COMBAT, special: SPECIAL, make, hazardPool: HAZARD_POOL, breakables: PROPS, moments: MOMENTS, update: pump, way };
+// Clear floor for something as big as a chest, away from doors, blocks, hazards and breakables; null when the room has none.
+function clearSpot(r, q = 34) {
+  const R = Object.assign({}, r, { caches: r.caches || [], hazards: (r.hazards || []).filter(h => h.type !== 'props') }), P = (r.hazards || []).filter(h => h.type === 'props').flatMap(h => [...(h.list || []), ...(h.m && h.m.x != null ? [{ x: h.m.x, y: h.m.y, r: 60 }] : [])]);
+  for (let i = 0; i < 160; i++) { const x = T + 60 + Math.random() * (r.w - 2 * T - 120), y = T + 80 + Math.random() * (r.h - 2 * T - 140); if (roomy(R, x, y, q, 230) && !P.some(p => Math.hypot(p.x - x, p.y - y) < (p.r || 14) + q + 14)) return { x: Math.round(x), y: Math.round(y) }; }
+  return null;
+}
+G.rooms = { places: 4, clearSpot, pick, hazards: HZ, layouts: COMBAT, special: SPECIAL, make, hazardPool: HAZARD_POOL, breakables: PROPS, moments: MOMENTS, update: pump, way };
 })();

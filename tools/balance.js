@@ -122,6 +122,7 @@ function install() {
   // ---- loot
   const wants = (q, it) => {                                        // 0 = no thanks, otherwise how much
     if (it.gone || it.by && it.by.includes(q.id) || q.downed || q['no' + it.n]) return 0;
+    if (it.kind === 'chest') return d.room.cleared && !it.open ? 90 : 0;
     if (it.kind === 'relic') return it.malign && Math.random() > (it.pick = it.pick || Math.random()) + 0.3 ? 0 : 55;
     if (it.kind === 'graft') return Math.random() < 0.7 ? 50 : 0;
     if (it.kind === 'consumable') return q.gadgets.includes(null) ? 35 : 0;

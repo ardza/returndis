@@ -511,7 +511,7 @@ function genFloor(f, rng) {
       r.obstacles = (lay.obstacles || []).map((o, i) => Object.assign({ level: 2, seed: (r.seed + i * 7919) >>> 0 }, o));
       for (const c of lay.caches || []) for (let i = 0; i < c.n; i++) r.pickups.push({ k: 'echo', stash: true, x: c.x + Math.cos(i * 2.4) * 12, y: c.y + Math.sin(i * 2.4) * 12, vx: 0, vy: 0, v: 1 });
     } else r.obstacles = layoutObstacles(r, rng);
-    if (r.type === 'treasure') r.items.push({ kind: 'relic', x: r.w / 2, y: r.h / 2 });
+    if (r.type === 'treasure') r.items.push({ kind: 'chest', holds: 'relic', x: r.w / 2, y: r.h / 2 });
     if (r.type === 'graft') { r.items.push({ kind: 'graft', x: r.w / 2 - 110, y: r.h / 2 }); r.items.push({ kind: 'graft', x: r.w / 2 + 110, y: r.h / 2 }); }
     if (r.type === 'malign') { r.items.push({ kind: 'relic', x: r.w / 2 - 110, y: r.h / 2, malign: true }); r.items.push({ kind: 'weapon', x: r.w / 2 + 110, y: r.h / 2, malign: true }); }
     if (r.type === 'shop') {
@@ -577,7 +577,7 @@ function rollTraits(id, grade, who) {
   return traits;
 }
 function rollWeapon(floor, opts = {}) {
-  const ids = openIds('weapon', WEAPONS).filter(i => i !== opts.not && i !== opts.twin);
+  const ids = openIds('weapon', WEAPONS).filter(i => i !== opts.not && !(opts.avoid || []).includes(i));
   const id = opts.id || choice(ids) || 'carbine';
   const grade = opts.grade || clamp(1 + Math.round(TIER[floor] || 0) + (Math.random() < 0.35 ? 1 : 0) - (Math.random() < 0.3 ? 1 : 0), 1, 4);
   const alts = openIds('alt', G.ALTS); const alt = alts.length ? choice(alts) : null;
@@ -759,7 +759,7 @@ function updPlayer(p, dt) {
   if (inp.slot != null) useGadget(p, inp.slot); else if (inp.use) useGadget(p, p.gadgets.findIndex(Boolean));      // the D-pad picks one; Triangle uses the first you have, so you can keep moving
   // interaction
   p.near = null; let bd = 50;
-  for (const it of room.items) { if (it.gone || claimed(it, p)) continue; const d = Math.hypot(it.x - p.x, it.y - p.y); if (d < bd) { bd = d; p.near = it; } }
+  for (const it of room.items) { if (it.gone || claimed(it, p) || it.kind === 'chest' && !room.cleared) continue; const d = Math.hypot(it.x - p.x, it.y - p.y); if (d < bd) { bd = d; p.near = it; } }
   p.holdT = inp.hold ? 0.1 : Math.max(0, (p.holdT || 0) - dt);            // holding interact beside a downed partner revives them
   p.canRev = players.some(q => q !== p && q.downed && dist(q, p) < REVIVE_R); if (p.canRev) p.near = null;     // the partner comes before the loot
   if (inp.interact && p.near) takeItem(p, p.near);
@@ -866,24 +866,47 @@ function addFault(p) {
 function feat(name, info) { if (G.feats && G.feats.event) safe(() => G.feats.event(name, info || {})); }
 const locked = (kind, id) => !!(G.feats && G.feats.locked && safe(() => G.feats.locked(kind, id)));
 const openIds = (kind, table) => { const all = Object.keys(table), ok = all.filter(id => !locked(kind, id)); return ok.length ? ok : all; };
-function drawPool(kind) {
-  const src0 = kind === 'relic' ? G.RELICS : G.GRAFTS;                    // things unlocked mid-run join from the next draw
+// A Mod nobody has been offered yet in this loop. When those run out: one nobody carries, then anything (never the same one twice in a pair).
+function drawPool(kind, not = []) {
+  const src0 = kind === 'relic' ? G.RELICS : G.GRAFTS, open = openIds(kind, src0).filter(id => !not.includes(id));   // things unlocked mid-run join from the next draw
   run.poolSeen = run.poolSeen || {}; const seen = run.poolSeen[kind] = run.poolSeen[kind] || [];
-  const left = openIds(kind, src0).filter(id => !seen.includes(id)); const pick = choice(left.length ? left : openIds(kind, src0)) || null;
+  const held = players.flatMap(p => kind === 'relic' ? p.relics : p.grafts), fresh = open.filter(id => !seen.includes(id) && !held.includes(id)), idle = open.filter(id => !held.includes(id));
+  const pick = choice(fresh.length ? fresh : idle.length ? idle : open) || null;
   if (pick) seen.push(pick); return pick;
+}
+// Guns, Mods, Glitched Mods and gadgets are single things: whoever takes one has it, there is no second copy. How many lie there differs:
+// one, two or three different ones to choose from. Out of a free group everybody may take one; in the shop you buy what you can pay for.
+// (Health and rebuilds are the same for everyone, so those stay one item with a share for each player.)
+const SINGLE = { weapon: 1, relic: 1, graft: 1, consumable: 1 };
+const dice = (...w) => { let r = Math.random(); for (let i = 0; i < w.length; i++) if ((r -= w[i]) < 0) return i + 1; return 1; };
+function lootCount(it) {
+  if (it.cnt) return it.cnt; const two = players.length > 1;
+  if (it.price) return !two ? 1 : it.kind === 'relic' ? dice(0, 0.65, 0.35) : dice(0.45, 0.55);
+  if (it.starter || it.boss) return two ? 2 : 1;                        // the first gun and a boss's Mod: one for each
+  if (it.chest) return two ? dice(0.25, 0.45, 0.3) : dice(0.6, 0.2, 0.2);
+  return it.malign || !two ? 1 : dice(0.35, 0.45, 0.2);
+}
+function twinSpot(it) {
+  for (const [dx, dy] of [[96, 0], [0, 104], [-96, 0], [0, -104], [96, 104], [-96, 104], [96, -104], [-96, -104], [190, 0], [-190, 0], [0, 200]]) {
+    const x = it.x + dx, y = it.y + dy; if (!G.inObstacle(x, y, 26) && !room.items.some(o => o !== it && !o.gone && Math.hypot(o.x - x, o.y - y) < 84)) return { x, y };
+  }
+  return freeSpot(it.x + 96, it.y);
 }
 function resolveItem(it) {
   if (it.resolved) return; it.resolved = true;
-  if (it.kind === 'relic' || it.kind === 'graft') it.id = it.id || drawPool(it.kind);
-  if (it.kind === 'consumable') it.id = it.id || choice(openIds('consumable', G.CONSUMABLES));
-  if (it.kind === 'weapon' && !it.wpn) it.wpn = rollWeapon(run.floor, Object.assign({ twin: it.twin }, it.starter ? { not: 'carbine', grade: 1 } : {}));
+  if (it.kind === 'relic' || it.kind === 'graft') it.id = it.id || drawPool(it.kind, it.not);
+  if (it.kind === 'consumable') it.id = it.id || choice(openIds('consumable', G.CONSUMABLES).filter(id => !(it.not || []).includes(id)));
+  if (it.kind === 'weapon' && !it.wpn) it.wpn = rollWeapon(run.floor, Object.assign({ avoid: it.not }, it.starter ? { not: 'carbine', grade: 1 } : {}));
   if (it.kind === 'weapon' && it.malign && !it.up) { it.up = 1; it.wpn.grade = Math.min(4, it.wpn.grade + 1); }                     // the risk has to be worth it
   if (it.kind === 'weapon' && players.length > 1 && !it.wpn2) it.wpn2 = Object.assign({}, it.wpn, { traits: rollTraits(it.wpn.id, it.wpn.grade, 1) });
-  if (it.kind === 'weapon' && players.length > 1 && !it.twin) {      // couch play: two different guns side by side, one each, so the players do not end up with the same one
-    it.twin = it.wpn.id; const sp = freeSpot(it.x + 96, it.y), o = { kind: 'weapon', x: sp.x, y: sp.y, twin: it.wpn.id }; if (it.starter) o.starter = true; if (it.malign) o.malign = true;
-    room.items.push(o); resolveItem(o);
+  if (!it.id && (it.kind === 'relic' || it.kind === 'graft' || it.kind === 'consumable')) { it.gone = true; return; }
+  if (it.kind === 'chest' || !SINGLE[it.kind] || it.grp) return;
+  const grp = it.grp = it.kind + Math.random().toString(36).slice(2, 8), used = [it.wpn ? it.wpn.id : it.id];
+  for (let n = lootCount(it); n > 1; n--) {
+    const o = Object.assign({ kind: it.kind, grp, not: [...used] }, twinSpot(it)); for (const k of ['starter', 'malign', 'price', 'boss', 'chest']) if (it[k]) o[k] = it[k];
+    room.items.push(o); resolveItem(o); const id = o.wpn ? o.wpn.id : o.id; if (o.gone || used.includes(id)) { room.items.splice(room.items.indexOf(o), 1); break; } used.push(id); it.many = o.many = 1;
   }
-  if (!it.id && (it.kind === 'relic' || it.kind === 'graft' || it.kind === 'consumable')) it.gone = true;
+  if (it.many) for (const o of room.items) if (o.grp === grp) o.many = 1;
 }
 // Words for the item systems. Changing the theme means changing this table (and the item names in items.js).
 const TERMS = G.TERMS = Object.assign({ relic: 'Mod', relics: 'Mods', graft: 'Glitched Mod', grafts: 'Glitched Mods', fault: 'Fault', faults: 'Faults', malign: 'Corrupted', money: 'echoes', meta: 'vestige', shop: 'Mod Shop', post: 'Supply post', heal: 'Integrity Cell', recon: 'Reconstitutor' }, G.TERMS || {});
@@ -895,6 +918,7 @@ function itemInfo(it, p) {
   if (it.kind === 'consumable') { const d = G.CONSUMABLES[it.id] || {}; return { title: d.name || 'Gadget', lines: [d.desc || '', gadgetHint(p)] }; }
   if (it.kind === 'heal') return { title: TERMS.heal, lines: ['Gives back 40 health'] };
   if (it.kind === 'log') return { title: 'Note', lines: ['Read it'] };
+  if (it.kind === 'chest') return { title: 'Tool chest', lines: [] };
   if (it.kind === 'recon') return { title: TERMS.recon, lines: [players.length > 1 ? 'If you both fall, you get rebuilt once' : 'If you fall, you get rebuilt once'] };
   if (it.kind === 'weapon') {
     const who = p ? p.id : 0, wp = wpnFor(it, p), a = G.ALTS[wp.alt];
@@ -905,25 +929,34 @@ function itemInfo(it, p) {
   }
   return { title: '?', lines: [] };
 }
-// In co-op every item on the ground is there for each player: it.by lists who has had theirs already. Guns are the exception: whoever takes one has it.
+// it.by lists the players an item is no longer for.
 const claimed = (it, p) => !!(it.by && it.by.includes(p.id));
 const wpnFor = (it, p) => p && p.id && it.wpn2 || it.wpn;     // same gun, but with the traits that player has earned
-function claim(p, it) { if (players.length > 1) { (it.by = it.by || []).push(p.id); if (players.some(q => !claimed(it, q))) return; } it.gone = true; }
-// The gun you put down can be picked up by either player. The partner's version keeps its own traits, so passing a gun to and fro never re-rolls it.
+function claim(p, it) {
+  if (!SINGLE[it.kind] && players.length > 1) { (it.by = it.by || []).push(p.id); if (players.every(q => claimed(it, q))) it.gone = true; return; }
+  it.gone = true; if (it.kind === 'weapon' || it.price || !it.grp) return;                          // guns need no limit: nobody can carry two
+  for (const o of room.items) if (o.grp === it.grp && !o.gone) { (o.by = o.by || []).push(p.id); if (players.every(q => claimed(o, q))) { o.gone = true; G.particles(o.x, o.y - 14, 10, '#c9c2b4', 90, 0.4, 2); } }
+}
+// What you put down can be picked up by either player. The partner's version of a gun keeps its own traits, so passing it to and fro never re-rolls it.
 function dropGun(p, it, old) {
   const mate = Object.assign({}, old, { traits: old.mate || (players.length > 1 ? rollTraits(old.id, old.grade, 1 - p.id) : []) }), mine = Object.assign({}, old); delete mate.mate; delete mine.mate;
-  it.gone = true; room.items.push(Object.assign({ kind: 'weapon', x: it.x, y: it.y, resolved: true, twin: old.id }, players.length > 1 ? { wpn: p.id ? mate : mine, wpn2: p.id ? mine : mate } : { wpn: mine }));
+  claim(p, it); it.gone = true; room.items.push(Object.assign({ kind: 'weapon', x: it.x, y: it.y, resolved: true }, players.length > 1 ? { wpn: p.id ? mate : mine, wpn2: p.id ? mine : mate } : { wpn: mine }));
 }
-function leaveOld(p, it, o) {                              // the thing you swapped out stays on the floor for you alone
-  claim(p, it); const n = Object.assign({ x: it.x, y: it.y + (it.gone ? 0 : 58), resolved: true }, o); if (players.length > 1) n.by = players.filter(q => q !== p).map(q => q.id); room.items.push(n);
+function dropGadget(p, it, id) { claim(p, it); room.items.push({ kind: 'consumable', id, x: it.x, y: it.y, resolved: true }); }
+// Chests stand in some rooms. They open once the fight is won, and what comes out lies next to them.
+function openChest(p, it) {
+  if (!room.cleared) return; it.by = [0, 1]; it.open = 0.01; sfx('chest', p); emit(p, 'chest');
+  const r = Math.random(), kind = it.holds || (r < 0.5 ? 'weapon' : r < 0.68 ? 'relic' : r < 0.82 ? 'graft' : 'consumable'), sp = freeSpot(it.x, it.y + 74), mine = run, here = room;
+  G.after(0.3, () => { if (run !== mine || room !== here) return; const o = { kind, chest: 1, x: sp.x, y: sp.y }; room.items.push(o); resolveItem(o); G.particles(it.x, it.y - 18, 14, '#ffe2b0', 150, 0.45, 2.5); saveRun(); });
 }
 function takeItem(p, it) {
+  if (it.kind === 'chest') { openChest(p, it); return; }
   if (it.price) { if (p.echoes < it.price) { sfx('deny'); G.toast((players.length > 1 ? 'P' + (p.id + 1) + ': not' : 'Not') + ' enough ' + TERMS.money); return; } p.echoes -= it.price; sfx('buy'); feat('buy', { kind: it.kind, price: it.price }); }
   const info = itemInfo(it, p);
   if (it.kind === 'log') { it.gone = true; story('collect', it.log.id); save.logsFound = (save.logsFound || 0) + 1; feat('log_found', { total: save.logsFound }); logCard = { log: it.log, t: 0 }; S.screen = 'log'; sfx('item'); saveRun(); return; }
   if (it.kind === 'relic') { p.relics.push(it.id); feat('mods', { count: p.relics.length }); recalc(p); const d = G.RELICS[it.id]; if (d && d.gain) safe(() => d.gain(p)); recalc(p); }
   else if (it.kind === 'graft') { p.grafts.push(it.id); story('event', 'graft'); feat('glitched', { count: p.grafts.length }); recalc(p); const d = G.GRAFTS[it.id]; if (d && d.gain) safe(() => d.gain(p)); recalc(p); }
-  else if (it.kind === 'consumable') { const i = freeSlot(p), old = p.gadgets[i]; p.gadgets[i] = it.id; if (old) { leaveOld(p, it, { kind: 'consumable', id: old }); G.banner(info.title, info.lines[0]); sfx('grab', p); return; } }
+  else if (it.kind === 'consumable') { const i = freeSlot(p), old = p.gadgets[i]; p.gadgets[i] = it.id; if (old) { dropGadget(p, it, old); G.banner(info.title, info.lines[0]); sfx('grab', p); return; } }
   else if (it.kind === 'heal') { G.heal(p, 40); }
   else if (it.kind === 'recon') { p.recon = (p.recon || 0) + 1; }
   else if (it.kind === 'weapon') { const old = p.weapon; p.weapon = JSON.parse(JSON.stringify(wpnFor(it, p))); if (it.wpn2) p.weapon.mate = [...(p.id ? it.wpn : it.wpn2).traits]; feat('weapon', { id: p.weapon.id, grade: p.weapon.grade }); p.wst = {}; dropGun(p, it, old); if (it.malign && Math.random() < 0.6) addFault(p); p.heat = 0; p.oh = null; recalc(p); G.banner(info.title, info.lines[0]); sfx('gun_swap', p); return; }
@@ -981,6 +1014,7 @@ function killEnemy(e, p) {
   for (let i = 0; i < n; i++) room.pickups.push({ k: 'echo', x: e.x, y: e.y, vx: rand(-160, 160), vy: rand(-160, 160), v: 1 });
   const hc = 0.03;
   if (Math.random() < hc) room.pickups.push({ k: 'heal', x: e.x, y: e.y, vx: rand(-60, 60), vy: rand(-60, 60) });
+  if (e.elite && Math.random() < 0.1) { const sp = freeSpot(e.x, e.y), o = { kind: 'weapon', cnt: 1, x: sp.x, y: sp.y }; room.items.push(o); resolveItem(o); sfx('grab'); }        // the tough ones sometimes carry a gun
   if (e.elite && Math.random() < 0.45) room.pickups.push({ k: 'vestige', x: e.x, y: e.y, vx: rand(-80, 80), vy: rand(-80, 80), v: 3 });
   else if (Math.random() < 0.02) room.pickups.push({ k: 'vestige', x: e.x, y: e.y, vx: rand(-80, 80), vy: rand(-80, 80), v: 1 });
 }
@@ -995,7 +1029,7 @@ function bossDefeated(b) {
   for (let i = 0; i < 5; i++) room.pickups.push({ k: 'vestige', x: b.x, y: b.y, vx: rand(-200, 200), vy: rand(-200, 200), v: 3 });
   room.pickups.push({ k: 'heal', x: b.x, y: b.y, vx: rand(-100, 100), vy: rand(-100, 100) });
   const sp = freeSpot(G.W / 2, G.H / 2 + 120);
-  room.items.push({ kind: 'relic', x: sp.x - 60, y: sp.y }); room.items.push({ kind: 'heal', x: sp.x + 60, y: sp.y });
+  room.items.push({ kind: 'relic', boss: true, x: sp.x - 60, y: sp.y }); room.items.push({ kind: 'heal', x: sp.x + 60, y: sp.y });
   room.items.forEach(resolveItem);
   room.portal = { x: G.W / 2, y: G.H / 2 - 40, t: 0 };
   G.banner('THREAT ERASED', !lastFloor(run) ? 'A rift opens deeper below' : 'The cycle wavers…');
@@ -1031,6 +1065,7 @@ function enterRoom(r, from) {
   if (from === 'e') { px = T + 36; ox = 0; oy = 22; } else if (from === 'w') { px = r.w - T - 36; ox = 0; oy = 22; }
   else if (from === 'n') { py = r.h - T - 36; } else if (from === 's') { py = T + 36; }
   players.forEach((p, i) => { const off = players.length > 1 ? (i ? 1 : -1) : 0; p.x = px + ox * off; p.y = py + oy * off; p.vx = p.vy = 0; p.dashT = 0; p.z = p.landT = 0; p.vault = null; p.wst = {}; p.trail.length = 0; });
+  if (r.type === 'combat' && !r.cleared && !r.chestTried) { r.chestTried = true; const sp = Math.random() < (players.length > 1 ? 0.34 : 0.24) && G.rooms && G.rooms.clearSpot && safe(() => G.rooms.clearSpot(r)); if (sp) r.items.push({ kind: 'chest', x: sp.x, y: sp.y }); }
   r.items.forEach(resolveItem); r.from = from; run.boss = null;
   for (const h of r.hazards || []) { const d = G.rooms && G.rooms.hazards && G.rooms.hazards[h.type]; if (d && d.init) safe(() => d.init(h)); }
   const hostile = (r.type === 'combat' || r.type === 'boss') && !r.cleared;
@@ -1065,11 +1100,11 @@ function clearRoom(isBoss) {
   G.toast('ROOM CLEARED');
   const c = { x: room.w / 2, y: room.h / 2 }; const sp = freeSpot(c.x, c.y);
   const r = Math.random();
-  if (r < 0.2) room.items.push({ kind: 'weapon', x: sp.x, y: sp.y });
-  else if (r < 0.38) room.items.push({ kind: 'consumable', x: sp.x, y: sp.y });
-  else if (r < 0.43) room.items.push({ kind: 'relic', x: sp.x, y: sp.y, malign: Math.random() < 0.4 });
-  else if (r < 0.54) room.items.push({ kind: 'graft', x: sp.x, y: sp.y });
-  else if (r < 0.7) {                                                    // supply post: one thing for sale, right here
+  if (r < 0.1) room.items.push({ kind: 'weapon', x: sp.x, y: sp.y });        // chests and the tougher monsters have guns too
+  else if (r < 0.25) room.items.push({ kind: 'consumable', x: sp.x, y: sp.y });
+  else if (r < 0.3) room.items.push({ kind: 'relic', x: sp.x, y: sp.y, malign: Math.random() < 0.4 });
+  else if (r < 0.4) room.items.push({ kind: 'graft', x: sp.x, y: sp.y });
+  else if (r < 0.56) {                                                    // supply post: one thing for sale, right here
     const q = Math.random(), f = run.floor;
     room.items.push(q < 0.4 ? { kind: 'heal', x: sp.x, y: sp.y, price: G.price(50, f) } : q < 0.75 ? { kind: 'consumable', x: sp.x, y: sp.y, price: G.price(45, f) } : { kind: 'relic', x: sp.x, y: sp.y, price: G.price(105, f) });
   }
@@ -1645,12 +1680,18 @@ function drawWorld() {
   for (const it of room.items) {
     if (it.gone) continue;
     const near = players.some(p => p.near === it);
+    if (it.kind === 'chest') {
+      if (it.open && it.open < 1) it.open = Math.min(1, it.open + (S.dt || 0.016) / 0.45);
+      const v = { x: it.x, y: it.y, open: it.open || 0, locked: !room.cleared, place: run.floor, seed: Math.round(it.x * 7 + it.y), w: 54 };
+      if (!(G.art && G.art.drawChest && safe(() => (G.art.drawChest(ctx, v, S.t, near), true)))) { ctx.fillStyle = '#1c1a17'; ctx.fillRect(it.x - 27, it.y - 34, 54, 38); ctx.fillStyle = v.open ? '#0d0c0b' : '#5d6a66'; ctx.fillRect(it.x - 25, it.y - 32, 50, 34); ctx.fillStyle = v.open ? '#5d6a66' : '#8b8f86'; ctx.fillRect(it.x - 25, it.y - 32 - v.open * 12, 50, 9); ctx.fillStyle = v.locked ? '#8a5a20' : '#ffe9c8'; ctx.fillRect(it.x - 3, it.y - 20, 6, 6); }
+      continue;
+    }
     const view = { kind: it.kind, gun: it.wpn && it.wpn.id, x: it.x, y: it.y, malign: !!it.malign, price: it.price || 0, name: itemInfo(it, players.find(q => q.near === it)).title };
     if (G.art && G.art.drawModPedestal && (it.kind === 'relic' || it.kind === 'graft' || it.kind === 'consumable')) safe(() => G.art.drawModPedestal(ctx, Object.assign(view, { id: it.id }), S.t, near));
     else if (G.art && G.art.drawPedestal) safe(() => G.art.drawPedestal(ctx, view, S.t, near));
     else { ctx.fillStyle = near ? '#fff' : it.kind === 'log' ? '#8fe8ff' : '#ffd36b'; ctx.fillRect(it.x - 10, it.y - 10, 20, 20); }
     if (it.price) { ctx.font = '600 13px Rajdhani, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = players.some(q => !claimed(it, q) && q.echoes >= it.price) ? '#bff' : '#ff6a8a'; ctx.fillText('◆ ' + it.price, it.x, it.y + 40); }
-    if (it.by && it.by.length) { const q = players.find(q => !claimed(it, q)); if (q) { ctx.font = '700 12px Rajdhani, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = q.color; ctx.fillText('FOR P' + (q.id + 1), it.x, it.y + (it.price ? 55 : 40)); } }
+    if (it.by && it.by.length && players.length > 1) { const q = players.find(q => !claimed(it, q)); if (q) { ctx.font = '700 12px Rajdhani, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = q.color; ctx.fillText('FOR P' + (q.id + 1), it.x, it.y + (it.price ? 55 : 40)); } }
   }
   for (const k of room.pickups) drawPick(k);
   for (const f of fx) if (f.floor) { ctx.save(); safe(() => f.draw(ctx, clamp(f.t / f.dur, 0, 1))); ctx.restore(); }        // puddles lie under everything
@@ -1784,7 +1825,7 @@ function hudView() {
     minimap: { rooms: [...run.map.rooms.values()].map(r => ({ gx: r.gx, gy: r.gy, type: r.type, visited: r.visited, seen: r.seen, current: r === room, cleared: r.cleared, doors: r.doors })) },
     prompt: null, toast: toast && S.screen !== 'pause' ? { text: toast.text, a: Math.min(1, toast.t) } : null, coop: players.length > 1,
   };
-  v.prompts = players.filter(q => q.near && !q.downed).map(p => { const it = p.near, info = itemInfo(it, p); return { kind: it.kind, id: it.kind === 'weapon' ? it.wpn.id : it.id || null, title: info.title, yours: it.kind === 'weapon' ? weaponName(p.weapon) : '', lines: info.lines.filter(Boolean), price: it.price || 0, canAfford: !it.price || p.echoes >= it.price, malign: !!it.malign, who: players.length > 1 ? 'P' + (p.id + 1) : '', color: p.color, key: interactKey(p) }; });
+  v.prompts = players.filter(q => q.near && !q.downed).map(p => { const it = p.near, info = itemInfo(it, p); return { kind: it.kind, id: it.kind === 'weapon' ? it.wpn.id : it.id || null, title: info.title, hint: it.kind === 'weapon' ? 'for your ' + weaponName(p.weapon) : it.many && !it.price ? players.length > 1 ? 'one each' : 'choose one' : '', verb: it.kind === 'chest' ? 'OPEN' : '', lines: info.lines.filter(Boolean), price: it.price || 0, canAfford: !it.price || p.echoes >= it.price, malign: !!it.malign, who: players.length > 1 ? 'P' + (p.id + 1) : '', color: p.color, key: interactKey(p) }; });
   v.prompt = v.prompts[0] || null;
   return v;
 }
