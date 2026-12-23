@@ -3371,7 +3371,8 @@
     t = t || 0;
     if (item.kind === 'log') return drawLog(ctx, item, t, near);
     const K = KIND[item.kind] || KIND.relic;
-    const col = K.col;
+    const gun = item.kind === 'weapon' && item.gun && G.WEAPONS && G.WEAPONS[item.gun];
+    const col = (gun && gun.color) || K.col;       // a gun lights its stand in its own colour
     const x = item.x, y = item.y;
     const mal = !!item.malign;
     const red = '#ff2f6d', vio = '#9a2bff';

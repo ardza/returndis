@@ -1386,7 +1386,7 @@ function drawWorld() {
   for (const it of room.items) {
     if (it.gone) continue;
     const near = players.some(p => p.near === it);
-    const view = { kind: it.kind, x: it.x, y: it.y, malign: !!it.malign, price: it.price || 0, name: itemInfo(it, players.find(q => q.near === it)).title };
+    const view = { kind: it.kind, gun: it.wpn && it.wpn.id, x: it.x, y: it.y, malign: !!it.malign, price: it.price || 0, name: itemInfo(it, players.find(q => q.near === it)).title };
     if (G.art && G.art.drawModPedestal && (it.kind === 'relic' || it.kind === 'graft' || it.kind === 'consumable')) safe(() => G.art.drawModPedestal(ctx, Object.assign(view, { id: it.id }), S.t, near));
     else if (G.art && G.art.drawPedestal) safe(() => G.art.drawPedestal(ctx, view, S.t, near));
     else { ctx.fillStyle = near ? '#fff' : it.kind === 'log' ? '#8fe8ff' : '#ffd36b'; ctx.fillRect(it.x - 10, it.y - 10, 20, 20); }
@@ -1532,7 +1532,7 @@ function pauseInfo() {
     relics: p.relics.map(id => ({ id, name: (G.RELICS[id] || {}).name, desc: (G.RELICS[id] || {}).desc })),
     grafts: p.grafts.map(id => ({ id, name: (G.GRAFTS[id] || {}).name, up: (G.GRAFTS[id] || {}).up, down: (G.GRAFTS[id] || {}).down })),
     faults: p.faults.map(f => ({ name: (G.FAULTS[f.id] || {}).name, desc: (G.FAULTS[f.id] || {}).desc })),
-    weapon: { name: weaponName(p.weapon), grade: p.weapon.grade, traits: p.weapon.traits.map(t => ({ name: (G.TRAITS[t] || {}).name, desc: (G.TRAITS[t] || {}).desc })), alt: { name: (G.ALTS[p.weapon.alt] || {}).name || '—', desc: (G.ALTS[p.weapon.alt] || {}).desc || '' } } })) };
+    weapon: { id: p.weapon.id, color: (WEAPONS[p.weapon.id] || {}).color, name: weaponName(p.weapon), grade: p.weapon.grade, traits: p.weapon.traits.map(t => ({ name: (G.TRAITS[t] || {}).name, desc: (G.TRAITS[t] || {}).desc })), alt: { name: (G.ALTS[p.weapon.alt] || {}).name || '—', desc: (G.ALTS[p.weapon.alt] || {}).desc || '' } } })) };
 }
 function endInfo() { return { floor: run.floor + 1, rooms: run.rooms, kills: run.kills, time: run.time, echoes: players.map(p => Math.floor(p.echoes)).join(' / '), coop: run.coop, vestigeBanked: run.vestigeBanked || 0, loop: run.loop, cause: run.cause || '', line: S.deathLine || '', depth: S.screen === 'win' ? run.depth : save.wins }; }
 function savesScreen(menu, info) {

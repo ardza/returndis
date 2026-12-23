@@ -421,7 +421,7 @@
     const gs = 'Mk ' + ROM[grade];
     const gw = tw(ctx, gs, 11, 700);
     const nm = fit(ctx, wp.name || 'Unarmed', 104, 14, 700);
-    txt(ctx, nm, L, wy, 14, C.white, 'left', 700);
+    txt(ctx, nm, L, wy, 14, wp.color ? mix(wp.color, '#ffffff', 0.35) : C.white, 'left', 700);
     const nmW = tw(ctx, nm, 14, 700);
     chamfer(ctx, L + nmW + 5, wy - 10, gw + 7, 13, 3);
     ctx.fillStyle = A(C.gold, 0.16);
@@ -2336,7 +2336,8 @@
 
     // preview stage
     const px = 464, py = 100, pw = 456, ph = 524;
-    const fx = 692, fy = 334;
+    const duo = !!info.coop, spot = [578, 806];                 // two players stand side by side at the same size
+    const fx = duo ? spot[ed] : 692, fy = 334;
     panel(ctx, px, py, pw, ph, acc, { fill: rgbaD(0.55) });
     txt(ctx, 'LIVE PREVIEW', px + 16, py + 24, 11, C.dim, 'left', 700, 2.5);
     // spotlight
@@ -2353,6 +2354,7 @@
     ctx.restore();
     // turntable rings
     ctx.save();
+    ctx.beginPath(); ctx.rect(px + 2, py + 2, pw - 4, ph - 4); ctx.clip();
     ctx.translate(fx, fy + 10);
     for (let i = 0; i < 3; i++) {
       ctx.save();
@@ -2363,16 +2365,11 @@
       ctx.restore();
     }
     ctx.restore();
-    const coop = !!info.coop;
-    if (coop) {
-      const other = 1 - ed;
-      const po = previewFor(other, looks[other], colors[other], t);
-      const pe = previewFor(ed, looks[ed], colors[ed], t);
-      const ox = ed ? 552 : 836;
-      drawFigure(ctx, po, t, ox, fy + 70, 3, 0.5);
-      drawFigure(ctx, pe, t, ed ? 730 : 664, fy, 5.6, 1);
-      lockerTag(ctx, ox, fy + 70 + 3 * 20 + 18, other, colors[other], false);
-      lockerTag(ctx, ed ? 730 : 664, fy + 5.6 * 20 + 16, ed, colors[ed], true);
+    if (duo) {
+      for (let k = 0; k < 2; k++) {
+        drawFigure(ctx, previewFor(k, looks[k], colors[k], t), t, spot[k], fy, 5.4, 1);
+        lockerTag(ctx, spot[k], fy + 5.4 * 20 + 18, k, colors[k], k === ed);
+      }
     } else {
       drawFigure(ctx, previewFor(ed, looks[ed], colors[ed], t), t, fx, fy, 5.8, 1);
       lockerTag(ctx, fx, fy + 5.8 * 20 + 16, ed, colors[ed], true);
@@ -2938,7 +2935,7 @@
     const a3 = clamp((e - 2.0) / 0.5);
     if (a3 > 0) statsPanel(ctx, info, 360, C.danger, a3);
     const a4 = clamp((e - 2.6) / 0.4);
-    if (a4 > 0) continuePrompt(ctx, a4 * (0.75 + 0.25 * Math.sin(t * 4)), 'Press Enter / Cross (A) / click to return to the Terminal');
+    if (a4 > 0) continuePrompt(ctx, a4 * (0.75 + 0.25 * Math.sin(t * 4)), 'Press Enter / Cross (A) / click to go back to Mom\'s workshop');
     scanlines(ctx, 0.08);
     vignette(ctx, 0.6);
     ctx.restore();
@@ -3049,7 +3046,7 @@
     const a3 = clamp((e - 2.0) / 0.5);
     if (a3 > 0) statsPanel(ctx, info, 360, C.gold, a3);
     const a4 = clamp((e - 2.6) / 0.4);
-    if (a4 > 0) continuePrompt(ctx, a4 * (0.75 + 0.25 * Math.sin(t * 4)), 'Press Enter / Cross (A) / click to return to the Terminal');
+    if (a4 > 0) continuePrompt(ctx, a4 * (0.75 + 0.25 * Math.sin(t * 4)), 'Press Enter / Cross (A) / click to go back to Mom\'s workshop');
     scanlines(ctx, 0.06);
     vignette(ctx, 0.5);
     ctx.restore();
