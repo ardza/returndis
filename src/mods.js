@@ -531,8 +531,10 @@
     beam(ctx, x, my + 4, y - 7, 11, 7, col, near ? 1.3 : 1, glitched, t);
     glowSpr(ctx, glitched ? GLITCH.trace : col, x, my, 12, (near ? 0.55 : 0.35) * (glitched ? 0.8 + 0.4 * hash(Math.floor(t * 10)) : 1));
     // slow turn: squash horizontally, flip shading on the back face
-    const turn = Math.cos(t * 1.1 + ph);
-    const sx = Math.max(0.16, Math.abs(turn));
+    // gentle turntable sway (never edge-on, so the icon always reads)
+    const ang = Math.sin(t * 0.9 + ph) * 0.85;
+    const turn = Math.cos(ang);
+    const sx = turn;
     let flick = 1;
     if (glitched) flick = hash(Math.floor(t * 16) + 3.3) > 0.12 ? 1 : 0.25;
     ctx.save();
@@ -541,12 +543,13 @@
     ctx.scale(sx, 1);
     const size = kind === 'consumable' ? 24 : 28;
     modIcon(ctx, 0, 0, size, id, { kind, glitched, t });
-    if (turn < 0) { ctx.fillStyle = 'rgba(3,6,11,0.45)'; ctx.fillRect(-size / 2, -size / 2, size, size); }
     ctx.restore();
-    // edge highlight when seen side-on
-    if (sx < 0.35) {
-      ctx.fillStyle = A(col, 0.8 * (1 - sx / 0.35));
-      ctx.fillRect(x - 1, my - size * 0.42, 2, size * 0.84);
+    // module thickness: a lit side edge on the turning side
+    const ew = (1 - sx) * 7;
+    if (ew > 0.6) {
+      const ex = ang > 0 ? x + (size / 2) * sx * 0.82 : x - (size / 2) * sx * 0.82 - ew;
+      ctx.fillStyle = A(col, 0.55 * flick);
+      ctx.fillRect(ex, my - size * 0.36, ew, size * 0.72);
     }
     // broken fragments shed by glitched hardware
     if (glitched) {

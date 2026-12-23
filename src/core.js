@@ -1288,6 +1288,7 @@ function drawWorld() {
   }
   // portal, items, pickups
   if (room.portal) { if (G.art && G.art.drawPortal) safe(() => G.art.drawPortal(ctx, room.portal.x, room.portal.y, S.t, run.theme.accent)); else { ctx.strokeStyle = run.theme.accent; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(room.portal.x, room.portal.y, 34 + Math.sin(S.t * 4) * 4, 0, TAU); ctx.stroke(); } }
+  if (room.type === 'shop' && G.art && G.art.drawVendor) safe(() => G.art.drawVendor(ctx, room.w / 2, room.h / 2 - 95, S.t, players.some(p => Math.hypot(p.x - room.w / 2, p.y - room.h / 2 + 60) < 170)));
   for (const it of room.items) {
     if (it.gone) continue;
     const near = players.some(p => p.near === it);
@@ -1408,7 +1409,7 @@ function drawRevive(p) {
 }
 function hudView() {
   const v = {
-    players: players.map(p => ({ label: p.label || 'P' + (p.id + 1), color: p.color, hp: p.hp, maxHp: p.maxHp, growth: p.growth, flow: p.flow, flowProg: p.flowProg, downed: p.downed, reviveFrac: p.revive, shield: p.shield || 0,
+    players: players.map(p => ({ label: p.label || 'P' + (p.id + 1), color: p.color, hp: p.hp, maxHp: p.maxHp, growth: p.growth, flow: p.flow, flowProg: p.flowProg, mods: [...p.relics.map(id => ({ id, glitched: false })), ...p.grafts.map(id => ({ id, glitched: true }))], downed: p.downed, reviveFrac: p.revive, shield: p.shield || 0,
       weapon: { name: WEAPONS[p.weapon.id].name, grade: p.weapon.grade, traits: p.weapon.traits.map(t => (G.TRAITS[t] || {}).name || t) },
       heat: p.heat, overheat: p.oh ? { prog: p.oh.t / p.oh.dur, winA: p.oh.a, winB: p.oh.b } : null, overclockT: Math.max(0, p.overclockT),
       altName: p.weapon.alt && G.ALTS[p.weapon.alt] ? G.ALTS[p.weapon.alt].name : '—', altFrac: p.weapon.alt && G.ALTS[p.weapon.alt] ? clamp(1 - p.altCd / ((G.ALTS[p.weapon.alt].cd || 8) * p.stats.altCd), 0, 1) : 0,
@@ -1421,13 +1422,13 @@ function hudView() {
     prompt: null, toast: toast ? { text: toast.text, a: Math.min(1, toast.t) } : null, coop: players.length > 1,
   };
   const p = players.find(q => q.near && !q.downed);
-  if (p) { const it = p.near, info = itemInfo(it, p); v.prompt = { title: info.title, lines: info.lines.filter(Boolean), price: it.price || 0, canAfford: !it.price || run.echoes >= it.price, malign: !!it.malign, key: p.aimSrc === 'pad' ? 'Square / X' : (p.id === 1 && devicesFor(1, players.length).kb2 ? 'Enter' : 'F') }; }
+  if (p) { const it = p.near, info = itemInfo(it, p); v.prompt = { kind: it.kind, id: it.id || null, title: info.title, lines: info.lines.filter(Boolean), price: it.price || 0, canAfford: !it.price || run.echoes >= it.price, malign: !!it.malign, key: p.aimSrc === 'pad' ? 'Square / X' : (p.id === 1 && devicesFor(1, players.length).kb2 ? 'Enter' : 'F') }; }
   return v;
 }
 function pauseInfo() {
   return { objective: story('objective', { floor: run.floor, bossDown: !!run.bossDown, depth: run.depth, loop: run.loop }) || '', room: room.name || '', players: players.map(p => ({ label: p.label || 'P1', color: p.color,
-    relics: p.relics.map(id => ({ name: (G.RELICS[id] || {}).name, desc: (G.RELICS[id] || {}).desc })),
-    grafts: p.grafts.map(id => ({ name: (G.GRAFTS[id] || {}).name, up: (G.GRAFTS[id] || {}).up, down: (G.GRAFTS[id] || {}).down })),
+    relics: p.relics.map(id => ({ id, name: (G.RELICS[id] || {}).name, desc: (G.RELICS[id] || {}).desc })),
+    grafts: p.grafts.map(id => ({ id, name: (G.GRAFTS[id] || {}).name, up: (G.GRAFTS[id] || {}).up, down: (G.GRAFTS[id] || {}).down })),
     faults: p.faults.map(f => ({ name: (G.FAULTS[f.id] || {}).name, desc: (G.FAULTS[f.id] || {}).desc })),
     weapon: { name: weaponName(p.weapon), grade: p.weapon.grade, traits: p.weapon.traits.map(t => ({ name: (G.TRAITS[t] || {}).name, desc: (G.TRAITS[t] || {}).desc })), alt: { name: (G.ALTS[p.weapon.alt] || {}).name || '—', desc: (G.ALTS[p.weapon.alt] || {}).desc || '' } } })) };
 }
@@ -1483,5 +1484,7 @@ G.start = () => {
   G.music('menu'); requestAnimationFrame(frame);
 };
 // debug/test hooks
+// Closing the window keeps progress and the automatic copy of the current loop.
+addEventListener('beforeunload', () => { writeSave(); if (run && room && ['play', 'pause', 'log'].includes(S.screen)) saveRun(); });
 G._dbg = { openSaves, buildMenu, saveRun, resumeRun, peekRun, save, toTerminal, step(dt) { update(dt); }, render() { draw(); }, errs, win,  get run() { return run; }, get room() { return room; }, S, players, enemies, ebul, pbul, cam, newRun, enterRoom, startFloor, die, clearRoom, spawnBoss, keys, pressed, mouse };
 })();

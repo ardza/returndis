@@ -19,13 +19,13 @@ const LEVEL = 22;                             // drawn height of one block level
 // amb: colour and brightness of unlit floor (1 = as painted). shade: colour of ambient shadow.
 // gain: how far full light climbs above ambient. sun: direction of the soft baked shadow blocks cast.
 const MOODS = [
-  { amb: [0.55, 0.66, 0.62], gain: 0.44, shade: '#020c0a', sun: [0.5, 0.85], pat: 'dapple', patC: '#7dffc0', patA: 0.30, patS: 620, drift: [7, 4],
+  { amb: [0.55, 0.65, 0.61], gain: 0.66, shade: '#020c0a', sun: [0.5, 0.85], pat: 'dapple', patC: '#7dffc0', patA: 0.30, patS: 620, drift: [7, 4],
     fog: '#3f8f78', fogA: 0.17, fog2: '#9fd66b', ray: '#8dffc4', rayA: 0.055,
     lights: [['#8bff5a', 150], ['#3dffc0', 170], ['#c8ff6a', 120], ['#ff9a4a', 130]], mote: ['#c6ffb0', '#8dffd2'], moteV: [5, -13] },
-  { amb: [0.66, 0.59, 0.64], gain: 0.42, shade: '#0a0410', sun: [0.95, 0.55], pat: 'caustic', patC: '#ffb45a', patA: 0.20, patS: 760, drift: [5, 9],
+  { amb: [0.62, 0.56, 0.60], gain: 0.62, shade: '#0a0410', sun: [0.95, 0.55], pat: 'caustic', patC: '#ffb45a', patA: 0.20, patS: 760, drift: [5, 9],
     fog: '#b8763c', fogA: 0.14, fog2: '#d07a8a', ray: '#ffd08a', rayA: 0.05,
     lights: [['#ffb64a', 170], ['#ff7ab0', 120], ['#6ad8ff', 130], ['#ffd98a', 150]], mote: ['#ffe2ac', '#ffc9d6'], moteV: [-20, 7] },
-  { amb: [0.55, 0.60, 0.76], gain: 0.44, shade: '#02021a', sun: [-0.35, 0.85], pat: 'caustic', patC: '#6fb4ff', patA: 0.42, patS: 440, drift: [11, 8],
+  { amb: [0.53, 0.58, 0.72], gain: 0.68, shade: '#02021a', sun: [-0.35, 0.85], pat: 'caustic', patC: '#6fb4ff', patA: 0.42, patS: 440, drift: [11, 8],
     fog: '#4650b4', fogA: 0.18, fog2: '#2f9fb0', ray: '#8fb8ff', rayA: 0.07,
     lights: [['#7a6bff', 170], ['#3fd8ff', 150], ['#d06bff', 140], ['#5affd8', 120]], mote: ['#bcd4ff', '#a8fff0'], moteV: [3, -18] },
 ];
@@ -61,7 +61,7 @@ function maskCanvas(w, h, fn) {                // white canvas whose alpha is fn
 let R = null;
 function init() {
   const mk = (w, h) => { const c = canvas(w, h), g = c.getContext('2d'); return { c, g }; };
-  R = { L: mk(BW, BH), M: mk(BW, BH), U: mk(BW * 2, BH * 2), A: mk(BW, BH), B: mk(BW, BH), F: mk(BW / 2, BH / 2), grid: mk(GX, GY), room: mk(8, 8), soft: mk(8, 8), tints: new Map() };
+  R = { L: mk(BW, BH), M: mk(BW, BH), U: mk(BW * 2, BH * 2), A: mk(BW, BH), B: mk(BW, BH), S: mk(SW, SH), N: mk(SW, SH), F: mk(SW / 2, SH / 2), grid: mk(GX, GY), room: mk(8, 8), soft: mk(8, 8), tints: new Map() };
   R.gridData = R.grid.g.createImageData(GX, GY);
   // round falloff
   R.dot = maskCanvas(64, 64, (x, y) => { const d = Math.hypot(x - 31.5, y - 31.5) / 31.5; return d >= 1 ? 0 : Math.pow(1 - d * d, 2.1) * (0.72 + 0.28 * (1 - d)); });
@@ -232,8 +232,11 @@ function playerLight(p, v, view, q, t) {
     const sx = (o.x - ax) / Q, sw = o.w / Q, sy = (o.y - T - ay) / Q, topH = o.h / Q, face = T / Q;
     if (sx + sw < 0 || sy + topH + face < 0 || sx > BW || sy > BH) continue;
     B.globalAlpha = 1; B.fillRect(o.x, o.y - T, o.w, o.h + T); B.globalCompositeOperation = 'lighter';
-    B.save(); B.beginPath(); B.rect(o.x, o.y - T, o.w, o.h); B.clip(); B.setTransform(1, 0, 0, 1, 0, 0); B.globalAlpha = low ? 0.95 : 0.6; B.drawImage(R.A.c, 0, 0); B.restore();
-    B.save(); B.beginPath(); B.rect(o.x, o.y + o.h - T, o.w, T); B.clip(); B.setTransform(1, 0, 0, 1, 0, 0); B.globalAlpha = y > o.y + o.h - 6 ? 1 : 0.22; B.drawImage(R.A.c, 0, 0); B.restore();
+    const cut = (y0, h0, a) => {               // same pixels of the unshadowed light, cropped to the buffer
+      const l = Math.max(0, sx), r = Math.min(BW, sx + sw), u = Math.max(0, y0), b = Math.min(BH, y0 + h0); if (r - l < 0.1 || b - u < 0.1) return;
+      B.globalAlpha = a; B.drawImage(R.A.c, l, u, r - l, b - u, ax + l * Q, ay + u * Q, (r - l) * Q, (b - u) * Q);
+    };
+    cut(sy, topH, low ? 0.95 : 0.6); cut(sy + topH, face, y > o.y + o.h - 6 ? 1 : 0.22);
   }
   B.globalAlpha = 1;
   L.save(); L.setTransform(1, 0, 0, 1, 0, 0); L.globalAlpha = 1; L.drawImage(R.B.c, 0, 0); L.restore();
@@ -267,6 +270,33 @@ function bulletLights(L, eb, pb, view) {
   R.grid.g.putImageData(R.gridData, 0, 0); L.globalAlpha = 1; L.drawImage(R.grid.c, view.x - CELL, view.y - CELL, GX * CELL, GY * CELL);
 }
 
+// ---------------------------------------------------------------- slow layer
+// Ambient, baked shade, drifting pattern, haze, beams and the room's own lights all move by a fraction of a
+// pixel per frame, so they are rendered a few times a second into a larger room-anchored buffer and reused.
+const SM = 16, SW = Math.ceil(BW) + SM * 2, SH = Math.ceil(BH) + SM * 2, slow = { x: 0, y: 0, t: -9, key: null, age: 0 };
+function slowLayer(view, mood, ti, t, q) {
+  const inside = view.x >= slow.x && view.y >= slow.y && view.x + view.w <= slow.x + SW * Q && view.y + view.h <= slow.y + SH * Q;
+  if (inside && slow.key === baked && slow.q === q && Math.abs(t - slow.t) < 1 && ++slow.age < 4) return;
+  slow.x = view.x - SM * Q; slow.y = view.y - SM * Q; slow.key = baked; slow.q = q; slow.t = t; slow.age = 0;
+  const g = R.S.g, F = R.F.g, fw = R.F.c.width, fh = R.F.c.height, ox = slow.x / Q, oy = slow.y / Q;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+  g.fillStyle = `rgb(${mood.amb.map(a => Math.round(a * 127.5)).join()})`; g.fillRect(0, 0, SW, SH); g.drawImage(R.room.c, -ox, -oy);
+  F.globalCompositeOperation = 'copy'; F.globalAlpha = mood.fogA;
+  tile(F, tint(R.noise, 'n', mood.fog), 350 / Q, (ox + t * 9 / Q) / 2, (oy + (t * 4 + Math.sin(t * 0.3) * 12) / Q) / 2, fw, fh);
+  if (q > 1) { F.globalCompositeOperation = 'source-over'; F.globalAlpha = mood.fogA * 0.4; tile(F, tint(R.noise, 'n', mood.fog2), 525 / Q, (ox - t * 14 / Q) / 2 + 30, (oy + t * 5 / Q) / 2 + 12, fw, fh); }
+  g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.6; g.drawImage(R.F.c, 0, 0, fw * 2, fh * 2);
+  if (q > 1) {                                  // canopy dapple, glass refraction or underwater caustics
+    const N = R.N.g, S = mood.patS / Q, img = R.pats[mood.pat], dx = mood.drift[0] * t / Q, dy = mood.drift[1] * t / Q;
+    N.globalAlpha = 1; N.globalCompositeOperation = 'copy'; tile(N, img, S, ox + dx, oy + dy, SW, SH);
+    N.globalCompositeOperation = 'destination-in'; tile(N, img, S * 0.83, ox - dy + 31, oy + dx * 0.8 + 17, SW, SH);
+    N.globalCompositeOperation = 'source-in'; N.fillStyle = mood.patC; N.fillRect(0, 0, SW, SH);
+    g.globalAlpha = mood.patA * mood.gain; g.drawImage(R.N.c, 0, 0);
+    rays(g, mood, ti, t, ox, oy);
+  }
+  g.setTransform(1 / Q, 0, 0, 1 / Q, -ox, -oy);
+  for (const s of props) { const r = s.r * (1 + 0.05 * Math.sin(t * 1.3 + s.ph)); if (s.x + r > slow.x && s.x - r < slow.x + SW * Q && s.y + r > slow.y && s.y - r < slow.y + SH * Q) { g.globalAlpha = propLevel(s, t) * 0.62 * mood.gain; g.drawImage(dot(s.c), s.x - r, s.y - r, r * 2, r * 2); } }
+}
+
 // ---------------------------------------------------------------- draw
 function drawLight(ctx, v) {
   const q = API.quality | 0; if (q <= 0 || !v || !v.room) return;
@@ -279,20 +309,13 @@ function drawLight(ctx, v) {
   const vis = (x, y, r) => x + r > view.x && x - r < view.x + view.w && y + r > view.y && y - r < view.y + view.h;
   const L = R.L.g, M = R.M.g;
 
-  // --- moving pattern (canopy dapple, glass refraction, underwater caustics)
+  slowLayer(view, mood, ti, t, q);
+
   L.setTransform(1, 0, 0, 1, 0, 0); L.globalAlpha = 1; L.globalCompositeOperation = 'source-over'; L.clearRect(0, 0, BW, BH);
-  if (q > 1) {
-    const g = R.A.g, S = mood.patS / Q, img = R.pats[mood.pat], ox = view.x / Q, oy = view.y / Q, dx = mood.drift[0] * t / Q, dy = mood.drift[1] * t / Q;
-    g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'copy'; tile(g, img, S, ox + dx, oy + dy, BW, BH);
-    g.globalCompositeOperation = 'destination-in'; tile(g, img, S * 0.83, ox - dy + 31, oy + dx * 0.8 + 17, BW, BH);
-    g.globalCompositeOperation = 'source-in'; g.fillStyle = mood.patC; g.fillRect(0, 0, BW, BH);
-    L.globalAlpha = mood.patA; L.drawImage(R.A.c, 0, 0);
-  }
   L.setTransform(1 / Q, 0, 0, 1 / Q, -view.x / Q, -view.y / Q); L.globalCompositeOperation = 'screen';
   const glow = (c, x, y, r, a) => { if (a > 0.01 && vis(x, y, r)) { L.globalAlpha = Math.min(1, a); L.drawImage(dot(c), x - r, y - r, r * 2, r * 2); } };
 
   // --- the room
-  for (const s of props) glow(s.c, s.x, s.y, s.r * (1 + 0.05 * Math.sin(t * 1.3 + s.ph)), propLevel(s, t) * 0.62);
   const doors = room.doors || {}, rw = num(room.w, VW), rh = num(room.h, VH), open = !!room.doorsOpen;
   for (const k of 'nsew') {
     if (!doors[k]) continue;
@@ -319,17 +342,10 @@ function drawLight(ctx, v) {
     glow(mixWhite(s.c || '#ffd9a0', 0.25), s.x, s.y, r, 0.85 * k * Math.sqrt(k));
   }
 
-  // --- ambient, shade, haze, then every light on top
-  M.setTransform(1, 0, 0, 1, 0, 0); M.globalCompositeOperation = 'source-over'; M.globalAlpha = 1;
-  M.fillStyle = `rgb(${mood.amb.map(a => Math.round(a * 127.5)).join()})`; M.fillRect(0, 0, BW, BH); M.drawImage(R.room.c, -view.x / Q, -view.y / Q);
-  // corners darken here rather than in post: lights cut through it and bullets are never dimmed by it
+  // --- slow layer, darker corners (here rather than in post, so lights cut through), then every light on top
+  M.globalCompositeOperation = 'source-over'; M.globalAlpha = 1; M.drawImage(R.S.c, (slow.x - view.x) / Q, (slow.y - view.y) / Q);
   M.globalAlpha = 0.5; M.drawImage(tint(R.vig, 'v', mood.shade), 0, 0);
-  const F = R.F.g, FS = 350 / Q; F.globalCompositeOperation = 'copy'; F.globalAlpha = mood.fogA;
-  tile(F, tint(R.noise, 'n', mood.fog), FS, (view.x + t * 9) / Q / 2, (view.y + t * 4 + Math.sin(t * 0.3) * 12) / Q / 2, R.F.c.width, R.F.c.height);
-  if (q > 1) { F.globalCompositeOperation = 'source-over'; F.globalAlpha = mood.fogA * 0.4; tile(F, tint(R.noise, 'n', mood.fog2), FS * 1.5, (num(cam.x, 0) * 1.3 - t * 14) / Q / 2 + 30, (num(cam.y, 0) * 1.3 + t * 5) / Q / 2 + 12, R.F.c.width, R.F.c.height); }
-  M.globalCompositeOperation = 'lighter'; M.globalAlpha = 0.6; M.drawImage(R.F.c, 0, 0, R.F.c.width * 2, R.F.c.height * 2);
-  M.globalAlpha = mood.gain; M.drawImage(R.L.c, 0, 0);
-  if (q > 1) rays(M, mood, ti, t, num(cam.x, 0));
+  M.globalCompositeOperation = 'lighter'; M.globalAlpha = mood.gain; M.drawImage(R.L.c, 0, 0);
   // smooth 2x step first: on CPU canvases a filtered full-screen stretch costs four times a plain one
   const U = R.U; U.g.globalCompositeOperation = 'copy'; U.g.drawImage(R.M.c, 0, 0, U.c.width, U.c.height);
   let K = 1; try { const m = ctx.getTransform(); K = Math.hypot(m.a, m.b) || 1; } catch (e) {}
@@ -355,8 +371,8 @@ function rims(ctx, v, view) {
   for (const p of arr(v.players)) {
     if (!p || p.downed) continue; ctx.strokeStyle = mixWhite(p.color || '#7ff7ff', 0.35);
     for (const o of arr(v.room.obstacles)) {
-      const nx = clamp(p.x, o.x, o.x + o.w), ny = clamp(p.y, o.y, o.y + o.h), dx = nx - p.x, dy = ny - p.y, d = Math.hypot(dx, dy); if (d > 360 || d <= 0) continue;
-      const ang = Math.atan2(dy, dx) - num(p.aim, 0), face = Math.max(0, Math.cos(ang)), k = (1 - d / 360) * (0.3 + 0.7 * face * face * face); if (k < 0.04) continue;
+      const nx = clamp(p.x, o.x, o.x + o.w), ny = clamp(p.y, o.y, o.y + o.h), dx = nx - p.x, dy = ny - p.y, d = Math.hypot(dx, dy); if (d > 280 || d <= 0) continue;
+      const ang = Math.atan2(dy, dx) - num(p.aim, 0), face = Math.max(0, Math.cos(ang)), k = (1 - d / 280) * (0.3 + 0.7 * face * face * face); if (k < 0.04) continue;
       const T = LEVEL * clamp(num(o.level, 2), 1, 3), x0 = o.x + 1, x1 = o.x + o.w - 1, yt = o.y - T + 1, yb = o.y + o.h - T;
       ctx.globalAlpha = 0.6 * k; ctx.beginPath();
       if (p.y > o.y + o.h) { ctx.moveTo(x0, yb); ctx.lineTo(x1, yb); } else if (p.y < o.y) { ctx.moveTo(x0, yt); ctx.lineTo(x1, yt); }
@@ -378,13 +394,13 @@ function drawPost(ctx, v) {
   ctx.imageSmoothingEnabled = true; if (q > 0) particles(ctx, mood, ti, t, cxm, cym, q);
   ctx.restore();
 }
-function rays(P, mood, ti, t, camx) {           // slanted light beams hanging in the air
-  const img = tint(rayMask(), 'r', mood.ray), n = 4; P.save(); P.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < n; i++) {
-    const a = 0.5 + 0.5 * Math.sin(t * (0.23 + i * 0.07) + i * 2.4), w = 34 + i * 9, x = mod(i * 83 + 20 - camx * 0.12 + Math.sin(t * 0.17 + i) * 8, BW + 90) - 60;
-    P.setTransform(1, 0, ti === 2 ? 0.16 * Math.sin(t * 0.3 + i) + 0.2 : 0.42, 1, x, -6); P.globalAlpha = mood.rayA * (0.4 + a); P.drawImage(img, 0, 0, w, BH * (0.75 + 0.2 * (i % 2)));
+function rays(g, mood, ti, t, ox, oy) {         // broad slanted beams, fixed to the room and slowly breathing
+  const img = tint(rayMask(), 'r', mood.ray), step = 86; g.save(); g.globalCompositeOperation = 'lighter';
+  for (let i = Math.floor((ox - 130) / step); i * step < ox + SW; i++) {
+    const a = 0.5 + 0.5 * Math.sin(t * (0.23 + mod(i, 4) * 0.07) + i * 2.4), w = 34 + mod(i * 7, 27);
+    g.setTransform(1, 0, ti === 2 ? 0.16 * Math.sin(t * 0.3 + i) + 0.2 : 0.42, 1, i * step + mod(i * 37, 50) - ox, 4 - oy); g.globalAlpha = mood.rayA * (0.4 + a); g.drawImage(img, 0, 0, w, 150 + 40 * mod(i, 2));
   }
-  P.restore();
+  g.restore();
 }
 function rayMask() { return R.ray || (R.ray = maskCanvas(32, 64, (x, y) => Math.pow(Math.sin((x + 0.5) / 32 * Math.PI), 1.5) * Math.pow(1 - y / 64, 1.2) * smooth(0, 0.06, y / 64 + 0.02))); }
 function particles(ctx, mood, ti, t, camx, camy, q) {

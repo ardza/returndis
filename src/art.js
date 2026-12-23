@@ -373,7 +373,7 @@
   function mossPatch(S, x, y, r) {
     const { ctx, th, R } = S;
     const n = 5 + ((R() * 8) | 0);
-    for (let i = 0; i < n; i++) softBlob(ctx, x + S.rr(-r, r), y + S.rr(-r, r) * 0.7, S.rr(r * 0.35, r * 0.8), th.deco, S.rr(0.3, 0.5));
+    for (let i = 0; i < n; i++) softBlob(ctx, x + S.rr(-r, r), y + S.rr(-r, r) * 0.7, S.rr(r * 0.35, r * 0.8), th.deco, S.rr(0.22, 0.38));
     const lt = mix(th.deco, th.accent, 0.15, 0.4);
     for (let i = 0; i < n * 7; i++) {
       const a = R() * TAU, d = Math.sqrt(R()) * r;
@@ -787,7 +787,7 @@
         const fw = S.rr(48, 110);
         const k = R();
         rrect(ctx, x + 1.5, y + 1.5, fw - 3, rh - 3, 5);
-        ctx.fillStyle = k < 0.45 ? mix(th.tile, th.bg, k) : mix(th.tile, th.deco, (k - 0.45) * 0.5);
+        ctx.fillStyle = k < 0.45 ? mix(th.tile, th.bg, k * 0.8) : mix(th.tile, th.deco, (k - 0.45) * 0.32);
         ctx.fill();
         if (k > 0.82) {
           const g = ctx.createLinearGradient(x, y, x + fw, y + rh);
@@ -1203,9 +1203,9 @@
           ctx.arc(cx, cy, rad, 0, TAU);
           ctx.stroke();
         };
-        ring(Rr, 2, 0.13);
-        ring(Rr * 0.9, 1, 0.08);
-        ring(Rr * 0.34, 1.5, 0.1);
+        ring(Rr, 2.4, 0.2);
+        ring(Rr * 0.9, 1, 0.12);
+        ring(Rr * 0.34, 1.5, 0.14);
         ctx.strokeStyle = ha(c, 0.09);
         ctx.lineWidth = 1;
         ctx.beginPath();

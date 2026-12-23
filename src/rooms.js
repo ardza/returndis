@@ -44,6 +44,34 @@ function builder(W, H, d, rng) {
   return b;
 }
 
+// Room outline: stepped corners and bulges where a door is missing, wherever the layout left space,
+// so rooms are rarely plain rectangles.
+function shell(b, type, kind) {
+  const { X, Y, d, ob, caches } = b, W2 = X + T, H2 = Y + T, need = type === 'combat' ? 128 : 112;
+  const fits = (x0, y0, x1, y1) => {
+    const l = Math.min(x0, x1) + W2, r = Math.max(x0, x1) + W2, t = Math.min(y0, y1) + H2, z = Math.max(y0, y1) + H2, far = (x, y) => Math.hypot(Math.max(l - x, 0, x - r), Math.max(t - y, 0, y - z));
+    for (const [k, x, y] of [['n', 0, -Y], ['s', 0, Y], ['w', -X, 0], ['e', X, 0]]) if (d[k] && far(x + W2, y + H2) < DOOR_CLEAR + 6) return false;
+    if (caches.some(c => far(c.x, c.y) < 44)) return false;
+    if (type === 'boss' && far(W2, H2) < 300 || type !== 'boss' && type !== 'combat' && r > W2 - 334 && l < W2 + 334 && z > H2 - 134 && t < H2 + 94) return false;
+    return ob.every(o => Math.hypot(Math.max(o.x - r, 0, l - o.x - o.w), Math.max(o.y - z, 0, t - o.y - o.h)) >= need);
+  };
+  if (type === 'combat') for (const diag of [1, -1]) {
+    const opts = b.of([[[380, 150, 170, 130], [240, 110, 110, 100], [150, 90, 0, 0]], [[170, 240, 0, 0], [280, 90, 130, 90], [120, 120, 0, 0]], [[300, 200, 0, 0], [200, 90, 90, 80]]]), hi = b.of([2, 3, 3]);
+    for (const s of [1, -1]) for (const [w, h, w2, h2] of opts) {
+      const sx = s, sy = s * diag; if (!fits(sx * X, sy * Y, sx * (X - w), sy * (Y - h)) || w2 && !fits(sx * X, sy * Y, sx * (X - w2), sy * (Y - h - h2))) continue;
+      b.corner(sx, sy, w, h, hi, kind); if (w2) b.corner(sx, sy, w2, h2, hi - 1, kind, 0, h); break;
+    }
+  }
+  const L = b.of([2, 3]);
+  for (const [k, hor, s] of [['n', 1, -1], ['s', 1, 1], ['w', 0, -1], ['e', 0, 1]]) {
+    if (d[k]) continue;
+    for (const [len, dep] of type === 'combat' ? [[360, 130], [280, 90], [180, 70]] : [[300, 76], [220, 64]]) {
+      const l = hor ? len / 2 : len * 0.38, A0 = hor ? [-l, s * Y, l, s * (Y - dep)] : [s * X, -l, s * (X - dep), l];
+      if (fits(...A0)) { b.r(...A0, L, kind); break; }
+    }
+  }
+}
+
 const COMBAT = [[], [], []], SPECIAL = [{}, {}, {}];
 const combat = (f, name, sizes, build) => COMBAT[f].push({ name, sizes, build });
 const special = (f, type, name, build, sizes = [[1120, 760]]) => { SPECIAL[f][type] = { name, sizes, build }; };
@@ -77,6 +105,7 @@ combat(0, 'Cargo Breach', [[1680, 1040], [1760, 1100]], b => {
     else if (k === 4) b.c(x, y, 152, 60, 1, 'crate');
     else b.c(x, y, 84, 78, 1, 'crate');
   }
+  for (const t of [-1, 1]) { const x = b.of([-1, 1]) * 340; b.r(x - 76, t * b.Y, x + 76, t * (b.Y - 84), 3, 'crate'); b.r(x + 76, t * b.Y, x + 150, t * (b.Y - 84), b.ri(1, 2), 'crate'); }
   b.cache(-X + 60, -b.Y + 60); b.cache(X - 60, b.Y - 50); b.cache(0, 0, 0.5);
   b.spot(0, 0); b.spot(-pitch / 2, 113); b.spot(pitch / 2, -113); b.spot(1.5 * pitch, 113);
 });
@@ -97,8 +126,8 @@ combat(0, 'Root Cradle', [[1600, 1280], [1760, 1280]], b => {
   // Four roots climb out of the walls and wind towards a swollen heart, like a slow whirl.
   const { X, Y } = b, lv = [3, 3, 2, 2, 1, 1];
   for (const s of [-1, 1]) {
-    b.stair(s * (X - 55), s * (Y - 205), 110, 44, -s * 84, -s * 44, lv, 'root');
-    b.stair(s * (X - 230), -s * (Y - 55), 44, 110, -s * 44, s * 84, lv, 'root');
+    b.stair(s * (X - 55), s * (Y - 205), 110, 52, -s * 84, -s * 52, lv, 'root');
+    b.stair(s * (X - 230), -s * (Y - 55), 52, 110, -s * 52, s * 84, lv, 'root');
     b.cache(s * (X - 70), s * (Y - 70)); b.cache(s * (X - 120), -s * (Y - 80), 0.5);
     b.spot(s * 170, s * 160); b.spot(s * 200, -s * 60);
   }
@@ -155,7 +184,7 @@ combat(0, 'Overgrown Atrium', [[1920, 1200], [2100, 1300]], b => {
   for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
     const x = sx * X * 0.7, y = sy * Y * 0.58, t = sx * sy;
     b.c(x, y, 80, 80, 3, 'root'); b.c(x - t * 75, y + 10, 70, 44, 1, 'root');
-    b.cache(sx * (X - 60), sy * (Y - 60), 0.45);
+    b.cache(sx * X * 0.7, sy * (Y * 0.58 + 90), 0.45);
   }
   b.spot(200, 0); b.spot(-200, 0); b.spot(520, 0); b.spot(-520, 0); b.spot(0, 400); b.spot(0, -400);
 });
@@ -166,8 +195,8 @@ combat(0, 'Crew Quarters', [[1680, 1080], [1760, 1120]], b => {
     b.r(s * x - 22, -Y, s * x + 22, -Y + 200, 3, 'hull'); b.r(s * x - 22, Y, s * x + 22, Y - 200, 3, 'hull');
     b.c(s * x, 0, 44, 170, b.ch(0.5) ? 1 : 2, 'hull');
     for (const t of [-1, 1]) {
-      b.r(s * (x + 22), t * (Y - 200), s * (x + 172), t * (Y - 156), 2, 'hull');
-      b.r(s * (x + 172), t * (Y - 200), s * (x + 262), t * (Y - 156), 1, 'hull');
+      b.r(s * (x + 22), t * (Y - 200), s * (X - 270), t * (Y - 156), 2, 'hull');
+      b.r(s * (X - 270), t * (Y - 200), s * (X - 180), t * (Y - 156), 1, 'hull');
       b.r(s * X, t * Y, s * (X - 130), t * (Y - 56), 1, 'bunk');
       b.cache(s * (x + 80), t * (Y - 80), 0.5);
     }
@@ -182,18 +211,18 @@ special(0, 'start', 'Crash Cradle', b => {
   for (const s of [-1, 1]) { b.r(s * 230, -b.Y, s * 274, -b.Y + 110, 2, 'rib'); b.r(s * 230, b.Y, s * 274, b.Y - 110, 1, 'rib'); }
 });
 special(0, 'treasure', 'Sealed Locker', b => {
-  for (const s of [-1, 1]) { b.r(s * 190, -b.Y, s * 234, -b.Y + 120, 3, 'hull'); b.r(s * 234, -b.Y + 76, s * 384, -b.Y + 120, 2, 'hull'); b.r(s * 384, -b.Y + 76, s * 450, -b.Y + 120, 1, 'hull'); b.c(s * 330, b.Y - 110, 120, 54, 1, 'crate'); }
+  for (const s of [-1, 1]) { b.r(s * 190, -b.Y, s * 234, -b.Y + 136, 3, 'hull'); b.r(s * 234, -b.Y + 96, s * 384, -b.Y + 136, 2, 'hull'); b.r(s * 384, -b.Y + 96, s * 450, -b.Y + 136, 1, 'hull'); b.c(s * 330, b.Y - 110, 120, 54, 1, 'crate'); }
   b.cache(-290, -b.Y + 40, 1); b.cache(290, -b.Y + 40, 1);
 });
 special(0, 'graft', 'Weeping Garden', b => {
-  for (const s of [-1, 1]) { b.stair(s * 465, s * 205, 110, 44, -s * 84, s * 44, [3, 2, 1], 'root'); b.stair(-s * 440, s * 285, 44, 110, s * 44, -s * 84, [3, 2], 'root'); }
+  for (const s of [-1, 1]) { b.stair(s * 465, s * 194, 110, 40, -s * 84, s * 40, [3, 2], 'root'); b.c(s * 220, s * 234, 80, 44, 1, 'root'); b.stair(-s * 416, s * 285, 44, 110, s * 44, -s * 84, [3, 2], 'root'); }
 });
 special(0, 'shop', "Quartermaster's Hatch", b => {
-  for (const x of [-430, 430]) b.my(x, 250, 90, 70, x < 0 ? 3 : 2, 'crate');
+  for (const s of [-1, 1]) { b.corner(-1, s, 120, 90, 3, 'crate'); b.corner(1, s, 120, 90, 2, 'crate'); }
   b.q(270, 225, 110, 46, 1, 'crate');
 });
 special(0, 'malign', 'Infected Bay', b => {
-  b.corners(120, 170, 3, 'pod', 0, 0); b.q(330, 250, 60, 60, 1, 'pod'); b.q(230, 210, 60, 60, 2, 'pod');
+  b.corners(120, 170, 3, 'pod', 0, 0); b.q(305, 250, 60, 60, 1, 'pod'); b.q(186, 210, 52, 52, 2, 'pod');
 });
 special(0, 'boss', 'Heart of the Thorn', b => {
   b.corners(230, 100, 3, 'root'); b.corners(110, 120, 2, 'root', 0, 100);
@@ -209,6 +238,7 @@ combat(1, 'Long Dunes', [[2100, 1240], [1920, 1200]], b => {
     for (let k = -2; k <= 2; k++) {
       const x = k * step + off, w = b.ri(12, 15) * 20;
       if (Math.abs(x) + w / 2 > X - (r === 0 ? 190 : 90)) continue;
+      if (Math.abs(r) === 2 && b.d[r < 0 ? 'n' : 's'] && Math.abs(x) - w / 2 < 120) continue;
       if (r === 0 && k === 0) { b.c(x, 0, 60, 60, 3, 'glass'); b.c(x - 80, 0, 100, 48, 1, 'dune'); b.c(x + 80, 0, 100, 48, 1, 'dune'); continue; }
       const y = r * 192, m = b.ri(0, 5);
       if (m === 0) { b.r(x - w / 2, y - 24, x - 45, y + 24, 1, 'dune'); b.r(x + 45, y - 24, x + w / 2, y + 24, 1, 'dune'); }
@@ -268,12 +298,12 @@ combat(1, 'Shatterline', [[1920, 1200], [2000, 1240]], b => {
   for (let i = 0; i < n; i++) { const k = i / (n - 1) * 2 - 1; if (i !== lost) b.c(k * X * 0.78, -k * Y * 0.68, 150, 56, lv[i], 'glass'); }
   for (const s of [-1, 1]) {
     b.c(s * X * 0.24, s * Y * 0.44, 110, 48, 1, 'glass'); b.c(s * X * 0.56, s * Y * 0.2, 48, 110, 1, 'glass');
-    b.c(s * X * 0.62, s * Y * 0.62, 76, 76, 3, 'glass'); b.corner(s, s, 170, 110, 2, 'slab');
+    b.corner(s, s, 360, 120, 3, 'rock'); b.corner(s, s, 200, 90, 2, 'rock', 0, 120);
     b.cache(s * (X - 60), -s * (Y - 50)); b.spot(s * X * 0.4, s * Y * 0.36); b.spot(-s * X * 0.16, -s * Y * 0.5);
   }
 });
 combat(1, 'Sundial', [[1600, 1280], [1680, 1280]], b => {
-  // Twelve hour stones around a gnomon; its shadow is a line of low blocks.
+  // Twelve hour stones around a gnomon; one stands taller, and the shadow points to it.
   const { X, Y, d } = b, hour = b.of([1, 2, 4, 5, 7, 8, 10, 11]);
   b.c(0, 0, 62, 200, 3, 'glass'); b.mx(66, 60, 70, 80, 1, 'slab');
   for (let i = 0; i < 12; i++) {
@@ -282,7 +312,7 @@ combat(1, 'Sundial', [[1600, 1280], [1680, 1280]], b => {
     if (i === hour) { b.c(x, y, 80, 80, 3, 'glass'); continue; }
     b.c(x, y, card ? 80 : 66, card ? 80 : 50, card ? 3 : i % 2 ? 2 : 1, 'slab');
   }
-  const a = hour * TAU / 12; for (const k of [0.42, 0.68]) b.c(Math.cos(a) * 520 * k, Math.sin(a) * 385 * k, 56, 44, 1, 'glass');
+  const a = hour * TAU / 12; b.c(Math.cos(a) * 312, Math.sin(a) * 231, 56, 44, 1, 'glass');
   b.corners(170, 90, 3, 'slab'); b.corners(80, 80, 2, 'slab', 0, 90);
   b.cache(X - 130, Y - 130, 0.6); b.cache(-X + 130, -Y + 130, 0.6); b.cache(0, -140, 0.6);
   b.spot(300, 0); b.spot(-300, 0); b.spot(0, 250); b.spot(0, -250);
@@ -291,10 +321,10 @@ combat(1, 'The Quarry', [[1760, 1200], [1840, 1240]], b => {
   // An L-shaped pit under a terraced face, with cut blocks still waiting in rows.
   const { X, Y, d } = b, e = d.n ? 180 : -80;
   b.r(-X, -Y, -e - 110, -190, 3, 'rock'); b.r(-e - 110, -Y, -e, -290, 2, 'rock');
-  b.r(-X + 190, -190, -e - 170, -130, 1, 'rock');
+  b.r(-X + 190, -190, -e - 170, -100, 1, 'rock');
   for (let r = 0; r < 2; r++) for (let c = 0; c < 3; c++) if (!(r === 1 && c === 0 && b.ch(0.5))) b.c(200 + c * 185, 130 + r * 176, 104, 62, (r + c) % 3 === 2 ? 2 : 1, 'slab');
   b.c(20, -20, 66, 66, 3, 'rock'); b.c(-250, 90, 120, 50, 1, 'slab'); b.c(-420, 290, 60, 60, 2, 'slab');
-  b.r(X, -Y, X - 220, -Y + 90, 2, 'rock'); b.c(330, -210, 60, 130, 1, 'slab'); b.c(-X + 130, Y - 45, 150, 90, 2, 'rock');
+  b.r(X, -Y, X - 220, -Y + 90, 2, 'rock'); b.c(330, -210, 60, 130, 1, 'slab'); b.corner(-1, 1, 190, 90, 2, 'rock');
   b.cache(X - 60, -Y + 145); b.cache(X - 55, Y - 55); b.cache(-X + 50, Y - 140, 0.5);
   b.spot(292, 218); b.spot(-240, 230); b.spot(150, -200);
 });
@@ -325,23 +355,23 @@ combat(1, 'Buried Temple', [[1920, 1200], [2000, 1240]], b => {
 });
 
 special(1, 'start', 'Glass Landing', b => {
-  b.corners(110, 60, 2, 'glass'); b.q(255, 235, 60, 60, 3, 'glass'); b.q(400, 200, 110, 44, 1, 'dune');
+  b.corners(90, 56, 2, 'glass'); b.q(220, 235, 56, 56, 3, 'glass'); b.q(355, 205, 90, 44, 1, 'dune');
 });
 special(1, 'treasure', 'Buried Reliquary', b => {
   for (const s of [-1, 1]) { b.r(s * 520, -b.Y, s * 230, -b.Y + 70, 3, 'rock'); b.r(s * 520, -b.Y + 70, s * 440, -b.Y + 150, 2, 'rock'); b.c(s * 250, 200, 60, 60, 2, 'pillar'); b.c(s * 385, 200, 60, 60, 2, 'pillar'); b.r(s * 520, 340, s * 420, 300, 1, 'slab'); }
   b.cache(-470, 260, 1); b.cache(470, 260, 1);
 });
 special(1, 'graft', 'Amber Hollow', b => {
-  for (const s of [-1, 1]) { b.stair(s * 230, -s * 215, 100, 48, s * 78, -s * 48, [1, 2], 'glass'); b.corner(s, -s, 110, 90, 3, 'glass'); b.c(s * 300, s * 220, 180, 48, 1, 'dune'); b.corner(s, s, 70, 120, 2, 'glass'); }
+  for (const s of [-1, 1]) { b.stair(s * 225, -s * 200, 100, 44, s * 78, -s * 44, [2, 1], 'glass'); b.corner(s, -s, 100, 90, 3, 'glass'); b.c(s * 300, s * 220, 180, 48, 1, 'dune'); b.corner(s, s, 70, 120, 2, 'glass'); }
 });
 special(1, 'shop', 'Caravan Shade', b => {
-  b.q(250, 200, 50, 50, 2, 'pillar'); b.q(430, 200, 50, 50, 2, 'pillar'); b.mx(340, -b.Y + 30, 170, 60, 3, 'slab'); b.mx(340, 200, 60, 46, 1, 'crate');
+  b.q(250, 185, 50, 50, 2, 'pillar'); b.q(430, 185, 50, 50, 2, 'pillar'); b.mx(340, -b.Y + 30, 170, 60, 3, 'slab'); b.mx(340, 185, 130, 46, 1, 'crate');
 });
 special(1, 'malign', 'Black Lens', b => {
   for (const s of [-1, 1]) for (const t of [-1, 1]) { b.r(s * 220, t * 200, s * 360, t * 248, 2, 'glass'); b.r(s * 360, t * 150, s * 408, t * 248, 3, 'glass'); }
 });
 special(1, 'boss', "Leviathan's Basin", b => {
-  for (const s of [-1, 1]) for (const t of [-1, 1]) { b.r(s * 490, t * 270, s * 536, t * 130, 3, 'glass'); b.r(s * 490, t * 130, s * 536, t * 76, 1, 'glass'); }
+  for (const s of [-1, 1]) for (const t of [-1, 1]) { b.r(s * 480, t * 280, s * 526, t * 150, 3, 'glass'); b.r(s * 480, t * 150, s * 526, t * 76, 1, 'glass'); }
   b.mx(250, 318, 150, 46, 1, 'dune'); b.mx(330, -b.Y + 25, 150, 50, 2, 'glass');
 }, [[1440, 960]]);
 
@@ -429,7 +459,7 @@ combat(2, 'Twin Cisterns', [[2000, 1200], [1920, 1200]], b => {
     b.corner(s, 1, 200, 80, 2, 'ruin'); b.corner(s, -1, 80, 200, 3, 'ruin'); b.c(s * (X - 320), s * (Y - 170), 60, 60, 2, 'pillar');
     b.spot(cx, s * 320); b.spot(cx + o * 60, 0);
   }
-  b.my(0, 105, 56, 90, 1, 'parapet'); b.c(0, 0, 80, 80, 2, 'pillar');
+  b.my(0, 85, 56, 90, 1, 'parapet'); b.c(0, 0, 80, 80, 2, 'pillar');
   if (!d.n) b.c(0, -Y + 40, 180, 80, 3, 'ruin'); if (!d.s) b.c(0, Y - 40, 180, 80, 3, 'ruin');
 });
 combat(2, 'The Narrows', [[1760, 1040], [1840, 1080]], b => {
@@ -460,7 +490,7 @@ combat(2, 'Flooded Archive', [[1760, 1200], [1880, 1240]], b => {
   for (let r = -1; r <= 1; r++) {
     let last = -9;
     for (let k = 0; k < 8; k++) {
-      const x = (k - 3.5) * 186, mid = Math.abs(x) < 300;
+      const x = (k - 3.5) * 184, mid = Math.abs(x) < 300;
       if (r === 0 && mid || r && Math.abs(x) < 100 && d[side[r]]) continue;
       const m = b.ri(0, 9);
       if (m === 0 && last !== k - 1) { last = k; continue; }
@@ -490,7 +520,7 @@ special(2, 'start', 'Tidal Threshold', b => {
   for (const s of [-1, 1]) { for (const x of [225, 330, 435]) b.r(s * x - 22, -b.Y, s * x + 22, -b.Y + 60 + (435 - x) * 0.25, x < 300 ? 3 : 2, 'ruin'); b.r(s * 210, 200, s * 380, 244, 1, 'parapet'); b.corner(s, 1, 80, 110, 3, 'ruin'); }
 });
 special(2, 'treasure', 'Drowned Vault', b => {
-  for (const s of [-1, 1]) { b.corner(s, -1, 110, 160, 3, 'ruin'); b.r(s * 410, -b.Y + 100, s * 350, -b.Y + 160, 1, 'parapet'); b.r(s * 350, -b.Y + 160, s * 300, -b.Y, 2, 'ruin'); b.c(s * 230, 220, 56, 56, 3, 'pillar'); b.c(s * 370, 220, 110, 44, 1, 'parapet'); }
+  for (const s of [-1, 1]) { b.corner(s, -1, 110, 160, 3, 'ruin'); b.r(s * 410, -b.Y + 100, s * 350, -b.Y + 160, 1, 'parapet'); b.r(s * 350, -b.Y + 160, s * 300, -b.Y + 64, 2, 'ruin'); b.cache(s * 378, -b.Y + 46, 1); b.c(s * 225, 220, 56, 56, 3, 'pillar'); b.c(s * 370, 220, 110, 44, 1, 'parapet'); }
 });
 special(2, 'graft', 'Brine Nursery', b => {
   for (const s of [-1, 1]) { b.c(s * 320, -225, 150, 60, 2, 'ruin'); b.c(s * 320, 225, 60, 60, 1, 'ruin'); b.c(s * 200, 225, 50, 50, 2, 'pillar'); b.corner(s, 1, 100, 100, 3, 'ruin'); }
@@ -499,7 +529,7 @@ special(2, 'shop', "Ferryman's Rest", b => {
   b.mx(330, -b.Y + 40, 230, 80, 3, 'ruin'); b.mx(250, 215, 130, 46, 1, 'bench'); b.mx(430, 215, 60, 60, 2, 'pillar');
 });
 special(2, 'malign', 'Salt Altar', b => {
-  for (const s of [-1, 1]) for (const t of [-1, 1]) { b.c(s * 220, t * 215, 54, 54, 3, 'pillar'); b.c(s * 345, t * 195, 54, 54, 2, 'pillar'); b.corner(s, t, 90, 130, t < 0 ? 3 : 2, 'ruin'); }
+  for (const s of [-1, 1]) for (const t of [-1, 1]) { b.c(s * 220, t * 215, 54, 54, 3, 'pillar'); b.c(s * 340, t * 195, 54, 54, 2, 'pillar'); b.corner(s, t, 90, 130, t < 0 ? 3 : 2, 'ruin'); }
 });
 special(2, 'boss', 'The Still Point', b => {
   for (const s of [-1, 1]) for (const t of [-1, 1]) { b.c(s * 480, t * 140, 54, 110, s * t < 0 ? 3 : 1, 'ruin'); b.c(s * 250, t * 300, 130, 48, s * t < 0 ? 1 : 2, 'ruin'); b.corner(s, t, 120, 80, 3, 'ruin'); }
@@ -513,14 +543,17 @@ function placeHazards(type, r, spots, rng) {
   const doorDist = (x, y) => Math.min(9999, ...doors.map(([a, z]) => Math.hypot(a - x, z - y)));
   const clear = (x, y, pad) => x > T + pad && x < W - T - pad && y > T + pad && y < H - T - pad &&
     !ob.some(o => Math.hypot(Math.max(o.x - x, 0, x - o.x - o.w), Math.max(o.y - y, 0, y - o.y - o.h)) < pad);
+  // share of the disc around a point that is not behind a wall or block
+  const open = (x, y, m) => { let s = 0; for (let i = 0; i < 16; i++) s += ray(x, y, i * TAU / 16, m, W, H, ob); return s / 16 / m; };
+  const inside = (p, r2) => p.x > T + r2 && p.x < W - T - r2 && p.y > T + r2 && p.y < H - T - r2;
   const tries = spots.slice(); for (let i = tries.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [tries[i], tries[j]] = [tries[j], tries[i]]; }
   for (let i = 0; i < 160; i++) tries.push({ x: Math.round(T + 60 + rng() * (W - 2 * T - 120)), y: Math.round(T + 60 + rng() * (H - 2 * T - 120)) });
   const put = (max, apart, ok) => { for (const p of tries) { if (out.length >= max) break; if (out.some(h => Math.hypot(h.x - p.x, h.y - p.y) < apart)) continue; const h = ok(p); if (h) out.push(Object.assign({ type, x: p.x, y: p.y, seed: rng() }, h)); } };
   const big = W * H > 1.9e6 ? 1 : 0;
-  if (type === 'sporepod') put(5 + big * 2, 230, p => clear(p.x, p.y, 40) && doorDist(p.x, p.y) > HAZ_CLEAR + 96 && { r: 96 });
-  if (type === 'maelstrom') put(2 + big, 420, p => clear(p.x, p.y, 72) && doorDist(p.x, p.y) > HAZ_CLEAR + 170 && { r: 170 });
-  if (type === 'bell') put(2, 420, p => { const m = Math.min(270, doorDist(p.x, p.y) - HAZ_CLEAR); return clear(p.x, p.y, 48) && m >= 180 && { r: Math.floor(m) }; });
-  if (type === 'prism') put(1 + big, 620, p => { const m = Math.min(430, doorDist(p.x, p.y) - HAZ_CLEAR); return clear(p.x, p.y, 58) && m >= 230 && { r: Math.floor(m) }; });
+  if (type === 'sporepod') put(5 + big * 2, 230, p => clear(p.x, p.y, 40) && inside(p, 90) && doorDist(p.x, p.y) > HAZ_CLEAR + 96 && { r: 96 });
+  if (type === 'maelstrom') put(2 + big, 420, p => clear(p.x, p.y, 72) && inside(p, 150) && doorDist(p.x, p.y) > HAZ_CLEAR + 170 && { r: 170 });
+  if (type === 'bell') put(2, 420, p => { const m = Math.min(270, doorDist(p.x, p.y) - HAZ_CLEAR); return clear(p.x, p.y, 48) && m >= 180 && open(p.x, p.y, m) > 0.62 && { r: Math.floor(m) }; });
+  if (type === 'prism') put(1 + big, 620, p => { const m = Math.min(430, doorDist(p.x, p.y) - HAZ_CLEAR); return clear(p.x, p.y, 58) && m >= 230 && open(p.x, p.y, m) > 0.62 && { r: Math.floor(m) }; });
   if (type === 'glassplate') put(2, 460, p => {
     const S = 80;
     for (const [c, n] of [[4, 3], [3, 3], [5, 2], [2, 4], [3, 2]]) {
@@ -562,7 +595,7 @@ function make(L, room, floor, rng, opts = {}) {
   const fx = opts.fx != null ? opts.fx : rng() < 0.5, fy = opts.fy != null ? opts.fy : rng() < 0.5;
   // the layout is built unmirrored, so it must see the doors the other way round
   const d = { n: !!(fy ? D.s : D.n), s: !!(fy ? D.n : D.s), w: !!(fx ? D.e : D.w), e: !!(fx ? D.w : D.e) };
-  const b = builder(w, h, d, rng); L.build(b);
+  const b = builder(w, h, d, rng); L.build(b); shell(b, room.type, ['hull', 'rock', 'ruin'][floor]);
   const px = p => { if (fx) p.x = w - p.x; if (fy) p.y = h - p.y; p.x = Math.round(p.x); p.y = Math.round(p.y); return p; };
   for (const o of b.ob) { if (fx) o.x = w - o.x - o.w; if (fy) o.y = h - o.y - o.h; o.seed = Math.floor(rng() * 1e9); }
   const r = { name: L.name, w, h, obstacles: b.ob, hazards: [], caches: b.caches.map(px), doors: D };
@@ -570,7 +603,7 @@ function make(L, room, floor, rng, opts = {}) {
     const roll = rng(), type = opts.hazard || HAZARD_POOL[floor][rng() < 0.5 ? 0 : 1], early = floor === 0 && (room.dist || 0) <= 1;
     if (opts.hazard || !early && roll < 0.38) {
       const spots = b.spots.map(px); r.hazards = placeHazards(type, r, spots, rng);
-      if (!r.hazards.length && !opts.hazard) r.hazards = placeHazards(HAZARD_POOL[floor].find(t => t !== type), r, spots, rng);
+      if (r.hazards.length < (type === 'conduit' ? 2 : 1) && !opts.hazard) r.hazards = placeHazards(HAZARD_POOL[floor].find(t => t !== type), r, spots, rng);
     }
   }
   delete r.doors; return r;
@@ -591,14 +624,16 @@ function strike(h, test, pd, ed) {
   for (const p of G.players) if (!safeNow(p) && test(p.x, p.y, p.r * 0.5)) G.hurtPlayer(p, pd * diff().dmg);
   for (const e of G.enemies.slice()) { if (e.dead || e.spawnT > 0 || h.hit.has(e) || !test(e.x, e.y, e.r * 0.6)) continue; h.hit.add(e); G.damageEnemy(e, ed * diff().hp, null); }
 }
+// sound and shake only when somebody is near enough to care
+function thump(h, name, shake) { if (!G.players.some(p => Math.hypot(p.x - h.x, p.y - h.y) < 620)) return; G.sfx(name); if (shake) G.shake(shake); }
 function go(h, s) { h.s = s; h.t = 0; if (s === 'live') h.hit = new Set(); }
 function begin(h, rest) { h.s = 'rest'; h.t = 0; h.rest = rest; h.hit = new Set(); }
 // how far a ray gets before a block or wall stops it
-function ray(x, y, a, max) {
+function ray(x, y, a, max, W = G.W, H = G.H, blocks = (G.room && G.room.obstacles) || []) {
   const dx = Math.cos(a), dy = Math.sin(a); let best = max;
-  if (Math.abs(dx) > 1e-6) best = Math.min(best, ((dx > 0 ? G.W - T : T) - x) / dx);
-  if (Math.abs(dy) > 1e-6) best = Math.min(best, ((dy > 0 ? G.H - T : T) - y) / dy);
-  for (const o of (G.room && G.room.obstacles) || []) {
+  if (Math.abs(dx) > 1e-6) best = Math.min(best, ((dx > 0 ? W - T : T) - x) / dx);
+  if (Math.abs(dy) > 1e-6) best = Math.min(best, ((dy > 0 ? H - T : T) - y) / dy);
+  for (const o of blocks) {
     let t0 = 0, t1 = best;
     for (const [c, d, lo, hi] of [[x, dx, o.x, o.x + o.w], [y, dy, o.y, o.y + o.h]]) {
       if (Math.abs(d) < 1e-6) { if (c < lo || c > hi) t1 = -1; continue; }
@@ -632,7 +667,7 @@ HZ.sporepod = {
       const near = o => Math.hypot(o.x - h.x, o.y - h.y) < h.r * 0.8;
       if (G.players.some(p => !p.downed && near(p)) || G.enemies.some(e => !e.dead && !(e.spawnT > 0) && !e.isBoss && near(e))) go(h, 'warn');
     } else if (h.s === 'warn') {
-      if (h.t >= this.WARN) { go(h, 'live'); G.sfx('explode'); G.shake(4); G.particles(h.x, h.y, 26, '#ffc86b', 320, 0.7, 4); }
+      if (h.t >= this.WARN) { go(h, 'live'); thump(h, 'explode', 4); G.particles(h.x, h.y, 26, '#ffc86b', 320, 0.7, 4); }
     } else {
       strike(h, (x, y, r) => Math.hypot(x - h.x, y - h.y) < h.r + r && sees(h, x, y), 15, 30);
       if (h.t >= 0.18) begin(h, 5);
@@ -662,7 +697,7 @@ HZ.conduit = {
   update(h, dt) {
     if (!h.s) this.init(h); h.t += dt;
     if (h.s === 'rest') { if (h.t >= h.rest) go(h, 'warn'); }
-    else if (h.s === 'warn') { if (h.t >= this.WARN) { go(h, 'live'); G.sfx('laser'); } }
+    else if (h.s === 'warn') { if (h.t >= this.WARN) { go(h, 'live'); thump(h, 'shoot_rail', 0); } }
     else {
       strike(h, (x, y, r) => { const u = Math.max(h.x, Math.min(h.x2, x)); return Math.hypot(x - u, y - h.y) < 9 + r; }, 13, 26);
       if (h.t >= this.LIVE) begin(h, 2.6);
@@ -696,7 +731,7 @@ HZ.prism = {
   update(h, dt) {
     if (!h.s) this.init(h); h.t += dt;
     if (h.s === 'rest') { if (h.t >= h.rest) { this.wedge(h); go(h, 'warn'); } }
-    else if (h.s === 'warn') { if (h.t >= this.WARN) { go(h, 'live'); G.sfx('laser'); } }
+    else if (h.s === 'warn') { if (h.t >= this.WARN) { go(h, 'live'); thump(h, 'shoot_rail', 0); } }
     else {
       const a = this.ang(h), L = ray(h.x, h.y, a, h.r), c = Math.cos(a), s = Math.sin(a);
       strike(h, (x, y, r) => { const u = (x - h.x) * c + (y - h.y) * s, v = Math.abs((y - h.y) * c - (x - h.x) * s); return u > 6 && u < L + r && v < 8 + r; }, 14, 34);
@@ -735,7 +770,7 @@ HZ.glassplate = {
   update(h, dt) {
     if (!h.s) this.init(h); h.t += dt; const S = h.size, x0 = h.x - h.cols * S / 2, y0 = h.y - h.rows * S / 2;
     if (h.s === 'rest') { if (h.t >= h.rest) go(h, 'warn'); }
-    else if (h.s === 'warn') { if (h.t >= this.WARN) { go(h, 'live'); G.sfx('explode'); G.shake(3); for (let c = 0; c < h.cols; c++) for (let r = 0; r < h.rows; r++) if (this.hot(h, c, r)) G.particles(x0 + (c + 0.5) * S, y0 + (r + 0.5) * S, 7, HOT2, 200, 0.45, 3); } }
+    else if (h.s === 'warn') { if (h.t >= this.WARN) { go(h, 'live'); thump(h, 'explode', 3); for (let c = 0; c < h.cols; c++) for (let r = 0; r < h.rows; r++) if (this.hot(h, c, r)) G.particles(x0 + (c + 0.5) * S, y0 + (r + 0.5) * S, 7, HOT2, 200, 0.45, 3); } }
     else {
       strike(h, (x, y) => { const c = Math.floor((x - x0) / S), r = Math.floor((y - y0) / S); return c >= 0 && r >= 0 && c < h.cols && r < h.rows && this.hot(h, c, r); }, 14, 30);
       if (h.t >= this.LIVE) { h.n++; begin(h, 1.3); }
@@ -778,7 +813,7 @@ HZ.maelstrom = {
       };
       for (const p of G.players) if (!safeNow(p)) drag(p, 125);
       for (const e of G.enemies) if (!e.dead && !(e.spawnT > 0) && !e.isBoss) drag(e, 115);
-      if (h.t >= this.PULL) { go(h, 'live'); G.sfx('explode'); G.shake(5); G.particles(h.x, h.y, 30, '#ffd0a0', 300, 0.6, 3); }
+      if (h.t >= this.PULL) { go(h, 'live'); thump(h, 'explode', 5); G.particles(h.x, h.y, 30, '#ffd0a0', 300, 0.6, 3); }
     } else {
       strike(h, (x, y, r) => Math.hypot(x - h.x, y - h.y) < this.EYE + r, 17, 42);
       if (h.t >= 0.25) begin(h, 3.4);
@@ -804,7 +839,7 @@ HZ.bell = {
   update(h, dt) {
     if (!h.s) this.init(h); h.t += dt;
     if (h.s === 'rest') { if (h.t >= h.rest) go(h, 'warn'); }
-    else if (h.s === 'warn') { if (h.t >= this.WARN) { go(h, 'live'); G.sfx('ring'); G.shake(3); } }
+    else if (h.s === 'warn') { if (h.t >= this.WARN) { go(h, 'live'); thump(h, 'phase', 2); } }
     else {
       const R = this.R0 + h.t * this.SPEED;
       strike(h, (x, y, r) => { const D = Math.hypot(x - h.x, y - h.y); return Math.abs(D - R) < 7 + r && D < this.reach(h, x, y) + 4; }, 14, 30);
