@@ -510,8 +510,9 @@
       ctx.globalAlpha = clamp(num(v.toast.a, 1));
       const tt = String(v.toast.text);
       const w2 = Math.min(520, tw(ctx, tt, 15, 700, 1) + 44);
-      ctx.fillStyle = 'rgba(16,11,7,0.8)'; ctx.beginPath(); rrect(ctx, (VW() - w2) / 2, 66, w2, 28, 4); ctx.fill();
-      txt(ctx, fit(ctx, tt, w2 - 30, 15, 700, 1), VW() / 2, 85, 15, '#fff3d0', 'center', 700, 1);
+      const ty = v.boss ? 50 : 66;
+      ctx.fillStyle = 'rgba(16,11,7,0.8)'; ctx.beginPath(); rrect(ctx, (VW() - w2) / 2, ty, w2, 28, 4); ctx.fill();
+      txt(ctx, fit(ctx, tt, w2 - 30, 15, 700, 1), VW() / 2, ty + 19, 15, '#fff3d0', 'center', 700, 1);
       ctx.restore();
     }
 
@@ -542,29 +543,20 @@
 
     minimap(ctx, v.minimap, coop, t);
 
-    // boss bar
+    // boss bar: top middle, between the two HUD corners, slim and quiet (the bottom of the screen stays clear for the fight)
     const b = v.boss;
-    const bw = 560, bx = (VW() - bw) / 2, byB = VH() - 34;
     if (b) {
-      const f = clamp(num(b.frac));
-      txt(ctx, (b.name || '').toUpperCase(), bx, byB - 8, 18, C.white, 'left', 700, 3);
-      txt(ctx, fit(ctx, b.title || '', 220, 12, 600, 1), bx + bw, byB - 8, 12, C.dim, 'right', 600, 1);
-      ctx.save();
-      ctx.fillStyle = 'rgba(16,11,7,0.8)'; ctx.fillRect(bx - 3, byB - 3, bw + 6, 16);
-      ctx.strokeStyle = 'rgba(255,236,210,0.22)'; ctx.strokeRect(bx - 3.5, byB - 3.5, bw + 7, 17);
-      ctx.restore();
-      meter(ctx, bx, byB, bw, 10, f, C.danger, { edge: 'rgba(0,0,0,0)' });
-      // phase notches at 2/3 and 1/3
-      const ph = Math.max(0, Math.round(num(b.phase, 0))) + 1; // b.phase is 0-based
-      for (const q of [2 / 3, 1 / 3]) {
-        const nx = bx + bw * q;
-        ctx.fillStyle = 'rgba(3,6,11,0.9)';
-        ctx.fillRect(nx - 1, byB - 2, 2, 14);
-        ctx.fillStyle = f < q ? A(C.danger, 0.5) : C.white;
-        ctx.beginPath(); ctx.moveTo(nx - 4, byB + 16); ctx.lineTo(nx + 4, byB + 16); ctx.lineTo(nx, byB + 11); ctx.fill();
+      const f = clamp(num(b.frac)), bw = 420, bx = Math.round((VW() - bw) / 2), by = 30;
+      const nm = fit(ctx, (b.name || '').toUpperCase(), bw, 12, 700, 3), nw = tw(ctx, nm, 12, 700, 3) + 20;
+      ctx.fillStyle = 'rgba(16,11,7,0.62)'; ctx.beginPath(); rrect(ctx, (VW() - nw) / 2, by - 21, nw, 18, 3); ctx.fill();      // keeps the name readable over the fight
+      txt(ctx, nm, VW() / 2, by - 7, 12, '#f1e5d3', 'center', 700, 3);
+      ctx.fillStyle = 'rgba(16,11,7,0.78)'; ctx.fillRect(bx - 2, by - 2, bw + 4, 8);
+      ctx.fillStyle = C.danger; ctx.fillRect(bx, by, Math.round(bw * f), 4);
+      ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fillRect(bx, by, Math.round(bw * f), 1);
+      for (const q of [2 / 3, 1 / 3]) {                                         // phase marks
+        const nx = Math.round(bx + bw * q);
+        ctx.fillStyle = f < q ? 'rgba(255,236,210,0.3)' : 'rgba(255,236,210,0.85)'; ctx.fillRect(nx - 1, by - 4, 2, 12);
       }
-      txt(ctx, 'PHASE ' + (ROM[ph] || ph), bx, byB + 23, 11, C.danger, 'left', 700, 2);
-      txt(ctx, Math.ceil(f * 100) + '%', bx + bw, byB + 23, 11, C.dim, 'right', 700, 1);
     }
 
     // interaction prompt
