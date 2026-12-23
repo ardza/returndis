@@ -46,7 +46,7 @@ const [floor, skill, secs, coop] = [+(process.argv[2] || 0), process.argv[3] || 
     const react = skill === 'ok' ? 8 : skill === 'new' ? 20 : 24, ahead = skill === 'new' ? 0.34 : 0.6, miss = skill === 'new' ? 0.35 : 0;
     const KP = [['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ShiftLeft'], ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Period']];
     const lost = d.players.map(() => 0), hits = d.players.map(() => 0), cool = d.players.map(() => false);
-    let t = 0, boss = null, maxB = 0, sumB = 0, win = false, introT = 0;
+    const phB = []; let t = 0, boss = null, maxB = 0, sumB = 0, win = false, introT = 0;
     const W = rm.w, H = rm.h;
     for (; t < 60 * 300; t++) {
       if (d.S.screen === 'log') { d.pressed.Enter = true; d.step(dt); continue; }
@@ -107,11 +107,14 @@ const [floor, skill, secs, coop] = [+(process.argv[2] || 0), process.argv[3] || 
       });
       hitNow = null;
       maxB = Math.max(maxB, G.ebul.length); sumB += G.ebul.length;
+      // (lines that are re-made every frame, such as beams and clock hands, are not counted as shots)
+      if (boss) { const ph = boss.phase || 0, nb = G.ebul.reduce((n, u) => n + (u.kin ? 0 : 1), 0); phB[ph] = phB[ph] || [0, 0, 0]; phB[ph][0] += nb; phB[ph][1]++;
+        if (nb > phB[ph][2]) { phB[ph][2] = nb; const h = {}; for (const u of G.ebul) if (!u.kin) h[u.src || 'monsters'] = (h[u.src || 'monsters'] || 0) + 1; phB[ph][3] = Object.entries(h).sort((x, y) => y[1] - x[1]).slice(0, 3).map(([k, v]) => `${k} ${v}`).join(' + '); } }
     }
     G.clearBullets = origClear;
     d.mouse.down = false; for (const k in d.keys) d.keys[k] = false;
     const per = d.players.length;
-    return { win, sec: t / 60, intro: introT, lost: lost.reduce((a, c) => a + c, 0) / per, hits: hits.reduce((a, c) => a + c, 0) / per, left: boss ? Math.max(0, boss.hp / boss.maxHp) : 1, maxB, avgB: sumB / Math.max(1, t), cause, errs: d.errs.size, down: d.players.filter((q) => q.downed || q.hp <= 0).length };
+    return { win, sec: t / 60, intro: introT, lost: lost.reduce((a, c) => a + c, 0) / per, hits: hits.reduce((a, c) => a + c, 0) / per, left: boss ? Math.max(0, boss.hp / boss.maxHp) : 1, maxB, avgB: sumB / Math.max(1, t), cause, errs: d.errs.size, phB, down: d.players.filter((q) => q.downed || q.hp <= 0).length };
   }, { floor, skill, coop }));
   const med = (a) => { const s = a.slice().sort((x, y) => x - y); return s.length ? s[s.length >> 1] : NaN; };
   const W = all.filter((r) => r.win), Lo = all.filter((r) => !r.win), cause = {};
@@ -122,6 +125,9 @@ const [floor, skill, secs, coop] = [+(process.argv[2] || 0), process.argv[3] || 
     `, win length ${Math.round(med(W.map((r) => r.sec)))} s, loss at ${Math.round(med(Lo.map((r) => r.sec)))} s with boss at ${Math.round(med(Lo.map((r) => r.left)) * 100)}% hp` +
     `, health lost per person ${Math.round(med(all.map((r) => r.lost)))}, hits/min ${(med(all.map((r) => r.hits / r.sec * 60))).toFixed(1)}` +
     `, bullets avg ${Math.round(med(all.map((r) => r.avgB)))} max ${Math.max(...all.map((r) => r.maxB))}, errors ${Math.max(...all.map((r) => r.errs))}`);
+  const P = [];
+  for (const r of all) (r.phB || []).forEach((v, i) => { if (!v) return; P[i] = P[i] || [0, 0, 0]; P[i][0] += v[0]; P[i][1] += v[1]; if (v[2] > P[i][2]) { P[i][2] = v[2]; P[i][3] = v[3]; } });
+  console.log('   shots on screen by phase (sweeping lines not counted): ' + P.map((v, i) => v ? `P${i + 1} avg ${Math.round(v[0] / v[1])} max ${v[2]} (${v[3]})` : '').filter(Boolean).join(', '));
   console.log('   damage share: ' + Object.entries(cause).sort((a, c) => c[1] - a[1]).map(([k, v]) => `${k} ${Math.round((v / tot) * 100)}%`).join(', '));
   await b.close();
 })();

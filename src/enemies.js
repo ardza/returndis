@@ -2134,6 +2134,8 @@
     b.vx = b.vy = 0;
     const col = cfg.phaseCol[b.phase];
     if (G.clearBullets) G.clearBullets(b.x, b.y, Infinity);
+    // minions called up in the last phase fade too: each phase starts on a quiet room
+    for (const e of G.enemies || []) if (e !== b && !e.dead && !e.isBoss) { e.dead = true; G.particles(e.x, e.y, 14, col, 200, 0.5, 3); }
     G.shake(8);
     G.sfx('phase');
     G.text(b.x, b.y - (b.artH || b.r) - 20, cfg.phaseText[b.phase], col);
@@ -2245,6 +2247,7 @@
     if (ph > b.phase) {
       b.phase = ph;
       phaseShift(b, cfg);
+      return; // the new phase's first attack waits for the change to finish
     }
     if (!b.lock) drift(b, dt, cfg.speed * b.moveMul);
     // anticipation ramps up in the last half-second of each pause
@@ -2274,13 +2277,15 @@
     b.windUp = false;
     const n0 = G.ebul.length;
     const fin = b.cur(b, dt, b.as, rate);
+    if (G.bossSfx) G.bossSfx(b, b.as, fin);   // audio.js plays each move's warning and strike from its state
     tagShots(n0, b.lastAtk, cfg.shotMul);
     if (cfg.record) recordShots(b, n0);
     if (fin) {
       // the replay move fires the last volley again, from where it was fired
       if (cfg.record && b.rec && b.rec.length >= 6 && !/replay/.test(b.cur.label || '')) b.lastRec = { list: b.rec, x: b.recX, y: b.recY };
       b.rec = null;
-      endAttack(b, cfg.pause / Math.sqrt(rate));
+      // co-op: shorter rests, so each player sees as many attacks as in a solo fight
+      endAttack(b, (cfg.pause / Math.sqrt(rate)) * (G.run && G.run.coop ? 0.55 : 1));
     }
   }
 
@@ -2331,9 +2336,10 @@
       if (s.k == null) {
         s.k = 0;
         s.f = 0.15;
+        s.n = o.count * livePlayers().length; // aimed volleys: the same number at each player in co-op
       }
       s.f -= dt;
-      if (s.f <= 0 && s.k < o.count) {
+      if (s.f <= 0 && s.k < s.n) {
         s.f += o.gap / rate;
         const ps = livePlayers();
         const p = ps[s.k % ps.length];
@@ -2348,7 +2354,7 @@
         kick(b, 0.35);
         s.k++;
       }
-      return s.k >= o.count && s.f <= 0;
+      return s.k >= s.n && s.f <= 0;
     };
   }
 
@@ -2553,9 +2559,10 @@
       if (s.k == null) {
         s.k = 0;
         s.f = 0.1;
+        s.n = o.count * livePlayers().length; // aimed volleys: the same number at each player in co-op
       }
       s.f -= dt;
-      if (s.f <= 0 && s.k < o.count) {
+      if (s.f <= 0 && s.k < s.n) {
         s.f += o.gap / rate;
         const ps = livePlayers();
         const p = ps[s.k % ps.length];
@@ -2571,7 +2578,7 @@
         kick(b, 0.5);
         s.k++;
       }
-      return s.k >= o.count && s.f <= 0;
+      return s.k >= s.n && s.f <= 0;
     };
   }
 
@@ -2834,10 +2841,11 @@
         s.k = 0;
         s.f = 0.25;
         s.pods = [];
+        s.n = o.n * livePlayers().length; // the same number beside each player in co-op
       }
       s.f -= dt;
-      if (s.k < o.n && s.f <= 0) {
-        s.f += o.gap / rate;
+      if (s.k < s.n && s.f <= 0) {
+        s.f += o.gap / rate / livePlayers().length;
         const ps = livePlayers(), p = ps[s.k % ps.length];
         let t = null;
         for (let i = 0; i < 12 && !t; i++) {
@@ -2849,7 +2857,7 @@
         kick(b, 0.5);
         s.k++;
       }
-      let busy = s.k < o.n;
+      let busy = s.k < s.n;
       for (const pd of s.pods) {
         if (pd.done) continue;
         busy = true;
@@ -3179,7 +3187,11 @@
         b.windUp = true;
         const p = s.pt / s.wind;
         sig(b, { k: 'dial', x: b.x, y: b.y, R, p, col: o.col });
-        for (const h of s.h) sig(b, { k: 'hand', x: b.x, y: b.y, a: h.a, len: h.len, g0: h.g0, g1: h.g1, p, col: o.col });
+        for (const h of s.h) {
+          // the whole disc each hand will sweep, filling in the way it will turn
+          sig(b, { k: 'wedge', x: b.x, y: b.y, r0: b.r, r1: h.len, a0: h.a, span: Math.sign(h.w) * TAU * 0.999, p, col: o.col });
+          sig(b, { k: 'hand', x: b.x, y: b.y, a: h.a, len: h.len, g0: h.g0, g1: h.g1, p, col: o.col });
+        }
         if (s.pt >= s.wind) {
           s.ph = 'go';
           s.pt = 0;
@@ -3193,7 +3205,7 @@
         const L = rayLen(b.x, b.y, h.a, h.len, 10);
         rayShots(b.x, b.y, h.a, b.r + 6, L, o.step, o.r, o.col, dt, h.g0, h.g1);
         sig(b, { k: 'hand', x: b.x, y: b.y, a: h.a, len: L, g0: h.g0, g1: h.g1, p: 1, col: o.col, on: 1 });
-        sig(b, { k: 'wedge', x: b.x, y: b.y, r0: b.r, r1: h.len, a0: h.a, span: Math.sign(h.w) * 0.45, p: 1, col: o.col, on: 1, faint: 1 });
+        sig(b, { k: 'wedge', x: b.x, y: b.y, r0: b.r, r1: h.len, a0: h.a, span: Math.sign(h.w) * 0.7, p: 1, col: o.col, on: 1 });
       }
       return s.pt >= o.dur;
     };
@@ -3239,7 +3251,7 @@
             s.frz.push(u);
           }
           G.shake(7);
-          G.sfx('phase');
+          G.sfx('bm_bell_ring');
           kick(b, 1.4);
           s.ph = 'hold';
           s.pt = 0;
@@ -3271,6 +3283,8 @@
     return (b, dt, s, rate) => {
       lock(b, dt);
       const R = b.lastRec;
+      // calm: wait (up to 1.5 s) until the last volley has left the screen before replaying it
+      if (o.calm && s.ph == null && (s.wt = (s.wt || 0) + dt) < 1.5 && G.ebul.some((u) => !u.kin && onView(u.x, u.y, 0))) return false;
       if (s.ph == null) {
         s.ph = 'wind';
         s.pt = 0;
@@ -3325,6 +3339,9 @@
   function strikesF(o) {
     return (b, dt, s, rate) => {
       lock(b, dt);
+      // with clear: first give the last shots a moment to leave the screen (the rest are wiped
+      // below), so the strikes stand alone
+      if (o.clear && s.ph == null && (s.wt = (s.wt || 0) + dt) < 1.2 && G.ebul.some((u) => !u.kin && onView(u.x, u.y, 0))) return false;
       if (s.ph == null) {
         s.ph = 'wind';
         s.pt = 0;
@@ -3341,6 +3358,12 @@
         for (let r = 0; r < o.rounds; r++) for (let k = 0; k < 12; k++) s.seq.push(r % 2 ? (18 - k) % 12 : k);
         s.i = 0;
         s.f = 0;
+        if (o.clear) {
+          // time stops: leftover shots and minions are wiped, so the strikes are the only thing on screen
+          for (const e of G.enemies || []) if (e !== b && !e.dead && !e.isBoss) { e.dead = true; G.particles(e.x, e.y, 14, o.col, 200, 0.5, 3); }
+          if (G.clearBullets) G.clearBullets(b.x, b.y, Infinity);
+          G.particles(b.x, b.y, 30, o.col, 320, 0.7, 3);
+        }
       }
       s.pt += dt;
       const lit = {};
@@ -3356,7 +3379,7 @@
       }
       for (let j = 0; j < 2 && s.i + j < s.seq.length; j++) {
         const m = s.m[s.seq[s.i + j]];
-        if (m.ok) sig(b, { k: 'lines', pts: [[m.x, m.y], [2 * s.cx - m.x, 2 * s.cy - m.y]], w: 18, p: j ? 0.4 : 1 - s.f / (o.iv / Math.sqrt(rate)), col: o.col });
+        if (m.ok) sig(b, { k: 'lines', pts: [[m.x, m.y], [2 * s.cx - m.x, 2 * s.cy - m.y]], w: j ? 16 : 24, p: j ? 0.45 : 1 - s.f / (o.iv / Math.sqrt(rate)), col: o.col });
       }
       s.f -= dt;
       while (s.f <= 0 && s.i < s.seq.length) {
@@ -3364,7 +3387,8 @@
         const m = s.m[s.seq[s.i++]];
         if (!m.ok || nearestPlayerDist(m.x, m.y) < 50 || !room(o.burst)) continue;
         const a = Math.atan2(s.cy - m.y, s.cx - m.x);
-        for (let j = 0; j < o.burst; j++) G.eShot(m.x, m.y, a, o.speed - j * 28, o.r, o.col);
+        // each burst dies once it has crossed the dial
+        for (let j = 0; j < o.burst; j++) G.eShot(m.x, m.y, a, o.speed - j * 28, o.r, o.col, { life: (2 * o.R) / (o.speed - j * 28) + 0.25 });
         kick(b, 0.3);
       }
       return s.i >= s.seq.length && s.f <= -0.3;
@@ -3602,9 +3626,12 @@
           ctx.lineTo(q.x + c * d1, q.y + sn * d1);
           ctx.stroke();
         };
-        const st = q.on ? '#c89a4a' : G.hexA(col, 0.25 + 0.6 * p);
-        seg(b.r, Math.min(L, q.g0), q.on ? 10 : 6, st);
-        if (L > q.g1) seg(q.g1, L, q.on ? 10 : 6, st);
+        // a dark edge, then a bright core: readable on the dark blue floor
+        const lw = q.on ? 14 : 8 + 6 * p, core = q.on ? '#ffe9a8' : G.hexA(col, 0.5 + 0.5 * p);
+        for (const [wd, st] of [[lw + 6, 'rgba(20,10,30,0.55)'], [lw, q.on ? '#c89a4a' : G.hexA(col, 0.35 + 0.4 * p)], [lw * 0.35, core]]) {
+          seg(b.r, Math.min(L, q.g0), wd, st);
+          if (L > q.g1) seg(q.g1, L, wd, st);
+        }
         // the gap is marked with two pale ticks
         ctx.strokeStyle = G.hexA(C.pale, 0.6 + 0.4 * (0.5 + 0.5 * Math.sin(t * 10)));
         ctx.lineWidth = 3;
@@ -3650,17 +3677,23 @@
         ctx.stroke();
         ctx.globalAlpha = 1;
       } else if (q.k === 'marks') {
-        // hour marks round the players; the next to strike glow brightest
+        // hour marks round the players, drawn as clock ticks (bars pointing at the centre, never
+        // round dots that could be mistaken for shots); the next to strike are longer and glow
         q.m.forEach((m, k) => {
           if (!m.ok) return;
-          const L = q.lit[k] || 0, R = 12 + 8 * L;
-          ctx.fillStyle = G.hexA(col, (0.15 + 0.35 * p) + 0.5 * L);
-          ctx.strokeStyle = G.hexA(L ? '#ffffff' : col, 0.5 + 0.5 * p);
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(m.x, m.y, R * (0.4 + 0.6 * p), 0, TAU);
-          ctx.fill();
-          ctx.stroke();
+          const L = q.lit[k] || 0, a = Math.atan2(q.y - m.y, q.x - m.x), c = Math.cos(a), sn = Math.sin(a);
+          const len = (18 + 22 * L) * (0.4 + 0.6 * p), wd = 5 + 4 * L;
+          const bar = (w2, st) => {
+            ctx.strokeStyle = st;
+            ctx.lineWidth = w2;
+            ctx.beginPath();
+            ctx.moveTo(m.x - c * 6, m.y - sn * 6);
+            ctx.lineTo(m.x + c * len, m.y + sn * len);
+            ctx.stroke();
+          };
+          bar(wd + 5, 'rgba(20,10,30,0.6)');
+          bar(wd, G.hexA(col, 0.45 + 0.55 * Math.max(p * 0.6, L)));
+          if (L) bar(wd * 0.4, '#ffffff');
         });
       }
     }
@@ -3802,7 +3835,7 @@
     phaseCol: [C.pink, C.ember],
     phaseCol2: [C.gold, C.gold],
     phaseText: ['', 'THE ROOTS AWAKEN'],
-    shotMul: 1.4,
+    shotMul: 1.25,
     dieT: 2.6,
     // entrance: soil bursts as she grows up out of the floor
     enter(b) {
@@ -3834,13 +3867,13 @@
     // Shared patterns: aimed fans (phase 1) and sprouting minions (phase 2). The rest is hers.
     phases: [
       [
-        whip({ n: 1, reach: 400, sweep: 2.3, wind: 0.9, back: 0.55, dur: 0.8, step: 20, r: 9, col: C.orange }),
+        whip({ n: 1, reach: 380, sweep: 2.3, wind: 0.95, back: 0.55, dur: 0.95, step: 20, r: 9, col: C.orange }),
         roots({ n: 3, spread: 0.42, len: 760, speed: 300, step: 30, life: 2.6, wind: 0.8, r: 9, col: C.gold }),
-        fans({ count: 4, n: 7, step: 0.17, speed: 190, r: 8, col: C.orange, gap: 0.5 }),
+        fans({ count: 3, n: 6, step: 0.18, speed: 175, r: 8, col: C.orange, gap: 0.6 }),
         pods({ n: 3, gap: 0.45, fly: 0.95, near: [100, 160], ring: 12, gapN: 3, speed: 150, r: 8, col: C.pink, podCol: C.gold }),
       ],
       [
-        whip({ n: 2, reach: 420, sweep: 2.4, wind: 0.8, back: 0.5, dur: 0.7, step: 20, r: 9, col: C.orange }),
+        whip({ n: 2, reach: 400, sweep: 2.4, wind: 0.85, back: 0.6, dur: 0.85, step: 20, r: 9, col: C.orange }),
         strangle({ R0: 340, R1: 120, spacing: 19, gw: 0.6, wind: 1.1, dur: 2.6, r: 9, col: C.ember }),
         roots({ n: 5, spread: 0.36, len: 800, speed: 320, step: 30, life: 2.4, wind: 0.75, r: 9, col: C.gold }),
         summon({ types: ['sporeling', 'sporeling'], n: 2, cap: 4, col: C.pink }),
@@ -3850,7 +3883,7 @@
   };
 
   G.BOSSES[0] = {
-    name: 'THE THORNMOTHER', title: 'Root of the Verdant Wreck', hp: 4200, r: 44,
+    name: 'THE THORNMOTHER', title: 'Root of the Verdant Wreck', hp: 4800, r: 44,
     color: C.magenta, bc: C.pink,
     init(b) { bossInit(b); },
     update(b, dt, rate) { bossUpdate(b, dt, rate, THORN); },
@@ -4034,7 +4067,7 @@
     phases: [
       [
         beam({ mirrors: 2, count: 1, wind: 1.1, on: 0.8, step: 18, r: 8, col: C.magenta }),
-        fans({ count: 5, n: 9, step: 0.14, speed: 200, r: 7, col: C.magenta, gap: 0.42, alt: 0.65 }),
+        fans({ count: 4, n: 7, step: 0.16, speed: 195, r: 7, col: C.magenta, gap: 0.5, alt: 0.65 }),
         burrow({ dives: 1, sink: 0.5, travel: 0.9, warn: 0.75, ring: 22, gapN: 4, speed: 150, r: 8, col: C.ember }),
         shed({ n: 6, R: 130, peel: 0.6, hang: 1.3, frag: 3, fstep: 0.28, speed: 180, r: 7, col: C.violet }),
       ],
@@ -4183,7 +4216,7 @@
     phaseCol: [C.magenta, C.gold, C.pale],
     phaseCol2: [C.orange, C.pink, C.orange],
     phaseText: ['', 'THE LOOP TIGHTENS', 'IT WAS ALWAYS HERE'],
-    shotMul: 1.4,
+    shotMul: 1.75,
     dieT: 3.2,
     enter(b) {
       G.particles(b.x, b.y, 30, '#8c6c3e', 220, 0.8, 3);
@@ -4218,26 +4251,27 @@
       ],
       [
         hands({ hands: [{ len: 440, w: 1.3, gap: [0.52, 0.68] }, { len: 260, w: -0.8, gap: [0.42, 0.66] }], wind: 1.1, dur: 5.0, step: 18, r: 8, col: C.gold }),
-        bell({ wind: 0.55, fly: 0.65, hold: 1.4, mul: 1.2, ring: { n: 28, speed: 125, r: 8, col: C.magenta }, fan: { n: 5, step: 0.2, speed: 170, r: 8, col: C.gold } }),
+        bell({ wind: 0.55, fly: 0.65, hold: 1.4, mul: 1.2, ring: { n: 28, speed: 125, r: 8, col: C.magenta }, fan: { n: 5, step: 0.2, speed: 170, r: 8, col: C.magenta } }),
         replay({ wind: 0.85, col: C.pale }),
         summon({ types: ['lurewisp', 'gyre'], n: 2, cap: 4, col: C.magenta }),
         homing({ count: 2, n: 3, gap: 1.0, speed: 120, r: 12, col: C.magenta, home: 1.8, homeT: 1.6 }),
         replay({ wind: 0.85, col: C.pale }),
       ],
       [
-        strikes({ R: 300, rounds: 2, wind: 1.1, iv: 0.2, burst: 3, speed: 240, r: 9, col: C.pale }),
-        bell({ wind: 0.5, fly: 0.6, hold: 1.3, mul: 1.25, ring: { n: 30, speed: 125, r: 8, col: C.pink }, fan: { n: 5, step: 0.2, speed: 175, r: 8, col: C.gold } }),
-        replay({ wind: 0.8, col: C.pale }),
+        // the last phase does one thing at a time: no minions or leftovers during the strikes,
+        // the replay only once they are done, homing orbs only with the hand, one colour per move
+        strikes({ R: 300, rounds: 2, wind: 1.0, iv: 0.14, burst: 3, speed: 290, r: 10, col: C.pale, clear: true }),
+        replay({ wind: 0.8, col: C.pale, calm: true }),
+        bell({ wind: 0.5, fly: 0.6, hold: 1.3, mul: 1.2, ring: { n: 22, speed: 125, r: 8, col: C.pink } }),
         par(
           hands({ hands: [{ len: 400, w: 1.5, gap: [0.5, 0.68] }], wind: 1.0, dur: 4.4, step: 18, r: 8, col: C.gold }),
-          homing({ count: 2, n: 2, gap: 1.4, speed: 110, r: 12, col: C.magenta, home: 1.8, homeT: 1.5, spread: 1.3 })
+          homing({ count: 1, n: 2, gap: 1.4, speed: 110, r: 12, col: C.gold, home: 1.8, homeT: 1.5, spread: 1.3 })
         ),
-        replay({ wind: 0.8, col: C.pale }),
       ],
     ],
   };
   G.BOSSES[2] = {
-    name: 'THE RECURRENT', title: 'That Which Was Always Here', hp: 7800, r: 48,
+    name: 'THE RECURRENT', title: 'That Which Was Always Here', hp: 9200, r: 48,
     color: C.violet, bc: C.magenta,
     init(b) { bossInit(b); },
     update(b, dt, rate) { bossUpdate(b, dt, rate, RECUR); },

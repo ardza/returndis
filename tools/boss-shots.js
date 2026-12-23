@@ -16,7 +16,8 @@ const out = path.resolve(process.argv[2] || path.join(__dirname, '../shots/bosse
   const url = await p.evaluate(() => {
     window.requestAnimationFrame = () => 0;
     const d = G._dbg, dt = 1 / 60, cv = document.getElementById('game');
-    const CW = 380, CH = 320, K = cv.width / 960;          // crop in view pixels; K = 2 at 2x
+    if (G.light) G.light.software = false;            // headless Chromium has no graphics card; draw at 2x anyway
+    const CW = 380, CH = 320;                              // close crop in view pixels
     const names = ['THE THORNMOTHER', 'GLASS LEVIATHAN', 'THE RECURRENT'];
     const rows = [];
     for (let f = 0; f < 3; f++) {
@@ -34,16 +35,32 @@ const out = path.resolve(process.argv[2] || path.join(__dirname, '../shots/bosse
       // mark the floor around the players); otherwise a close crop of the boss
       const snap = (label, wide) => {
         const e = boss(); if (!e) return;
-        const w = wide ? 640 : CW, h = wide ? 440 : CH;
-        const fx = wide ? (e.x + q.x) / 2 : e.x, fy = wide ? (e.y + q.y) / 2 - 30 : e.y;
+        // the box to show: the boss, the player and (wide) everything the boss marks on the floor
+        let x0 = Math.min(e.x, q.x) - 90, x1 = Math.max(e.x, q.x) + 90, y0 = Math.min(e.y - 150, q.y - 70), y1 = Math.max(e.y, q.y) + 60;
+        const add = (x, y, m) => { x0 = Math.min(x0, x - m); x1 = Math.max(x1, x + m); y0 = Math.min(y0, y - m); y1 = Math.max(y1, y + m); };
+        if (wide) for (const g2 of e.sig || []) {
+          if (g2.pts) for (const p2 of g2.pts) add(p2[0], p2[1], 30);
+          else if (g2.m) for (const m of g2.m) add(m.x, m.y, 30);
+          else if (g2.k === 'wedge' || g2.k === 'dial') add(g2.x, g2.y, (g2.r1 || g2.R) + 20);
+          else if (g2.k === 'ring' || g2.k === 'circ') add(g2.x, g2.y, g2.R + 30);
+          else if (g2.x != null) add(g2.x, g2.y, 60);
+        }
+        if (!wide) { x0 = e.x - CW / 2; x1 = e.x + CW / 2; y0 = e.y - CH * 0.62; y1 = e.y + CH * 0.38; }
+        // grow to the cell's shape (16:11), at least 380 wide, at most the whole screen
+        let w = Math.max(x1 - x0, 380), h = Math.max(y1 - y0, w * 11 / 16);
+        w = Math.max(w, h * 16 / 11);
+        if (w > 960) { w = 960; } if (h > 640) { h = 640; }
+        const fx = (x0 + x1) / 2, fy = (y0 + y1) / 2;
         const cx = d.cam.x, cy = d.cam.y;
-        d.cam.x = Math.max(0, Math.min(G.W - 960, fx - 480)); d.cam.y = Math.max(0, Math.min(G.H - 640, fy - 330));
+        d.cam.x = Math.max(0, Math.min(G.W - 960, fx - 480)); d.cam.y = Math.max(0, Math.min(G.H - 640, fy - 320));
+        if (G.light) G.light.software = false;
         d.render();
+        const K = cv.width / 960;                       // read after drawing: the game may resize its canvas
         const vx = fx - d.cam.x, vy = fy - d.cam.y;
         d.cam.x = cx; d.cam.y = cy;
-        const sx = Math.max(0, Math.min(960 - w, vx - w / 2)), sy = Math.max(0, Math.min(640 - h, vy - h * (wide ? 0.5 : 0.62)));
-        const c = document.createElement('canvas'); c.width = w * K; c.height = h * K;
-        c.getContext('2d').drawImage(cv, sx * K, sy * K, w * K, h * K, 0, 0, w * K, h * K);
+        const sx = Math.max(0, Math.min(960 - w, vx - w / 2)), sy = Math.max(0, Math.min(640 - h, vy - h / 2));
+        const c = document.createElement('canvas'); c.width = Math.round(w * K); c.height = Math.round(h * K);
+        c.getContext('2d').drawImage(cv, sx * K, sy * K, w * K, h * K, 0, 0, c.width, c.height);
         cells.push({ c, label });
       };
       // step through the current phase and picture each of the boss's own moves once:
