@@ -52,6 +52,13 @@ still holding Monday shut so everyone can get out. The robots were built on the 
    and cool. In co-op, both players clicking their sticks together should do a bigger, shared version. Each player fills their own meter.
    Not designed yet: what fills it, what it does, and its keyboard keys. Don't build it before the owner asks.
 
+## Better graphics (an idea being tried)
+
+The owner asked (2026-12-24) how to bring the whole game closer to the look of the home screen. The plan: keep the game, replace the art with art made in Blender, one place at a time,
+keeping the current look until the new one is better. Order: rooms, monsters and bosses, robots (every head, body, color and gun must mix), light and effects.
+`trailer/room_test/` makes the first test picture: a staged Cold Shift fight in Press Row, from the game's real camera. It is a picture only; nothing of it is in the game. The owner has not judged it yet.
+If he likes it, the next step is that one room playable, checked for speed and load time on his PC.
+
 ## Good to know
 
 - `docs/art/` holds the pictures the owner has seen. `tools/` holds the checks (table in `CLAUDE.md`).
