@@ -1,24 +1,25 @@
 // How hard are the fights really? A player with NO healing and NO extra damage fights normal rooms, with a random gun and the Mods a player
 // would usually have by that floor (3 per floor passed). Add "bare" for the starter gun and nothing else.
 // The Cold Shift (place 3) comes third in a loop, so its rooms get the gear of the third floor.
+// LEVEL=gentle|normal|hard in front picks the difficulty (Normal without it).
 // usage: node tools/fair-fight.js <place 0|1|2|3> <skill: ok|weak> <seconds, default 40> <coop 0|1> [bare]
 // "ok" steps out of the way of bullets and dashes; "weak" reacts slowly and never dashes. Prints health lost per room (100 = one full life).
 const { chromium } = require('playwright');
-const [floor, skill, secs, coop, bare] = [+(process.argv[2] || 0), process.argv[3] || 'ok', +(process.argv[4] || 40), process.argv[5] === '1', process.argv[6] === 'bare'];
+const [floor, skill, secs, coop, bare, level] = [+(process.argv[2] || 0), process.argv[3] || 'ok', +(process.argv[4] || 40), process.argv[5] === '1', process.argv[6] === 'bare', process.env.LEVEL || ''];
 (async () => {
   const b = await chromium.launch(), p = await b.newPage({ viewport: { width: 960, height: 640 } }); p.on('pageerror', e => console.log('PAGEERR', e.message));
   await p.goto('file://' + require('path').join(__dirname, '../index.html'), { waitUntil: 'domcontentloaded' }); await p.waitForTimeout(400);
   await p.evaluate(() => { window.requestAnimationFrame = () => 0; });
   const all = [], t0 = Date.now();
-  while (Date.now() - t0 < secs * 1000) all.push(await p.evaluate(({ floor, skill, coop, bare }) => {
+  while (Date.now() - t0 < secs * 1000) all.push(await p.evaluate(({ floor, skill, coop, bare, level }) => {
     const d = G._dbg, dt = 1 / 60;
     if (!window._tagged) { window._tagged = 1; window._per = {};   // tag each enemy shot with the kind of monster that fired it
       for (const [k, def] of Object.entries(G.ENEMIES)) if (def.update) { const f = def.update; def.update = function (e, ...a) { const n0 = G.ebul.length, r = f.call(this, e, ...a); for (let i = n0; i < G.ebul.length; i++) if (G.ebul[i] && !G.ebul[i].who) G.ebul[i].who = k; return r; }; } }
-    d.S.screen = 'play'; d.S.coop = coop; d.newRun(); if (floor) d.startFloor(floor);
+    d.S.screen = 'play'; d.S.coop = coop; if (level) d.setLevel(level); d.newRun(); if (floor) d.startFloor(floor);
     const fp = floor === 3 ? 2 : floor;
     if (!bare) for (const q of d.players) { const ids = Object.keys(G.RELICS).sort(() => Math.random() - 0.5); for (const id of ids.slice(0, fp * 3)) { q.relics.push(id); G.recalc(q); try { G.RELICS[id].gain && G.RELICS[id].gain(q); } catch {} }
       if (floor) { const g = Object.keys(G.WEAPONS).filter(k => k !== 'longbow'); q.weapon.id = g[Math.random() * g.length | 0]; q.weapon.grade = 1 + fp; } G.recalc(q); q.shield = 0; }
-    const rooms = [...d.run.map.rooms.values()].filter(r => r.type === 'combat'), rm = rooms[Math.random() * rooms.length | 0]; d.enterRoom(rm, 's');
+    const rooms = [...d.run.map.rooms.values()].filter(r => r.type === 'combat'), rm = rooms[Math.random() * rooms.length | 0]; const won = Math.random() * rooms.length | 0; rooms.filter(r => r !== rm).slice(0, won).forEach(r => { r.cleared = true; });   /* somewhere along the floor: monsters get tougher as you clear it */ d.enterRoom(rm, 's');
     const types = [...new Set(rm.waves.flat())], n = rm.waves.flat().length, react = skill === 'ok' ? 9 : 24, KP = [['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ShiftLeft'], ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Period']];
     const by = {}, lost = d.players.map(() => 0), cool = d.players.map(() => false), hits = d.players.map(() => 0); let t = 0, peak = 0, peakBy = {};
     for (; t < 60 * 120 && !rm.cleared; t++) {
@@ -48,7 +49,7 @@ const [floor, skill, secs, coop, bare] = [+(process.argv[2] || 0), process.argv[
     }
     d.mouse.down = false; for (const k in d.keys) d.keys[k] = false;
     return { ok: !!rm.cleared, sec: t / 60, lost: Math.max(...lost), hits: Math.max(...hits), n, types, errs: d.errs.size, peak, peakBy, per: window._per };
-  }, { floor, skill, coop, bare }));
+  }, { floor, skill, coop, bare, level }));
   const s = f => all.map(f).sort((x, y) => x - y), q = (a, k) => Math.round(a[Math.min(a.length - 1, a.length * k | 0)]), done = all.filter(r => r.ok), L = done.map(r => r.lost).sort((x, y) => x - y), T = done.map(r => r.sec).sort((x, y) => x - y), by = {};
   for (const r of done) for (const k of r.types) (by[k] ||= []).push(r.lost);
   console.log(`floor ${floor + 1} ${skill}${coop ? ' co-op' : ''}: ${all.length} rooms, cleared ${all.filter(r => r.ok).length} (the rest: the bot got stuck), health lost typical ${q(L, .5)} average ${Math.round(L.reduce((a, c) => a + c, 0) / L.length)} bad ${q(L, .9)}, would die ${Math.round(done.filter(r => r.lost >= 100).length / done.length * 100)}%, seconds typical ${q(T, .5)} bad ${q(T, .9)}, monsters ${q(s(r => r.n), .5)}, errors ${Math.max(...all.map(r => r.errs))}`);

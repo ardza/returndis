@@ -76,7 +76,7 @@ if (!meta.last) {                                       // from the time of one 
   try { const old = readSave(1); if (old) for (const n of [2, 3]) if (store.has(slotKey(n)) && !store.has(saveKey(n))) store.set(saveKey(n), JSON.stringify(old)); if (old && old.opts) meta.opts = old.opts; } catch (e) {}
 }
 let file = FILES.includes(meta.last) ? meta.last : 1;
-const opts = meta.opts = Object.assign({ light: 'auto', shake: 1 }, meta.opts);
+const opts = meta.opts = Object.assign({ light: 'auto', shake: 1, level: 'normal' }, meta.opts);
 function writeMeta() { try { meta.last = file; store.set(META_KEY, JSON.stringify(meta)); } catch (e) {} }
 const save = G.save = {};                               // always the same object, refilled when another game is chosen
 // Each player owns their vestige, upgrades and gun mastery. Player 1's sit on the save itself, player 2's in save.p2.
@@ -392,7 +392,10 @@ G.toast = (text) => { toast = { text, t: 2.2 }; };
 // ---------------------------------------------------------------- targets
 G.target = e => {
   let best = null, bd = Infinity;
+  // couch play: every monster has its own player to go for, so nobody is left alone while the partner is chased
+  const m = players.length > 1 && e && e.mark != null ? players[e.mark] : null, md = m && !m.downed ? Math.hypot(m.x - e.x, m.y - e.y) : Infinity;
   for (const p of players) { if (p.downed) continue; const d = Math.hypot(p.x - e.x, p.y - e.y); if (d < bd) { bd = d; best = p; } }
+  if (md < bd + 320) return m;
   return best || players[0] || { x: G.W / 2, y: G.H / 2 };
 };
 G.nearestEnemy = (x, y, maxD = Infinity) => {
@@ -973,16 +976,17 @@ function takeItem(p, it) {
 }
 
 // ---------------------------------------------------------------- enemies
+let markN = 0;
 G.spawnEnemy = (type, x, y, o = {}) => {
   const def = G.ENEMIES[type]; if (!def) return null;
-  const elite = o.elite != null ? o.elite : Math.random() < 0.05 + 0.06 * TIER[run.floor] + 0.04 * run.depth;
+  const elite = o.elite != null ? o.elite : Math.random() < run.diff.elite;
   const e = { type, def, x, y, vx: 0, vy: 0, r: def.r * (elite ? 1.35 : 1), hp: def.hp * run.diff.hp * (elite ? 2 : 1), elite, spawnT: 0.9, flash: 0, dead: false, hitWall: false,
-    t: 0, tm: {}, st: 0, state: '', ang: Math.random() * TAU, seed: Math.random() * 10, color: def.color, bc: def.bc };
+    t: 0, tm: {}, st: 0, state: '', ang: Math.random() * TAU, seed: Math.random() * 10, mark: run.coop ? markN++ % 2 : null, color: def.color, bc: def.bc };
   e.maxHp = e.hp; safe(() => def.init && def.init(e)); enemies.push(e); return e;
 };
 function spawnBoss() {
   const def = G.BOSSES[run.floor]; if (!def) { clearRoom(); return; }
-  const b = { type: 'boss', def, isBoss: true, x: G.W / 2, y: G.H * 0.33, vx: 0, vy: 0, r: def.r, hp: def.hp * (1 + 0.35 * run.depth) * (run.coop ? 1.5 : 1), elite: false, spawnT: 1.8, flash: 0, dead: false,
+  const b = { type: 'boss', def, isBoss: true, x: G.W / 2, y: G.H * 0.33, vx: 0, vy: 0, r: def.r, hp: def.hp * (1 + 0.35 * run.depth) * run.diff.boss, mark: run.coop ? 0 : null, elite: false, spawnT: 1.8, flash: 0, dead: false,
     t: 0, tm: {}, st: 0, state: '', ang: 0, seed: 1, color: def.color, bc: def.bc };
   b.maxHp = b.hp; safe(() => def.init && def.init(b)); enemies.push(b); run.boss = b;
   G.banner(def.name, def.title || ''); sfx('boss'); story('event', 'boss_intro', { floor: run.floor }); G.music('boss'); G.musicIntensity(1);
@@ -993,7 +997,7 @@ function updEnemy(e, dt) {
   let edt = dt; if (G.enemyDt) { const v = safe(() => G.enemyDt(e, dt)); if (v >= 0 && v <= dt) edt = v; }   // weapons.js: the Cold Snap slows and freezes a monster's own time
   e.t += edt;
   // A crowd takes turns: past a handful of monsters each one attacks less often, so more bodies never means a wall of attacks.
-  const crowd = enemies.reduce((n, o) => n + (o.dead || o.isBoss || o.spawnT > 0 ? 0 : 1), 0), calm = players.length > 1 ? 5 : 4;
+  const crowd = enemies.reduce((n, o) => n + (o.dead || o.isBoss || o.spawnT > 0 ? 0 : 1), 0), calm = (players.length > 1 ? 5 : 4) + run.diff.calm;
   const rate = run.diff.rate * (e.elite ? 1.25 : 1) * (!e.isBoss && crowd > calm ? Math.pow(calm / crowd, 0.85) : 1);
   safe(() => e.def.update(e, edt, rate));
   const wu = e.state === 'wind'; if (wu && !e._wuS && !e.isBoss && players.some(p => dist(p, e) < 700)) sfx('windup', e.wind || 0.6); e._wuS = wu;   // a heavy attack winding up
@@ -1021,7 +1025,7 @@ function killEnemy(e, p) {
   faultProgress('kills', 1, p);
   const n = Math.round((e.def.echo || 2) * (e.elite ? 3 : 1));
   for (let i = 0; i < n; i++) room.pickups.push({ k: 'echo', x: e.x, y: e.y, vx: rand(-160, 160), vy: rand(-160, 160), v: 1 });
-  const hc = 0.03;
+  const hc = 0.03 * run.diff.heal;
   if (Math.random() < hc) room.pickups.push({ k: 'heal', x: e.x, y: e.y, vx: rand(-60, 60), vy: rand(-60, 60) });
   if (e.elite && Math.random() < 0.1) { const sp = freeSpot(e.x, e.y), o = { kind: 'weapon', cnt: 1, x: sp.x, y: sp.y }; room.items.push(o); resolveItem(o); sfx('grab'); }        // the tough ones sometimes carry a gun
   if (e.elite && Math.random() < 0.45) room.pickups.push({ k: 'vestige', x: e.x, y: e.y, vx: rand(-80, 80), vy: rand(-80, 80), v: 3 });
@@ -1046,7 +1050,8 @@ function bossDefeated(b) {
 }
 function makeWaves() {
   const f = run.floor, tier = TIER[f], big = room.w * room.h > 1600 * 1040;
-  const nW = Math.random() < 0.35 + 0.15 * tier + (big ? 0.2 : 0) ? 2 : 1, waves = [];
+  const more = G.LEVELS[levelNo()].more, k = f ? 0 : heat(), waves = [];
+  const nW = (Math.random() < 0.35 + 0.15 * tier + (big ? 0.2 : 0) + 0.08 * k * more ? 2 : 1) + (Math.random() < (f ? 0 : 0.07 * (k - 3) * more) ? 1 : 0);
   for (let i = 0; i < nW; i++) {
     const n = Math.min(9, 3 + Math.min(tier, 1) + randi(0, 2) + (big ? 1 : 0) + Math.min(2, run.depth) + (run.coop ? 2 : 0));
     const pool = G.POOLS[f] || G.POOLS[0] || Object.keys(G.ENEMIES).map(k => [k, 1]);
@@ -1117,7 +1122,7 @@ function clearRoom(isBoss) {
     const q = Math.random(), f = run.floor;
     room.items.push(q < 0.4 ? { kind: 'heal', x: sp.x, y: sp.y, price: G.price(50, f) } : q < 0.75 ? { kind: 'consumable', x: sp.x, y: sp.y, price: G.price(45, f) } : { kind: 'relic', x: sp.x, y: sp.y, price: G.price(105, f) });
   }
-  if (Math.random() < 0.2) room.pickups.push({ k: 'heal', x: sp.x + 40, y: sp.y, vx: 0, vy: 0 });
+  if (Math.random() < 0.2 * run.diff.heal) room.pickups.push({ k: 'heal', x: sp.x + 40, y: sp.y, vx: 0, vy: 0 });
   if (!room.items.length) addLog(room, 0.3);
   room.items.forEach(resolveItem);
 }
@@ -1209,10 +1214,25 @@ function newRun() {
   feat('loop_start'); story('event', 'loop_start', { loop: run.loop, depth: run.depth, coop });
   startFloor(0); S.screen = 'play';
 }
+// Difficulty, an option on the PC: Gentle is the game as it was before people played it; Normal is tuned to two good players (2026-12-24).
+G.LEVELS = {
+  gentle: { name: 'Gentle', hp: 1, coop: 1.5, boss: 1.5, dmg: 0, bspd: 0, rate: 0, calm: 0, elite: 0, heal: 1, early: 0, more: 0, lead: 0 },
+  normal: { name: 'Normal', hp: 1, coop: 1.7, boss: 1.9, dmg: 0.05, bspd: 0.05, rate: 0.08, calm: 0.5, elite: 0.04, heal: 0.8, early: 1, more: 1, lead: 0.7 },
+  hard: { name: 'Hard', hp: 1.15, coop: 1.85, boss: 2.2, dmg: 0.25, bspd: 0.12, rate: 0.2, calm: 1.5, elite: 0.1, heal: 0.5, early: 2, more: 1.6, lead: 1 },
+};
+const levelNo = () => G.LEVELS[opts.level] ? opts.level : 'normal';
+const heat = () => { let n = 0; for (const r of run.map.rooms.values()) if (r.type === 'combat' && r.cleared) n++; return Math.min(n, 8); };      // fights won on this floor
 // How tough and how hard-hitting monsters are. Ordinary rooms climb gently per floor; the boss room keeps the steeper numbers the bosses are tuned to.
+// The first place starts easy and catches up with the second one room by room (k); couch play starts further up (two), because two players clear it twice as fast.
+// The later places were hard enough already: their rooms get less of the difficulty's extra (w).
 function setDiff(boss) {
-  const f = TIER[run.floor], d = run.depth;
-  run.diff = { hp: (1.3 + (boss ? 0.9 : 0.6) * f + 0.2 * d) * (run.coop ? 1.5 : 1), dmg: 1.25 + (boss ? 0.25 : 0.05) * f - (boss && !f ? 0.35 : 0) + 0.1 * d, bspd: 1 + 0.06 * f + 0.03 * d, rate: 1 + 0.08 * f + 0.05 * d };
+  const f = TIER[run.floor], d = run.depth, L = G.LEVELS[levelNo()], two = run.coop, k = f ? 0 : L.more * heat() / 8, w = f && !boss ? 0.4 : 1, known = !f && L.more && (two || save.bestFloor > 1);      // known: the first boss no longer goes easy on you
+  run.diff = {
+    hp: (1.3 + (boss ? 0.9 : 0.6) * f + 0.2 * d + 0.45 * k) * L.hp * (two ? 1.5 + (L.coop - 1.5) * w : 1), boss: L.hp * (two ? L.boss + (f ? 0 : L.boss - 1.5) : 1),
+    dmg: 1.25 + (boss ? 0.25 : 0.05) * f - (boss && !f && !known ? 0.35 : 0) + 0.1 * d + L.dmg * w, bspd: 1 + 0.06 * f + 0.03 * d + L.bspd * w * (two ? 1.4 : 1) + 0.06 * k,
+    rate: 1 + 0.08 * f + 0.05 * d + (boss && !f && !known ? 0 : L.rate * w) * (two ? 1.4 : 1) + 0.18 * k + (known && boss ? 0.1 : 0),
+    calm: L.calm * w + (two && !f ? 1.5 * L.more : 0) + 1.5 * k, elite: 0.05 + 0.06 * f + 0.04 * d + L.elite * w + 0.1 * k, heal: f ? 1 - (1 - L.heal) / 2 : L.heal, early: L.early + (two && L.early && !f ? 1 : 0), lead: L.lead,
+  };
 }
 function startFloor(f) {
   run.floor = f; if (!routeOf(run).includes(f) || (f === 3 && !(run.route || []).includes(3))) run.route = [0, 1, 3, 2]; run.bossDown = false; save.bestFloor = Math.max(save.bestFloor, floorNo(run)); writeSave();
@@ -1251,7 +1271,7 @@ function updatePlay(dt) {
   updEBullets(dt); updPBullets(dt); updShocks(dt); updTimers(dt); updPickups(dt);
   if (!room.cleared || room.type !== 'boss') for (const h of room.hazards || []) { const d = G.rooms && G.rooms.hazards && G.rooms.hazards[h.type]; if (d && d.update && !room.cleared) safe(() => d.update(h, dt, { room, run })); }
   // waves / clear
-  if (!room.cleared && room.type === 'combat' && enemies.length === 0) {
+  if (!room.cleared && room.type === 'combat' && enemies.length <= (room.waveIdx < room.waves.length - 1 ? run.diff.early : 0)) {      // the next wave does not wait for the last straggler
     if (room.waveWait > 0) { room.waveWait -= dt; if (room.waveWait <= 0) spawnWave(); }
     else if (room.waveIdx < room.waves.length - 1) { room.waveIdx++; room.waveWait = 0.8; }
     else clearRoom(false);
@@ -1453,6 +1473,7 @@ function optionRows() {
   if (G.getVolume) rows.push(vol('volume', 'Master volume', G.isMuted && G.isMuted() ? 0 : G.getVolume()));
   if (G.getMusicVolume) rows.push(vol('music', 'Music', G.getMusicVolume()), vol('sfx', 'Sound effects', G.getSfxVolume()));
   if (G.light) rows.push(pick('light', 'Lighting', LIGHTS, opts.light, 'Lower it if the game runs slowly'));
+  rows.push(pick('level', 'Difficulty', Object.entries(G.LEVELS).map(([id, l]) => [id, l.name]), levelNo(), S.optFrom === 'pause' ? 'Counts from the next room' : ''));
   rows.push(pick('shake', 'Screen shake', SHAKES, opts.shake));
   if (window.loopbornDesktop && window.loopbornDesktop.toggleFullscreen || document.fullscreenEnabled) rows.push({ kind: 'setting', id: 'setting', key: 'full', label: 'Fullscreen', value: isFull() ? 'On' : 'Off', enabled: true });
   return rows;
@@ -1465,6 +1486,7 @@ function stepSetting(it, d, press) {
   const cyc = (list, v) => list[(Math.max(0, list.findIndex(x => x[0] === v)) + d + list.length) % list.length][0];
   if (it.bar != null) setBar(it.key, press && it.bar >= 0.999 ? 0 : it.bar + d * 0.1);
   else if (it.key === 'light') { opts.light = cyc(LIGHTS, opts.light); applyOpts(); writeMeta(); }
+  else if (it.key === 'level') { opts.level = cyc(Object.keys(G.LEVELS).map(id => [id]), levelNo()); writeMeta(); }
   else if (it.key === 'shake') { opts.shake = cyc(SHAKES, opts.shake); writeMeta(); G.shake(8); }
   else if (it.key === 'full') { if (window.loopbornDesktop && window.loopbornDesktop.toggleFullscreen) window.loopbornDesktop.toggleFullscreen(); else { const q = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); if (q && q.catch) q.catch(() => {}); } }
 }
@@ -2004,5 +2026,5 @@ G.start = () => {
 // debug/test hooks
 // Closing the window keeps progress and the automatic copy of the current loop.
 addEventListener('beforeunload', () => { writeSave(); if (run && room && (['play', 'pause', 'log', 'map'].includes(S.screen) || S.screen === 'options' && S.optFrom === 'pause' || (S.screen === 'locker' || S.screen === 'bench') && S.lockFrom === 'pause')) saveRun(); });
-G._dbg = { lookOf, resolveItem, openFiles, useFile, deleteFile, fileInfo, fillSave, collidePlayer, get file() { return file; }, buildMenu, saveRun, resumeRun, peekRun, save, toTerminal, step(dt) { update(dt); }, render() { draw(); }, errs, win,  get run() { return run; }, get room() { return room; }, S, players, enemies, ebul, pbul, cam, newRun, enterRoom, startFloor, die, clearRoom, spawnBoss, keys, pressed, mouse };
+G._dbg = { setLevel(id) { opts.level = id; }, lookOf, resolveItem, openFiles, useFile, deleteFile, fileInfo, fillSave, collidePlayer, get file() { return file; }, buildMenu, saveRun, resumeRun, peekRun, save, toTerminal, step(dt) { update(dt); }, render() { draw(); }, errs, win,  get run() { return run; }, get room() { return room; }, S, players, enemies, ebul, pbul, cam, newRun, enterRoom, startFloor, die, clearRoom, spawnBoss, keys, pressed, mouse };
 })();

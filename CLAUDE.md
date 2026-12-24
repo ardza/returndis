@@ -29,6 +29,7 @@ These are settled. Don't reopen them; build on them.
 - **Guns:** start with one, find the others. Each found gun rolls its own alt-fire. The guns are deliberately different from Returnal's.
 - **Melee:** yes. It also cuts bullets.
 - **No free ride:** holding R2 and mashing dash must not win the game. A vault uses up the dash, exactly like a dash does.
+- **Not too easy:** the owner and his brother beat the first place without going down once (2026-12-24) and asked for a harder game. Normal is tuned for two good players; Gentle and Hard are in Options. Harder means smarter and busier, always fair: never hidden attacks or shorter warnings than you can react to.
 - **Team move (L3 + R3):** both players clicking both sticks at once is saved for a co-op move. The owner said to hold off on it (2026-12-23): don't build it until asked.
 - **Monsters:** attack wind-ups must be easy to notice at real game size, from any angle (the owner found the first Lunger and Thornspire too subtle).
 - **Boxes:** one-high boxes are vaulted with a random animation (roll, hurdle or slide). Two-high and taller are solid cover. No bullet heights.

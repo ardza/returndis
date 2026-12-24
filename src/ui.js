@@ -2928,7 +2928,7 @@
     });
     controlsCard(ctx, 470, y0, 462, 366);
     items.forEach((it, i) => { if (it.kind !== 'setting') smallButton(ctx, it, (W - 200) / 2, H - 66, 200, 40, sel === i, t, 'Back'); });
-    txt(ctx, '◄ ► CHANGE    ▲ ▼ MOVE', W / 2, H - 82, 11, C.dim, 'center', 600, 1.5);
+    txt(ctx, '◄ ► CHANGE    ▲ ▼ MOVE', 701, H - 82, 11, C.dim, 'center', 600, 1.5);
     ctx.restore();
   }
 

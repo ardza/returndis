@@ -1,6 +1,6 @@
 # NUTS & BOLTZ: status and to-do
 
-Last updated 2026-12-23 (UTC). Branch: `claude/relaxed-einstein-16n2w5`. Everything is committed there; `main` is still nearly empty.
+Last updated 2026-12-24 (UTC). Branch: `claude/relaxed-einstein-16n2w5`. Everything is committed there; `main` is still nearly empty.
 Design decisions are in `CLAUDE.md`; how the files connect is in `src/CONTRACT.md`.
 
 ## Where the game stands
@@ -8,7 +8,8 @@ Design decisions are in `CLAUDE.md`; how the files connect is in `src/CONTRACT.m
 Playable from the title screen through three floors and three bosses, to an ending, and back into the next loop.
 After the first escape a fourth place, the Cold Shift (a frozen workshop, boss: the Foreman), opens between floors 2 and 3; see `docs/COLD_SHIFT.md`.
 A bot finishes full loops, solo and co-op, without errors, and the .exe builds and starts on GitHub's Windows machine after every push.
-**No person has played it yet**, with a controller or otherwise, and **nobody has run the .exe on a real PC yet**.
+The owner and his brother have played the .exe on a real PC (2026-12-24): it runs well, no crashes, no slow loading. They beat the first place in 15 to 20 minutes without anyone going down,
+so the game was made harder, see "Difficulty" below. **The new tuning has only been played by bots.**
 
 | Area | File | State |
 |---|---|---|
@@ -43,14 +44,27 @@ still holding Monday shut so everyone can get out. The robots were built on the 
 
 ## To do, in order
 
-1. **A person has to play it:** solo and with two controllers, on a real Windows PC. The owner has had other games crash and load slowly, so watch for both.
-   All difficulty numbers come from bots that dodge worse than people.
+1. **The new difficulty needs people:** couch play and solo, on Normal, through the first place and further. Nobody has reported on the second place or later yet.
+   Bots dodge worse than people, so their numbers only compare one version with another.
 2. **Drawing speed** on a real graphics card (`perf.js`, `light-bench.js`). Without one, robots cost about 3 ms each; the game then draws at 1x size.
 3. **Character sheet:** done with `tools/character-sheet.js`; make it again whenever items or goals change. The copy without `--secrets` is the one the owner can show to anyone.
 4. **Listen** to the sounds in play: do the boss warnings read, is the enemy-fire hum welcome.
 5. **Super move (owner's idea, for later):** a meter that fills up as you play. When it is full, click both sticks (L3 + R3, which are free) for something powerful
    and cool. In co-op, both players clicking their sticks together should do a bigger, shared version. Each player fills their own meter.
    Not designed yet: what fills it, what it does, and its keyboard keys. Don't build it before the owner asks.
+
+## Difficulty
+
+`G.LEVELS` and `setDiff` in `core.js`. Options has **Gentle, Normal and Hard** (it belongs to the PC, counts from the next room). Gentle is the game as it was before 2026-12-24.
+What Normal added after the owner's first run:
+
+- The first place cost a bot 15 health a room and the second one 75, so the first now climbs room by room: more waves, more tough monsters, faster shots.
+- Couch play: more health on monsters and bosses, quicker attacks, and every monster picks its own player, so the partner is not left alone. A boss takes turns between the two.
+- Every other aimed volley goes where you are running to (`shootAt` in `enemies.js`). The next wave does not wait for the last straggler. Fewer free repairs.
+- The first boss goes easy only on a lone player who has never beaten it.
+
+Bots, couch play, first place, health lost per room on average: Gentle 26, Normal 40, Hard 62. A beginner pair beats the first boss without healing 100%, 38% and 4% of the time.
+Later rooms get only part of the extra (`w`), because they were hard already; later bosses take 15 to 45% longer. Measure with `LEVEL=hard node tools/fair-fight.js 0 ok 25 1` and `boss-fight.js`.
 
 ## Better graphics (an idea being tried)
 

@@ -1,13 +1,14 @@
 // How hard are the bosses? Bots fight a floor's boss with real health and NO healing, carrying the gun and Mods a player
 // would usually have by then (2 Mods + 3 per floor passed; a found gun from floor 2 on, half the time on floor 1).
 // The Cold Shift (place 3) comes third in a loop, so its fights get the gear of the third floor.
+// LEVEL=gentle|normal|hard in front picks the difficulty (Normal without it).
 // usage: node tools/boss-fight.js <place 0|1|2|3> <skill: ok|weak> <seconds of real time, default 45> <coop 0|1>
 // "ok" steps out of bullets, avoids dash lanes and dashes when cornered; "weak" reacts about 3x slower and never dashes;
 // "new" is a first-timer: slow like "weak", looks only a third of a second ahead and misses about a third of the bullets.
 // Prints: win rate, fight length, health lost per person, hits per minute, and which boss attacks did the damage.
 // The game's own boss code tags each bullet with the attack that fired it (b.src, e.g. "P2.3 dash").
 const { chromium } = require('playwright');
-const [floor, skill, secs, coop] = [+(process.argv[2] || 0), process.argv[3] || 'ok', +(process.argv[4] || 45), process.argv[5] === '1'];
+const [floor, skill, secs, coop, level] = [+(process.argv[2] || 0), process.argv[3] || 'ok', +(process.argv[4] || 45), process.argv[5] === '1', process.env.LEVEL || ''];
 (async () => {
   const b = await chromium.launch(), p = await b.newPage({ viewport: { width: 960, height: 640 } });
   p.on('pageerror', (e) => console.log('PAGEERR', e.message));
@@ -15,9 +16,9 @@ const [floor, skill, secs, coop] = [+(process.argv[2] || 0), process.argv[3] || 
   await p.waitForTimeout(400);
   await p.evaluate(() => { window.requestAnimationFrame = () => 0; });
   const all = [], t0 = Date.now();
-  while (Date.now() - t0 < secs * 1000) all.push(await p.evaluate(({ floor, skill, coop }) => {
+  while (Date.now() - t0 < secs * 1000) all.push(await p.evaluate(({ floor, skill, coop, level }) => {
     const d = G._dbg, dt = 1 / 60;
-    d.S.screen = 'play'; d.S.coop = coop; d.newRun(); if (floor) d.startFloor(floor);
+    d.S.screen = 'play'; d.S.coop = coop; if (level) d.setLevel(level); d.newRun(); if (floor) d.startFloor(floor);
     const fp = floor === 3 ? 2 : floor; // how many floors a player has passed on the way here
     for (const q of d.players) {
       const ids = Object.keys(G.RELICS).sort(() => Math.random() - 0.5);
@@ -117,7 +118,7 @@ const [floor, skill, secs, coop] = [+(process.argv[2] || 0), process.argv[3] || 
     d.mouse.down = false; for (const k in d.keys) d.keys[k] = false;
     const per = d.players.length;
     return { win, sec: t / 60, intro: introT, lost: lost.reduce((a, c) => a + c, 0) / per, hits: hits.reduce((a, c) => a + c, 0) / per, left: boss ? Math.max(0, boss.hp / boss.maxHp) : 1, maxB, avgB: sumB / Math.max(1, t), cause, errs: d.errs.size, phB, down: d.players.filter((q) => q.downed || q.hp <= 0).length };
-  }, { floor, skill, coop }));
+  }, { floor, skill, coop, level }));
   const med = (a) => { const s = a.slice().sort((x, y) => x - y); return s.length ? s[s.length >> 1] : NaN; };
   const W = all.filter((r) => r.win), Lo = all.filter((r) => !r.win), cause = {};
   for (const r of all) for (const k in r.cause) cause[k] = (cause[k] || 0) + r.cause[k];

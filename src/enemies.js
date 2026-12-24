@@ -49,6 +49,14 @@
     t = t || G.target(e);
     return Math.atan2(t.y - e.y, t.x - e.x);
   }
+  // Aim of a shot that flies at `sp`: every other volley goes where the target is running to, so running in one direction is not enough.
+  function shootAt(e, sp) {
+    const t = G.target(e), D = G.run && G.run.diff, k = D && D.lead || 0;
+    e.vol = (e.vol || 0) + 1;
+    if (!k || e.vol % 2) return aimAt(e, t);
+    const v = Math.hypot(t.vx || 0, t.vy || 0), c = k * Math.min(1, 280 / (v || 1)), s = Math.min(1.1, distTo(e, t) / (sp * (D.bspd || 1)));
+    return Math.atan2(t.y + (t.vy || 0) * c * s - e.y, t.x + (t.vx || 0) * c * s - e.x);
+  }
   function distTo(e, t) {
     return Math.hypot(t.x - e.x, t.y - e.y);
   }
@@ -763,7 +771,7 @@
         else {
           e.cd = rnd(1.7, 2.1) / rate;
           const n = e.elite ? 5 : 3;
-          if (roomE(n)) G.fan(e.x, e.y, aimAt(e), n, 0.22, 170, 7, C.pink);
+          if (roomE(n)) G.fan(e.x, e.y, shootAt(e, 170), n, 0.22, 170, 7, C.pink);
           kick(e, 1);
         }
       }
@@ -1711,7 +1719,7 @@
     if (e.cd2 > 0) {
       e.cd2 -= dt;
       if (e.cd2 <= 0) {
-        if (roomE(3)) G.fan(e.x, e.y, aimAt(e), 3, 0.2, 180, 6, C.gold);
+        if (roomE(3)) G.fan(e.x, e.y, shootAt(e, 180), 3, 0.2, 180, 6, C.gold);
         kick(e, 0.7);
       }
     }
@@ -1961,7 +1969,7 @@
       if (dashStep(e, dt, 600, 0.5)) {
         e.k++;
         const n = e.elite ? 5 : 3;
-        if (roomE(n)) G.fan(e.x, e.y, aimAt(e), n, 0.26, 195, 8, C.red, { dmg: 15 });
+        if (roomE(n)) G.fan(e.x, e.y, shootAt(e, 195), n, 0.26, 195, 8, C.red, { dmg: 15 });
         G.particles(e.x, e.y, 8, C.red, 160, 0.35, 2);
         kick(e, 1);
         if (e.k >= 3) {
@@ -2808,6 +2816,7 @@
   }
 
   function endAttack(b, pause) {
+    if (b.mark != null) b.mark = 1 - b.mark; // couch play: the next move goes for the other player
     b.cur = null;
     b.as = null;
     b.pause = pause;
